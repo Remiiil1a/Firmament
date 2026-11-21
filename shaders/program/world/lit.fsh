@@ -2400,7 +2400,7 @@ void main() {
 	// for a reason worth recording: colortex2 used to be R8, a single-channel format
 	// with no alpha at all, so the write was silently dropped and every read of `.a`
 	// returned 1.0 - making every pixel in the frame look like water and undoing the
-	// batch-590 fix for glass. The buffer is RG8 now; see the note on its format in
+	// batch-590 fix for glass. The buffer is RGBA8 now; see the note on its format in
 	// /program/post/copy_and_fog.fsh.
 	//
 	// Why a mask is needed at all: a post stage can tell that a surface is
@@ -2416,7 +2416,24 @@ void main() {
 	// Only WATER is marked. Ice, glass, stained glass and Nether portals are
 	// translucent too and are deliberately left at zero, because light does pass
 	// through them and the fog behind them should be visible.
-	gl_FragData[1] = vec4(skyLight, materialID == WATER ? 1.0 : 0.0, 0.0, 0.0);
+	//
+	// BATCH 803: BLUE IS THE MATERIAL ID ITSELF, and it is here because the mask
+	// above answers "is this water" and nothing answered "what is this". The two are
+	// not the same question and the difference is the whole of the batch: a pane
+	// shaded as GLASS writes 0.0 to green and 6 to blue, while one that has been
+	// handed the water material writes 1.0 and 4. The diagnostic view in
+	// /program/post/postprocessing.fsh draws blue, so the answer is a number in a
+	// screenshot rather than an argument about the code.
+	//
+	// Divided by 255 because the buffer is eight bits per channel and the ID is a
+	// small integer: 4 arrives as 4/255, which the view multiplies back. The
+	// division is written here rather than there so that the buffer holds the ID
+	// itself and any other reader can take it the same way.
+	gl_FragData[1] = vec4(
+		skyLight,
+		materialID == WATER ? 1.0 : 0.0,
+		float(materialID) / 255.0,
+		0.0);
 
 	gl_FragData[2] = vec4(emitterColor, 1.0);
 

@@ -41,6 +41,7 @@
 const int R11F_G11F_B10F = 0;
 const int R8 = 0;
 const int RG8 = 0;
+const int RGBA8 = 0;
 
 // We must write to colortex4, as per OptiFine/Iris specifications, that is the
 // first colortex buffer number that gbuffers shaders can sample. colortex0-3
@@ -72,20 +73,18 @@ const int colortex4Format = R11F_G11F_B10F;
 // below writes all of it, every frame, so what they see is the current frame's
 // copy whether or not the loader wiped it first.
 const bool colortex4Clear = false;
-// RG8 and not R8 (batch 595). The RED channel is the sky light, which is what
-// every reader of this buffer takes; the GREEN channel is the water mask the
-// volumetric fog needs, written by the world programs - see the note at the write in
-// /program/world/lit.fsh.
+// RGBA8 and not RG8 (batch 803). The RED channel is the sky light and the GREEN
+// channel is the water mask, both as before; BLUE is the material ID the fragment
+// was shaded with, which is what the diagnostic view below reads.
 //
-// It was R8, and the first attempt at the mask wrote its flag into the ALPHA of
-// that format. A single-channel texture HAS no alpha: the write is dropped, and
-// reading the missing component gives 1.0 - so every pixel in the frame read as
-// water, the fog stopped its march at the first translucent surface everywhere, and
-// looking through glass lost the medium behind it exactly as it had before batch 590
-// fixed it. The one channel it had was already spoken for, which is why the buffer
-// is widened rather than the flag squeezed in: two channels of 8 bits each is the
-// smallest change that can carry both numbers.
-const int colortex2Format = RG8;
+// The material ID is written because it is the one thing about a translucent
+// surface that no buffer held: it is decoded per vertex from the block's own
+// attributes and never reached a texture, so "is this pane being shaded as water"
+// could only be answered by reading the code. It is now a number in a buffer.
+//
+// BLUE was already written as 0.0 by every writer, so widening the format costs
+// nothing that was in use.
+const int colortex2Format = RGBA8;
 const int colortex5Format = R8;
 
 // Water absorption configuration, has wide-reaching impacts across the

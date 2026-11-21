@@ -455,7 +455,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 802]
+option.PBR_DEBUG=Material debug view [build 803]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1468,6 +1468,11 @@ value.DEBUG.DEBUG_GODRAYS_SMOOTH=Smooth godrays
 value.DEBUG.DEBUG_SKYLIGHT=Sky light
 value.DEBUG.DEBUG_DEPTH=Depth buffer (is distant terrain in it)
 value.DEBUG.DEBUG_PLUME_DENSITY=Plume density (the Nether's own field)
+value.DEBUG.DEBUG_WATERFLAG=Water flag (red water, green skylight, blue sky)
+value.DEBUG.DEBUG_WATERSOURCE=What the water refracts
+value.DEBUG.DEBUG_WAVEINFO=Wave simulation state
+value.DEBUG.DEBUG_WAVEFIELD=Wave field
+value.DEBUG.DEBUG_MATERIAL=Material ID (cyan water, green glass)
 
 option.CLOUD_MULTIPLE_SCATTER=Scattering inside the cloud
 option.CLOUD_MULTIPLE_SCATTER_OCTAVES=Scattering passes

@@ -58,6 +58,18 @@ const int colortex0Format = R11F_G11F_B10F;
 // file with no guard of its own would be two copies of every declaration in it.
 #include "/environment/effects/volumetric_fog.glsl"
 
+// The material IDs, for the DEBUG_MATERIAL view below (batch 803).
+//
+// The view names WATER, ICE, GLASS and STAINED_GLASS rather than their numbers,
+// because the numbers are the one thing about this that must not be written twice:
+// /environment/materialIDs.glsl owns them, and a view that hard-coded 4 would go on
+// drawing the right colour for the wrong material the first time one of them moved.
+//
+// Included unconditionally rather than inside the view's branch, for the reason the
+// fog's include above records: a program may not depend on a name arriving from a
+// branch it compiles away, and this file is the one program that always runs.
+#include "/environment/materialIDs.glsl"
+
 // The two levels of the bloom, as composite7 and composite10 left them.
 //
 // Declared unconditionally rather than behind the option, because a uniform
@@ -87,11 +99,12 @@ uniform sampler2D colortex13;
 // version exists for and the one the old version could not draw.
 uniform sampler2D colortex1;
 
-// Read by the two water views below (batch 680). colortex2's red channel is the
-// sky light every shaded fragment wrote and its green channel is the water flag
-// (see gl_FragData[1] in lit.fsh); colortex4 is the deferred pass's copy of the
-// frame, the buffer the water surface's refraction samples.
-#if DEBUG == DEBUG_WATERFLAG || DEBUG == DEBUG_WATERSOURCE
+// Read by the three views below (batch 680, and batch 803 added the third).
+// colortex2's red channel is the sky light every shaded fragment wrote, its green
+// channel is the water flag and its blue channel is the material ID (see
+// gl_FragData[1] in lit.fsh); colortex4 is the deferred pass's copy of the frame,
+// the buffer the water surface's refraction samples.
+#if DEBUG == DEBUG_WATERFLAG || DEBUG == DEBUG_WATERSOURCE || DEBUG == DEBUG_MATERIAL
 	uniform sampler2D colortex2;
 	uniform sampler2D colortex4;
 #endif
@@ -220,7 +233,19 @@ uniform sampler2D colortex1;
 // field as the water sees it - which is what a report of "the waves advance more
 // slowly in some places" needs in order to be judged.
 #define DEBUG_WAVEFIELD 10
-#define DEBUG DEBUG_NONE // Debugging [DEBUG_NONE DEBUG_GODRAYS_NOISY DEBUG_GODRAYS_SMOOTH DEBUG_GODRAYS_UPSAMPLED DEBUG_SKYLIGHT DEBUG_DEPTH DEBUG_PLUME_DENSITY DEBUG_WATERFLAG DEBUG_WATERSOURCE DEBUG_WAVEINFO DEBUG_WAVEFIELD]
+
+// What material the fragment at this pixel was shaded with (batch 803).
+//
+// The question it answers is the one the code cannot: whether a surface that looks
+// like water IS water, or is a solid surface reflecting one. Every gate on the water
+// path in /environment/lighting/translucent.glsl tests `materialID == WATER`, so if
+// a pane is being shaded as water the ID is 4 and this view says so; if the ID is 6
+// the pane is glass and what looks like water is what it is reflecting.
+//
+// Appended at the end rather than inserted, because the numbers are baked into save
+// files - see the note on the duplicated godrays view below.
+#define DEBUG_MATERIAL 11
+#define DEBUG DEBUG_NONE // Debugging [DEBUG_NONE DEBUG_GODRAYS_NOISY DEBUG_GODRAYS_SMOOTH DEBUG_GODRAYS_UPSAMPLED DEBUG_SKYLIGHT DEBUG_DEPTH DEBUG_PLUME_DENSITY DEBUG_WATERFLAG DEBUG_WATERSOURCE DEBUG_WAVEINFO DEBUG_WAVEFIELD DEBUG_MATERIAL]
 
 #if DEBUG == DEBUG_GODRAYS_NOISY || DEBUG == DEBUG_GODRAYS_SMOOTH || DEBUG == DEBUG_GODRAYS_UPSAMPLED
 	// The three views that read the fog buffer. Until batch 581 this was two
@@ -405,6 +430,46 @@ void main() {
 		// covered by something else; one whose pixels ARE the world here is the
 		// water surface reading them.
 		finalColor = texture(colortex4, screenCoord).rgb;
+		return;
+	#endif
+
+	#if DEBUG == DEBUG_MATERIAL
+		// The material ID the fragment at this pixel was shaded with, as a grey
+		// level, with the two IDs that matter called out in colour.
+		//
+		// The reading, in the pack's own numbers (/environment/materialIDs.glsl):
+		//
+		//   black        nothing wrote this pixel - the sky, or something drawn
+		//                after the deferred pass
+		//   dark grey    GENERIC (0), the material an unlisted block gets
+		//   cyan         WATER (4)
+		//   blue         ICE (5)
+		//   green        GLASS (6)
+		//   magenta      STAINED_GLASS (15)
+		//   grey         anything else, at its own brightness
+		//
+		// The two that decide this batch are cyan and green. A pane that reads cyan
+		// is being shaded as water and the material decode is the fault; one that
+		// reads green is glass, and whatever looks like water on it is what it is
+		// reflecting.
+		//
+		// The ID is stored divided by 255 in the buffer, so it is multiplied back
+		// here. Rounding rather than truncating, because 4/255 written to eight bits
+		// and read back is not exactly 4/255.
+		vec4 materialFlag = texelFetch(colortex2, ivec2(gl_FragCoord.xy), 0);
+		uint shadedMaterial = uint(materialFlag.b * 255.0 + 0.5);
+
+		if (shadedMaterial == WATER) {
+			finalColor = vec3(0.0, 1.0, 1.0);
+		} else if (shadedMaterial == ICE) {
+			finalColor = vec3(0.0, 0.25, 1.0);
+		} else if (shadedMaterial == GLASS) {
+			finalColor = vec3(0.0, 1.0, 0.0);
+		} else if (shadedMaterial == STAINED_GLASS) {
+			finalColor = vec3(1.0, 0.0, 1.0);
+		} else {
+			finalColor = vec3(float(shadedMaterial) / 64.0);
+		}
 		return;
 	#endif
 
