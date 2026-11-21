@@ -23,6 +23,7 @@
 		"nightVision",
 		"desaturationColor",
 		"windowToNdc",
+		"frameCounter",
 		"gbufferModelView",
 		"gbufferModelViewInverse",
 		"viewOffsetPixelX",

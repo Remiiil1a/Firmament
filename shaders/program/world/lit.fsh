@@ -1463,10 +1463,28 @@ void main() {
 		surfaceColor.rgb = 0.5 * worldNormal + 0.5;
 	#endif
 
-	// TODO: For now, we make all water fully reflective with Distant Horizons
+	// BATCH 805: THE DISTANT WATER PROGRAM NO LONGER DECIDES THAT EVERYTHING IT
+	// DRAWS IS WATER.
+	//
+	// What stood here was `materialID = WATER;` unconditionally, under a TODO that
+	// said "for now, we make all water fully reflective with Distant Horizons". The
+	// intent was to give the mod's water a full reflection, and the way it was
+	// written gave that to every fragment the program draws - including the mod's
+	// ICE and GLASS, which are drawn by the same `dh_water` program because the mod
+	// puts its translucents in one pass. So a pane of ice on distant terrain was
+	// shaded as water: no texture of its own, the water's colour, the water's
+	// reflection, the water's wave normal. The author reported exactly that.
+	//
+	// The material is now left as the vertex stage decoded it, and only the
+	// fragment that really is water gets the treatment. That is the whole fix: the
+	// assignment was the bug, not the reflection it was reaching for.
+	//
+	// ⚠️ The `#else` below is the ordinary translucent path and it is what ice and
+	// glass now take. It reads `surfaceColor` from the block's own texture, which
+	// this program does not have (`NO_GTEXTURE`) - so the branch that samples
+	// gtexture is already compiled out, and what is left is the tint the vertex
+	// stage supplied. That is the same thing the mod's own terrain gets.
 	#if defined(NO_GTEXTURE) && defined(TRANSLUCENT) && defined(DH_TERRAIN)
-		materialID = WATER;
-
 		if (materialID == WATER) {
 			surfaceColor = vec4(0.0);
 			reflectionStrength = 1.0;

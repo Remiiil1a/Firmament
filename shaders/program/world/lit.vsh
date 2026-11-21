@@ -468,12 +468,39 @@ uint FetchMaterialID(vec3 worldNormal) {
 
 		return materialID;
 	#elif defined(HAS_DH_MATERIAL_ID)
+		// BATCH 805: THE MOD'S UNLISTED TRANSLUCENTS ARE GLASS, NOT GENERIC.
+		//
+		// This branch is reached by both Distant Horizons programs, and it used to
+		// answer GENERIC for everything that was not leaves or water. That was
+		// harmless while the fragment stage forced every one of these fragments to
+		// WATER anyway - and it stopped being harmless the moment that assignment
+		// was removed, because GENERIC is not a material any of the translucent
+		// branches recognise: no reflection, no tint, no surface.
+		//
+		// The mod hands over a small set of mini-IDs (see the Distant Horizons
+		// reference: leaves, stone, wood, metal, dirt, grass, lava, deepslate,
+		// snow, sand, terracotta, nether stone, water, illuminated). Ice and glass
+		// are not among them, so they arrive here as something this pack has no
+		// name for - which is exactly the case the ordinary translucent path
+		// already answers with GLASS, at the top of this function: "use the same
+		// lighting as glass by treating all unknown translucents as glass".
+		//
+		// ⚠️ ONLY IN THE TRANSLUCENT PROGRAM. `dh_terrain` carries the same
+		// HAS_DH_MATERIAL_ID and draws the mod's OPAQUE terrain, where an unlisted
+		// block is a stone or a plank and not a pane - answering GLASS there would
+		// give every distant hillside a window's reflectance. The test is the same
+		// one the branch above uses, so the two cannot disagree about which
+		// programs are translucent.
 		if (dhMaterialId == DH_BLOCK_LEAVES) {
 			return LEAVES;
 		} else if (dhMaterialId == DH_BLOCK_WATER) {
 			return WATER;
 		} else {
-			return GENERIC;
+			#if defined(TRANSLUCENT) || defined(TRANSLUCENT_LIGHTING)
+				return GLASS;
+			#else
+				return GENERIC;
+			#endif
 		}
 	#else
 		return GENERIC;
