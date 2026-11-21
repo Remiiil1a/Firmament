@@ -140,6 +140,19 @@ const float GLASS_F0 = 0.04;
 	// ⚠️ They are NOT declared anywhere else in this file's include graph, and
 	// nothing here reads them now. The hand's reflection in lit.fsh still
 	// reprojects, and it declares its own copies where it uses them.
+
+	// The frame number, for the dither the screen-space trace needs (batch 804).
+	//
+	// ⚠️ Declared here rather than borrowed from reflections.glsl, which has the
+	// same declaration behind the same marker: that file is included only under
+	// PBR_SSR, and the trace below runs whether or not the PBR path is on. A
+	// declaration that arrives from a branch the program compiles away is the
+	// failure batch 577 recorded - every ordinary setting then compiles a name with
+	// nothing behind it.
+	#if !defined(FRAME_COUNTER_DECLARED)
+		#define FRAME_COUNTER_DECLARED
+		uniform int frameCounter;
+	#endif
 #endif
 
 #if !defined(DH_TERRAIN)
@@ -1025,31 +1038,124 @@ vec4 TranslucentLighting(
 			
 			vec3 reflectedView = mat3(gbufferModelView) * reflected;
 
-			bool hit = Raytrace(
-				opaqueDepth,
-				projectionMatrix,
-				inverseProjectionMatrix,
-				viewPos,
-				reflectedView,
-				thicknessControl,
-				hitPos,
-				hitViewPos);
+			// BATCH 804: A SOLID SURFACE IS TRACED IN THE SCREEN, AND WATER IS
+			// STILL TRACED IN THE WORLD.
+			//
+			// This is the split lib/raytrace.glsl already documents at the head of
+			// ScreenSpaceRaytrace - "the material reflections are the only caller:
+			// water keeps the march above, which is what its own thickness rule and
+			// its own history were tuned against" - and until this batch the
+			// material reflections were not honouring it. Glass, ice and stained
+			// glass came through here and got the water tracer.
+			//
+			// What that costs is the whole of the author's report. Raytrace marches
+			// in METRES and doubles, and its tolerance doubles with the step: for
+			// the (0.5, 1.0) a pane passes, step 4 is 16 m out with an 8 m
+			// tolerance, step 8 is 256 m with 128 m, and step 12 is 4096 m with
+			// 2048 m. Vanilla terrain ends at the render distance, so the ray hits
+			// by step 7 or 8 and the tolerance is 64 to 128 m - already wide, but
+			// the thing it lands on is at least in the right part of the world.
+			// Distant Horizons terrain does not end there, so the ray runs on to
+			// step 10 or 12 and the tolerance is 512 to 2048 m: the hit is then
+			// hundreds of blocks from the point actually being reflected, and
+			// `hitPos` is what samples colortex4. That is a reflection of somewhere
+			// else, drawn on the pane - which is exactly what "the reflected image
+			// looks pasted onto the distant terrain" describes.
+			//
+			// ScreenSpaceRaytrace's tolerance is the depth ONE STEP OF ITS OWN
+			// LADDER covers, not a number of metres, so it cannot run away with
+			// distance: a grazing ray covers almost no depth per step and is tested
+			// almost exactly, and a ray running away from the camera is allowed to
+			// be wrong by the amount its own step is already wrong by. It also
+			// bisects a hit onto the surface before it is sampled, so the colour
+			// that comes back is the surface's own rather than the far side of the
+			// step that went over it.
+			//
+			// ⚠️ WATER KEEPS THE MARCH ABOVE, and that is not an oversight. Its
+			// thickness rule is the one batch 489 tuned against a measured defect -
+			// water lost its reflection in a band under the horizon when the surface
+			// is viewed level - and its reflection is a wide, soft average of a
+			// large thing, so a hit a few metres off is invisible in it. A pane
+			// reflects a block four metres away, and there a few metres off is the
+			// whole error.
+			//
+			// ⚠️ The dither is the same spatial one the PBR path uses, and it is
+			// needed here for the same reason: the ladder is a fixed lattice in the
+			// screen and the caller takes a single point sample of the colour
+			// buffer, so without a per-pixel offset neighbouring pixels land on the
+			// same lattice points and the reflection shows the lattice as bands.
+			// The frame term is what lets the temporal resolve average it away, and
+			// it only works because the reflection is in the history - see the note
+			// on the same expression in environment_reflection.glsl.
+			bool hit;
+
+			// Declared here rather than inside the branch that uses it, because
+			// the distant retry below needs the same value: a name declared in a
+			// block and read after it is the shape of the C1503 that shipped in
+			// batch 570, and the pack's own check cannot tell a second declaration
+			// in a sibling block from a leak out of the first.
+			float traceDither = fract(
+				Bayer8(gl_FragCoord.xy) * 1.32
+				+ float(frameCounter) * 0.618034);
+
+			if (materialID == WATER) {
+				hit = Raytrace(
+					opaqueDepth,
+					projectionMatrix,
+					inverseProjectionMatrix,
+					viewPos,
+					reflectedView,
+					thicknessControl,
+					hitPos,
+					hitViewPos);
+			} else {
+				hit = ScreenSpaceRaytrace(
+					opaqueDepth,
+					projectionMatrix,
+					inverseProjectionMatrix,
+					viewPos,
+					reflectedView,
+					windowToNdc,
+					traceDither,
+					hitPos,
+					hitViewPos);
+			}
 
 			#if defined(DISTANT_HORIZONS) && !defined(DH_TERRAIN)
 				// Try again for a distant hit if we didn't get a nearby hit
 				//
 				// TODO: Only do this if the reason for the miss was a depth
 				// buffer escape along the Z axis.
+				//
+				// ⚠️ The retry follows the same split as the first trace (batch
+				// 804): a solid surface is traced in the screen against the mod's
+				// own depth, and water is traced in the world. The two tracers take
+				// different arguments, so this cannot be one call with a swapped
+				// buffer - the ladder needs windowToNdc and a dither, and the march
+				// needs a thickness.
 				if (!hit) {
-					hit = Raytrace(
-						opaqueDepthDistant,
-						projectionMatrixDistant,
-						inverseProjectionMatrixDistant, 
-						viewPos,
-						reflectedView,
-						thicknessControl,
-						hitPos,
-						hitViewPos);
+					if (materialID == WATER) {
+						hit = Raytrace(
+							opaqueDepthDistant,
+							projectionMatrixDistant,
+							inverseProjectionMatrixDistant, 
+							viewPos,
+							reflectedView,
+							thicknessControl,
+							hitPos,
+							hitViewPos);
+					} else {
+						hit = ScreenSpaceRaytrace(
+							opaqueDepthDistant,
+							projectionMatrixDistant,
+							inverseProjectionMatrixDistant,
+							viewPos,
+							reflectedView,
+							windowToNdc,
+							traceDither,
+							hitPos,
+							hitViewPos);
+					}
 				}
 			#endif
 
