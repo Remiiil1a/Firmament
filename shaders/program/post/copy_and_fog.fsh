@@ -357,11 +357,19 @@ void main() {
 		// BlockyCloudTransmittance.
 		bool skyPixel = depth >= 1.0;
 
+		// Distant terrain's depth, read once for the two tests below that need it.
+		//
+		// 1.0 is the far plane, which is what this holds when the mod is not
+		// drawing anything at the pixel - and also what it holds everywhere when
+		// the mod is not installed, since the branch that reads it is compiled
+		// out and the initialiser is all that is left.
+		float dhDepth = 1.0;
+
 		#ifdef DISTANT_HORIZONS
 			// Distant terrain is drawn into this buffer but writes its depth to a
 			// texture of its own, so the test above does not see it: without this
 			// the layer would be drawn over terrain that is in front of it.
-			float dhDepth = texelFetch(dhDepthTex0, ivec2(gl_FragCoord), 0).r;
+			dhDepth = texelFetch(dhDepthTex0, ivec2(gl_FragCoord), 0).r;
 			skyPixel = skyPixel && dhDepth >= 1.0;
 		#endif
 
@@ -396,8 +404,53 @@ void main() {
 		if (!cloudInFront && abs(cloudRay.y) > 1.0e-4) {
 			float layerDistance =
 				(CLOUD_LAYER_BOTTOM - cameraPosition.y) / cloudRay.y;
-			float sceneDistance = length(
-				ViewPosFromDepth(gbufferProjectionInverse, depth));
+
+			// BATCH 802: THE SCENE'S DISTANCE IS MEASURED AGAINST WHICHEVER DEPTH
+			// BUFFER ACTUALLY HOLDS THE SCENE HERE.
+			//
+			// This read depthtex1 alone, and distant terrain is not in it: the mod
+			// keeps its depth in dhDepthTex0, so at every pixel it covers this
+			// compared the layer against the far plane. The far plane is further
+			// than the layer, so the layer was judged to be in front and drawn
+			// over the distant terrain - which is the author's report that the
+			// clouds are always drawn on top of it.
+			//
+			// The two buffers are not interchangeable and neither is a fallback
+			// for the other: each holds the nearest surface of the geometry its
+			// own renderer drew, and a pixel can have either, both or neither.
+			// What is wanted is the nearest of the two, so both are measured and
+			// the smaller distance wins. A pixel with nothing in either is the far
+			// plane in both, and the skyPixel test above has already taken it.
+			//
+			// The distant one is measured through its own projection, because the
+			// mod's near and far planes are not the game's - the same reason
+			// ViewPosFromDepth takes the matrix as an argument rather than
+			// assuming one.
+			//
+			// Each buffer is only measured where it holds something, and the
+			// starting value is "nothing in front" rather than a distance read
+			// from the far plane. That is not tidiness: the far plane is where
+			// the inverse projection's w collapses, so asking it for a position
+			// is a division by zero - and this branch is now reached at exactly
+			// the pixels where the game's own buffer holds the far plane and the
+			// mod's holds terrain, which is the case that used to be impossible
+			// here. A distance that is not a number would fail the comparison
+			// below and take the layer out of the picture instead of putting it
+			// behind the terrain, which is a different bug with the same cause.
+			float sceneDistance = 1.0e30;
+
+			if (depth < 1.0) {
+				sceneDistance = length(
+					ViewPosFromDepth(gbufferProjectionInverse, depth));
+			}
+
+			#ifdef DISTANT_HORIZONS
+				if (dhDepth < 1.0) {
+					sceneDistance = min(
+						sceneDistance,
+						length(ViewPosFromDepth(dhProjectionInverse, dhDepth)));
+				}
+			#endif
 
 			cloudInFront = layerDistance > 0.0
 				&& layerDistance < sceneDistance;

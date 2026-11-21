@@ -119,6 +119,23 @@ uniform sampler2D depthtex0;
 //
 // Also declared in /environment/lighting/environment_reflection.glsl.
 
+// Distant terrain's depth, which is the only place it is written (batch 802).
+//
+// The mod draws its terrain into the same colour buffers this pack writes, but
+// it keeps its depth in textures of its own - so depthtex0 and depthtex1 are the
+// far plane at every pixel it covers, and any test that asks either of them
+// "is anything here" answers no. Two places in this pack ask that question and
+// both were wrong because of it: the End's sky overwrite in main(), and the
+// cloud layer's occlusion test in /program/post/copy_and_fog.fsh.
+//
+// dhDepthTex0 is the one WITH translucents, which is the pair of depthtex0
+// rather than of depthtex1 - the same choice the cloud layer makes, and for the
+// same reason: what is wanted is the nearest thing at the pixel, whatever drew
+// it.
+#ifdef DISTANT_HORIZONS
+	uniform sampler2D dhDepthTex0;
+#endif
+
 // The volumetric fog, which this pass composites into the frame in front of the
 // resolve. See the note where it is added, near the bottom of the file.
 uniform sampler2D colortex1;
@@ -1451,7 +1468,28 @@ void main() {
 		//
 		// A depth of exactly 1.0 means nothing was drawn here at all, which is
 		// what the sky is - the sky programs paint color without touching depth.
-		if (EndDimension() && texelFetch(depthtex0, pixel, 0).r >= 1.0) {
+		//
+		// BATCH 802: AND DISTANT TERRAIN IS NOT "NOTHING", THOUGH IT LOOKS LIKE
+		// IT HERE. The mod keeps its depth in dhDepthTex0, so at every pixel it
+		// covers depthtex0 holds the far plane and this test said "sky" - and
+		// then painted the End's sky over the distant terrain. That is the whole
+		// of the author's report that the pack's distant terrain is missing in
+		// the End: it was drawn, and this line replaced it.
+		//
+		// The two buffers are asked together rather than one after the other,
+		// because either can hold the nearest surface at a pixel and the answer
+		// wanted is "did anything at all draw here". A pixel the mod covers has
+		// its own depth below 1.0 and depthtex0 at the far plane; a pixel the
+		// chunk renderer covers is the other way round; a pixel neither covers
+		// is the far plane in both, which is the sky.
+		bool nothingDrawn = texelFetch(depthtex0, pixel, 0).r >= 1.0;
+
+		#ifdef DISTANT_HORIZONS
+			nothingDrawn = nothingDrawn
+				&& texelFetch(dhDepthTex0, pixel, 0).r >= 1.0;
+		#endif
+
+		if (EndDimension() && nothingDrawn) {
 			vec3 ndcPos = vec3(screenCoord * 2.0 - 1.0, 1.0);
 			vec4 viewVecH = gbufferProjectionInverse * vec4(ndcPos, 1.0);
 			vec3 viewVec = normalize(viewVecH.xyz / viewVecH.w);
