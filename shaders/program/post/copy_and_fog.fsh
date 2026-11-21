@@ -422,6 +422,18 @@ void main() {
 			// the smaller distance wins. A pixel with nothing in either is the far
 			// plane in both, and the skyPixel test above has already taken it.
 			//
+			// dhDepthTex0 rather than dhDepthTex1, although the buffer it is paired
+			// with here is depthtex1 and that one is the opaque-only pair. The
+			// reason is where this pass sits rather than what the two textures
+			// mean: this is the DEFERRED stage, which runs after the mod's opaque
+			// pass and before its translucent one (dh_water.fsh defines
+			// AFTER_DEFERRED), so at this moment dhDepthTex0 holds only the mod's
+			// OPAQUE geometry and the two are the same picture. Either name would
+			// read correctly today; this one is chosen because it is the pair that
+			// stays correct if this test is ever moved later in the frame, where
+			// the translucent half would be in the buffer and the opaque one would
+			// not.
+			//
 			// The distant one is measured through its own projection, because the
 			// mod's near and far planes are not the game's - the same reason
 			// ViewPosFromDepth takes the matrix as an argument rather than
