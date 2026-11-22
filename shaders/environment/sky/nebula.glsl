@@ -133,11 +133,20 @@
 		// started. `worldTime` is the tick within the day and `worldDay` the day
 		// count, so the drift now advances with the world and survives a reload.
 		//
-		// The unit is ticks, so 1.0 moves a feature across the sky in one in-game
-		// day. The default is a fraction of that: a nebula should be visibly
-		// moving if you watch it, and should not have moved much by the time you
-		// look away.
-		#define NEBULA_DRIFT_SPEED 0.010 // [0.0 0.001 0.004 0.010 0.025 0.06 0.15 0.4]
+		// ⚠️ BATCH 822 RESCALED THIS, and the first attempt was out by a factor of
+		// twenty. There are 20 ticks to a second, so a speed in ticks is twenty
+		// times smaller than the same speed in seconds - and batch 821 kept the
+		// number and changed the unit, which made the nebula twenty times faster
+		// than it had been. The author caught it: even the lowest value in that
+		// range was still twice the old speed.
+		//
+		// The old default was 0.010 per SECOND, which is one crossing per 100 s.
+		// The equivalent here is 0.0005 per tick, and the range is built around
+		// it: the default is that value, and the ends are a crossing every eight
+		// minutes and one every twenty-five seconds.
+		//
+		// Measured in _team_bfog/drift_units_822.py.
+		#define NEBULA_DRIFT_SPEED 0.0005 // [0.0001 0.0002 0.00035 0.0005 0.0007 0.001 0.0015 0.002 0.003 0.005]
 	#endif
 #endif
 

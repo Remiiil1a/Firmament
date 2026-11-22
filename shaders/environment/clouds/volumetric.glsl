@@ -182,13 +182,28 @@ const float CLOUD_EXTINCTION = 0.55;
 // inside a twelve block layer at any sun angle worth looking at.
 #define CLOUD_SUN_STEPS 4
 
-// How fast the layer drifts, in blocks per second.
+// How fast the layer drifts, in blocks per GAME TICK (batch 822).
 //
 // Chosen to match the planar clouds, which move their sampling position by 0.04
 // cloud heights per second - see cirrusCloudPlane - and a cloud height is about
 // 192 blocks. The two layers therefore move together rather than against each
 // other.
-const float CLOUD_DRIFT_SPEED = 7.68;
+//
+// ⚠️ THE UNIT IS TICKS NOW, AND THE NUMBER WAS DIVIDED BY TWENTY TO MATCH. The
+// clock this is multiplied by is `CloudTime`, which used to be
+// `frameTimeCounter` - seconds since the game was launched - and is now the
+// world's own tick count, so that the layer is in step with the world rather than
+// with the session. There are 20 ticks to a second, so the same physical speed is
+// a number twenty times smaller.
+//
+// ⚠️ The division is HERE rather than in the option, and that is deliberate: the
+// option is a MULTIPLIER on this constant, so dividing the constant keeps every
+// value of the option meaning what it meant before. A player's saved settings
+// therefore still describe the speed they chose.
+//
+// 7.68 blocks/second = 0.384 blocks/tick. Measured in
+// _team_bfog/drift_units_822.py.
+const float CLOUD_DRIFT_SPEED = 0.384;
 
 // Where the layer starts fading out towards the horizon, and where it is gone.
 // Without this, a ray that only just clears the horizon would look through
@@ -291,15 +306,9 @@ float CloudMultipleScatter(float transmittance) {
 // it and the sun. That is a flatter layer than before, deliberately.
 #define CLOUD_TRANSMITTANCE_FLAT 1.00 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
 
-// Clouds are animated over time.
-//
-// Declared behind a guard because more than one file in a program wants this and
-// a repeated uniform declaration is an error. See the note in
-// /environment/clouds/cirrus.glsl.
-#if !defined(FRAME_TIME_COUNTER_DECLARED)
-	#define FRAME_TIME_COUNTER_DECLARED
-	uniform float frameTimeCounter;
-#endif
+// ⚠️ BATCH 822 REMOVED A `frameTimeCounter` DECLARATION THAT STOOD HERE. The
+// layer no longer reads it - it runs on the world's clock now, see CloudTime -
+// and a uniform nothing reads is a uniform the duplicate check still counts.
 
 // The pack's own cloud lighting, which already follows the sun, the moon, the
 // time of day and the weather - see the "Cloud direct/ambient lighting" section
@@ -344,14 +353,34 @@ uniform vec3 cloudLightDirect;
 	uniform float wetness;
 #endif
 
-// The time the layer is animated with.
+// The time the layer is animated with, in GAME TICKS (batch 822).
+//
+// ⚠️ THE WORLD'S CLOCK, NOT THE SESSION'S. This used to be `frameTimeCounter`,
+// which is seconds since the game was launched - so the layer's position depended
+// on how long the session had been running rather than on anything in the world,
+// and a reload put it back where it started. `worldTime` is the tick within the
+// day and `worldDay` the day count, so the drift now advances with the world and
+// survives a reload. The same change was made to the nebula in batch 821, for the
+// same reason.
+//
+// ⚠️ `worldDay` is folded in so that the layer does not return to exactly the
+// same place at every dawn, which is visible on a long session.
+//
+// ⚠️ `worldDay` is NOT declared here: /environment/sky/bodies.glsl already
+// declares it, and a second declaration is a redefinition error at the driver.
+// `worldTime` is guarded the way the rest of the pack guards a shared uniform.
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(WORLD_TIME_DECLARED)
+	#define WORLD_TIME_DECLARED
+	uniform int worldTime;
+#endif
+
 float CloudTime() {
 	#ifdef FREEZE_ANIMATION_TIMER
 		// Non-zero, as otherwise the drift term is cancelled out and the layer
 		// would not move at all when the animation is frozen.
 		return 500.0;
 	#else
-		return frameTimeCounter;
+		return float(worldTime) + float(worldDay) * 24000.0;
 	#endif
 }
 
