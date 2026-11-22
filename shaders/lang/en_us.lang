@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 819]
+option.PBR_DEBUG=Material debug view [build 820]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1625,6 +1625,31 @@ option.NEBULA_DRIFT.comment=Whether the nebula drifts. A nebula is gas and gas \
 option.NEBULA_DRIFT_SPEED=Nebula drift speed
 option.NEBULA_DRIFT_SPEED.comment=How fast it moves. At 0.010 a feature crosses the \
 	sky in about ten minutes.
+
+screen.NEBULA_COLOUR_SETTINGS=Nebula colours
+option.NEBULA_EDGE_R=Edge R
+option.NEBULA_EDGE_G=Edge G
+option.NEBULA_EDGE_B=Edge B
+option.NEBULA_EDGE_R.comment=The red channel of the nebula's outer falloff - the part \
+	that fades into the sky. 0-255.
+option.NEBULA_EDGE_G.comment=The green channel of the nebula's outer falloff. 0-255.
+option.NEBULA_EDGE_B.comment=The blue channel of the nebula's outer falloff. 0-255.
+option.NEBULA_BODY_R=Body R
+option.NEBULA_BODY_G=Body G
+option.NEBULA_BODY_B=Body B
+option.NEBULA_BODY_R.comment=The red channel of the nebula's body - the layer where \
+	the gas is thickest. 0-255. This is the layer that decides whether the nebula \
+	reads as a night object or as a cloud lit from inside, which is why its default \
+	is dark.
+option.NEBULA_BODY_G.comment=The green channel of the nebula's body. 0-255.
+option.NEBULA_BODY_B.comment=The blue channel of the nebula's body. 0-255.
+option.NEBULA_CORE_R=Core R
+option.NEBULA_CORE_G=Core G
+option.NEBULA_CORE_B=Core B
+option.NEBULA_CORE_R.comment=The red channel of the nebula's dense centre. 0-255. Of \
+	the three layers this is the only one allowed to be warm.
+option.NEBULA_CORE_G.comment=The green channel of the nebula's dense centre. 0-255.
+option.NEBULA_CORE_B.comment=The blue channel of the nebula's dense centre. 0-255.
 
 
 

@@ -223,7 +223,7 @@ option.PBR_HAND_ITEMS.comment=手里的物品或方块是否也使用 PBR 材质
 option.PBR_ENTITIES=实体的 PBR
 option.PBR_ENTITIES.comment=生物等实体是否使用 PBR 材质。这一项是实验性质：只有方块图集被 Iris 与 OptiFine 构建材质贴图，因此实体也可能被套上某个方块的材质数据。验证方法：开启后看着一只生物，在材质调试视图里选「遮蔽通道」——一片均匀的画面说明该实体没有绑定材质数据，应当把它关回去。
 
-option.PBR_DEBUG=材质调试视图 [build 819]
+option.PBR_DEBUG=材质调试视图 [build 820]
 option.DEFERRED_DEBUG= 延迟趟对照视图（几何 vs 后期）
 option.DEFERRED_DEBUG.comment=屏幕左半边显示几何程序写下的原样，右半边显示这一趟写回去的。只有右边单独出现才说明问题：几何没有它，是这一趟造的。两边都有是正常情况，说明不了什么。和另一个对照视图一次只开一个。
 option.TAA_DEBUG= 时间抗锯齿对照视图
@@ -784,6 +784,26 @@ option.REAL_TIME_BLOCK_ENTITY_SHADOWS.comment=箱子、告示牌、床和末地�
 option.MINISHITA_LIGHTING= 物理光照模型
 option.WATER_CAUSTICS_DISTANCE= 水体焦散渲染距离
 option.SKY_DITHER= 天空色彩抖动（消除色带）
+
+screen.NEBULA_COLOUR_SETTINGS= 星云颜色调节
+option.NEBULA_EDGE_R= 边缘 R
+option.NEBULA_EDGE_G= 边缘 G
+option.NEBULA_EDGE_B= 边缘 B
+option.NEBULA_EDGE_R.comment=星云最外层、淡入天空那一圈颜色的红色通道，0-255。
+option.NEBULA_EDGE_G.comment=星云最外层、淡入天空那一圈颜色的绿色通道，0-255。
+option.NEBULA_EDGE_B.comment=星云最外层、淡入天空那一圈颜色的蓝色通道，0-255。
+option.NEBULA_BODY_R= 主体 R
+option.NEBULA_BODY_G= 主体 G
+option.NEBULA_BODY_B= 主体 B
+option.NEBULA_BODY_R.comment=星云主体——气体最厚那一层——颜色的红色通道，0-255。这一层决定星云读起来是夜间的东西还是一团被从里面照亮的云，所以默认是暗的。
+option.NEBULA_BODY_G.comment=星云主体颜色的绿色通道，0-255。
+option.NEBULA_BODY_B.comment=星云主体颜色的蓝色通道，0-255。
+option.NEBULA_CORE_R= 核心 R
+option.NEBULA_CORE_G= 核心 G
+option.NEBULA_CORE_B= 核心 B
+option.NEBULA_CORE_R.comment=星云致密核心颜色的红色通道，0-255。三层里只有这一层允许偏暖。
+option.NEBULA_CORE_G.comment=星云致密核心颜色的绿色通道，0-255。
+option.NEBULA_CORE_B.comment=星云致密核心颜色的蓝色通道，0-255。
 
 value.DEBUG.DEBUG_NONE= 关闭调试
 value.DEBUG.DEBUG_GODRAYS_NOISY= 噪点体积光调试

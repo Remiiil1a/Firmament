@@ -56,19 +56,62 @@
 	#define NEBULA_DAYLIGHT 0.0 // [0.0 0.05 0.12 0.25]
 
 	// The three colours the nebula is mapped through, from its thin edge to its
-	// dense core.
+	// dense core, each as three 0-255 channels (batch 820).
 	//
-	// ⚠️ THREE RATHER THAN TWO, and the middle one is the point. A two-colour
-	// gradient reads as a tint; three gives the nebula a body, because the eye
-	// reads the middle colour as the place where the gas is thickest and the two
-	// ends as where it thins out. This is the same reason a photograph of one has
-	// a bright rim, a coloured body and a dark interior.
+	// ⚠️ WHY NINE SLIDERS RATHER THAN THREE COLOUR PICKERS. Iris has no colour
+	// picker, so a colour is three numbers - and the pack already does this for
+	// the custom water absorption, so a player who has used that page already
+	// knows how to read this one.
 	//
-	// The defaults are a cold violet through magenta to a warm core, which is the
-	// palette the author asked for by name.
-	#define NEBULA_COLOUR_EDGE vec3(0.16, 0.10, 0.42)
-	#define NEBULA_COLOUR_BODY vec3(0.52, 0.20, 0.62)
-	#define NEBULA_COLOUR_CORE vec3(1.00, 0.62, 0.42)
+	// ⚠️ THE DEFAULTS ARE A NIGHT PALETTE, and the author asked for it in those
+	// terms: the outer edge violet is right, but the middle should be DARK with
+	// some deep blue in it rather than the bright magenta it was. A nebula that is
+	// bright all the way through reads as a cloud lit from inside; a night sky
+	// wants the middle to be the part that is nearly black, with the colour only
+	// at its rim and in its core.
+	//
+	// The three parts, in the order the map uses them:
+	//   edge  the thin outer falloff - the part that fades into the sky
+	//   body  the middle - where the gas is thickest, and the part that decides
+	//         whether the nebula reads as a night object or as a bright cloud
+	//   core  the dense centre - the only part allowed to be warm
+	#define NEBULA_EDGE_R 62 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_EDGE_G 34 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_EDGE_B 128 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+
+	#define NEBULA_BODY_R 22 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_BODY_G 18 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_BODY_B 58 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+
+	#define NEBULA_CORE_R 168 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_CORE_G 96 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_CORE_B 132 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+
+	// ⚠️ The sliders are 0-255 because that is what a player reads a colour as,
+	// and the shader works in linear light - so the conversion happens here rather
+	// than asking the player to think in fractions.
+	//
+	// ⚠️ The decode is written out rather than taken from /lib/srgb.glsl, and that
+	// is not laziness: that file has no include guard, so including it from here
+	// would declare its constant twice in any program that also includes it for
+	// the stained-glass tint - which is a redefinition error at the driver. The
+	// exponent is the same 2.2 that file uses, so a colour typed here and a colour
+	// sampled from a texture still mean the same thing.
+	vec3 NebulaDecode(vec3 channels) {
+		return pow(channels / 255.0, vec3(2.2));
+	}
+
+	vec3 NebulaEdgeColour() {
+		return NebulaDecode(vec3(NEBULA_EDGE_R, NEBULA_EDGE_G, NEBULA_EDGE_B));
+	}
+
+	vec3 NebulaBodyColour() {
+		return NebulaDecode(vec3(NEBULA_BODY_R, NEBULA_BODY_G, NEBULA_BODY_B));
+	}
+
+	vec3 NebulaCoreColour() {
+		return NebulaDecode(vec3(NEBULA_CORE_R, NEBULA_CORE_G, NEBULA_CORE_B));
+	}
 
 	// How much the nebula's own density decides its colour, where 0.0 is a flat
 	// tint and 1.0 is the full three-colour map.
@@ -163,10 +206,18 @@
 		// this reads as a volume rather than as a tinted shape. The thin edge is
 		// one colour, the body another and the dense core a third - so the eye can
 		// see into it.
+		//
+		// ⚠️ BATCH 820: THE THREE COLOURS ARE SLIDERS NOW, and the defaults are a
+		// night palette rather than the bright one this shipped with. The author's
+		// reading of the first version was exact - the outer violet was right, but
+		// the middle was too bright to sit in a night sky. A nebula that is bright
+		// all the way through reads as a cloud lit from inside; a night sky wants
+		// the middle to be the part that is nearly black, with the colour only at
+		// its rim and in its core.
 		float depth = clamp(density * 1.6, 0.0, 1.0);
-		vec3 colour = mix(NEBULA_COLOUR_EDGE, NEBULA_COLOUR_BODY,
+		vec3 colour = mix(NebulaEdgeColour(), NebulaBodyColour(),
 			smoothstep(0.0, 0.6, depth));
-		colour = mix(colour, NEBULA_COLOUR_CORE,
+		colour = mix(colour, NebulaCoreColour(),
 			smoothstep(0.55, 1.0, depth));
 		colour = mix(vec3(1.0), colour, NEBULA_COLOUR_DEPTH);
 
