@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 810]
+option.PBR_DEBUG=Material debug view [build 809]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1491,7 +1491,6 @@ value.DEBUG.DEBUG_WATERSOURCE=What the water refracts
 value.DEBUG.DEBUG_WAVEINFO=Wave simulation state
 value.DEBUG.DEBUG_WAVEFIELD=Wave field
 value.DEBUG.DEBUG_MATERIAL=Material ID (cyan water, green glass)
-value.DEBUG.DEBUG_SHADOWCOLOR=Coloured shadow buffer (white none, blue source)
 
 option.CLOUD_MULTIPLE_SCATTER=Scattering inside the cloud
 option.CLOUD_MULTIPLE_SCATTER_OCTAVES=Scattering passes
