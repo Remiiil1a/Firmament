@@ -155,58 +155,40 @@ const float entityShadowDistanceMul = 0.25;
 	}
 
 	#ifdef COLORED_SHADOWS
-		// The colour that came through whatever cast the shadow, DILATED outwards
-		// by a configurable number of texels (batch 814).
+		// The shadow and the colour that came through whatever cast it, gathered
+		// over the SAME taps (batch 808).
 		//
-		// ⚠️ THE IDEA, in the author's words: the coloured patch comes out smaller
-		// than the texels that were written for it, so widen it outwards by a texel
-		// and see whether the band of untouched sunlight between it and the ordinary
-		// shadow closes. This is an EXPERIMENT and it is an option precisely so that
-		// it can be compared against the undilated build and then kept or dropped.
+		// ⚠️ THIS IS THE WHOLE OF THE FIX FOR THE GAP BETWEEN A COLOURED SHADOW AND
+		// AN ORDINARY ONE. The colour used to be a single `texture()` at
+		// `shadowPos.xy` while the shadow was a sixteen-tap filter over a disk
+		// around it. The two therefore covered different areas: the filter reaches
+		// about half a block past the texel at the default softness, so a fragment
+		// just outside a pane's footprint read a colour from the pane's texel while
+		// its shadow came from texels the pane does not cover - and the boundary
+		// between "coloured" and "not coloured" fell inside the boundary between
+		// "lit" and "shadowed", which is the seam the author reported.
 		//
-		// ⚠️ WHY THE PATCH COMES OUT SMALL, which is what makes the idea plausible:
-		// `shadowcolor1` is a MASK - white where nothing coloured is in the way, a
-		// colour where a pane is - and this function averages it over the shadow's
-		// own sixteen taps. Averaging a mask with the white around it does not soften
-		// its edge, it SHRINKS the patch: half the taps land on white, the average is
-		// half white, and the patch loses a fraction of a texel on every side. The
-		// shadow is the opposite kind of quantity - a coverage that really does vary
-		// between lit and shadowed - so averaging it is right and it keeps its taps.
+		// Gathering both over one kernel makes the two boundaries the same line by
+		// construction, because they are computed from the same sixteen samples.
 		//
-		// ⚠️ SO THIS IS A DELIBERATE OVERCORRECTION, and the honest description of it
-		// is "put back what the filter took away". It is not a principled fix: it
-		// cannot know how much was taken, so it takes a fixed amount back, and where
-		// the patch was not eroded it will now be too large. That is the trade the
-		// author asked to see.
+		// ⚠️ AND IT IS ALSO WHY THE COLOUR NO LONGER LEANS TOWARDS THE SUN. A
+		// separate single fetch is a point sample of a buffer whose contents move
+		// with the light's own projection; averaged over the filter's disk it moves
+		// with the shadow instead, so the two cannot drift apart as the sun crosses
+		// the sky.
 		//
-		// ⚠️ AND IT CANNOT CLOSE A GAP THAT IS NOT EROSION. If the band is there
-		// because the shadow map has no darkness beside the colour at all - which is
-		// what `shadowtex1` not containing the translucent stage would mean - then
-		// widening the colour only makes it overlap the sunlight, and the band
-		// becomes a coloured band instead of a white one. That is still worth
-		// knowing, and it is the other half of what this experiment measures.
-		//
-		// The dilation is a MAXIMUM over the taps rather than an average, because the
-		// question is "is there a colour within this radius" and not "how much colour
-		// is there on average". Averaging would dilute a single coloured texel back
-		// towards white, which is the erosion this is undoing.
+		// The colour is averaged as a COLOUR and not as a vector: a white texel and
+		// a red one average to pink, which is what a half-covered fragment should
+		// see. Averaging the alpha the same way keeps the filter and emitter kinds
+		// blending across a rim rather than switching at a texel.
 		vec4 SampleShadowTint(vec3 shadowPos, float softnessScale) {
-			// The filter's own spread, so that the dilation follows the softness
-			// setting the way the shadow does.
 			float spread = softnessScale * SHADOW_SOFTNESS / shadowMapResolution / 0.783;
-
-			// ⚠️ The dilation radius, in texels of the shadow map. 0.0 is the
-			// undilated build exactly, which is what makes this comparable.
-			float dilation = COLORED_SHADOWS_DILATION / float(shadowMapResolution);
 
 			vec4 tint = vec4(0.0);
 
 			for (int i = 0; i < 16; i++) {
-				// The tap is pushed outwards from the centre by the dilation, so the
-				// kernel covers the patch plus a ring around it. The direction is the
-				// kernel's own, which is what keeps the ring even rather than square.
-				vec2 offset = pcfDisk[i] * (spread + dilation);
-				tint += texture(shadowcolor1, shadowPos.xy + offset);
+				tint += texture(shadowcolor1,
+					shadowPos.xy + pcfDisk[i] * spread);
 			}
 
 			return tint / 16.0;
