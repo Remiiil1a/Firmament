@@ -40,9 +40,28 @@ const bool shadowHardwareFiltering1 = true;
 	// Whether underwater terrain will have an animated water caustics overlay.
 	#define WATER_CAUSTICS
 #else
-	uniform sampler2DShadow shadowtex0;
 	#define shadowSampler shadowtex0
 #endif
+
+// The map WITH the translucent stage in it, which the shadow itself does not use
+// and the coloured shadow does (batch 812).
+//
+// ⚠️ THIS IS THE PIECE THE COLOURED SHADOW WAS MISSING, and it is why three
+// batches of tuning its sampling could not close the seam. `shadowtex1` is the map
+// without translucents, so a stained-glass pane casts NO shadow in it - while the
+// pane is exactly what writes the colour. The colour therefore had no darkness
+// beside it to line up with, and no filter radius could give it one. `shadowtex0`
+// has the translucent stage in it, so a pane DOES darken it, and that is the
+// quantity the colour can be composited against.
+//
+// ⚠️ Declared once, outside the branch, because both branches need it now: with
+// FANCY_TRANSLUCENTS off it is the shadow sampler itself, and with it on it is the
+// comparison the coloured shadow makes. Two declarations in the two branches is
+// what the uniform-duplicate check reports as a risk.
+//
+// Iris binds this sampler unconditionally (IrisSamplers: "shadowtex0",
+// "watershadow"), so reading it here costs a declaration and nothing else.
+uniform sampler2DShadow shadowtex0;
 
 #if defined(WATER_CAUSTICS)
 	uniform sampler2D shadowcolor0;
@@ -122,65 +141,114 @@ const float entityShadowDistanceMul = 0.25;
 	// Controls softness and pixelation of shadows
 	#define SHADOW_SOFTNESS 0.5 // [0.05 0.10 0.25 0.33 0.5 0.66]
 
-	// The kernel, in a unit disk's worth of space. See the note above for what it is
-	// and is not.
-	const vec2 pcfDisk[16] = vec2[16](
-		vec2(-0.9420, 0.3993), vec2( 0.9456, -0.7689),
-		vec2(-0.0942, -0.9294), vec2( 0.3450, 0.2939),
-		vec2(-0.7155, 0.1693), vec2(-0.2640, -0.2159),
-		vec2( 0.4160, 0.1829), vec2(-0.6320, -0.5269),
-		vec2( 0.1280, 0.5884), vec2(-0.3870, 0.7314),
-		vec2( 0.8600, -0.0890), vec2(-0.7710, -0.4020),
-		vec2(-0.0880, -0.5470), vec2( 0.5880, 0.6960),
-		vec2(-0.4630, 0.0860), vec2( 0.2230, -0.8290));
+	// The kernel, as a GOLDEN-ANGLE SPIRAL rather than a fixed list (batch 812).
+	//
+	// ⚠️ THIS IS BLISS'S KERNEL AND IT IS WHY ITS SHADOWS READ AS SOFT. What stood
+	// here was a sixteen-point list from the Iris tutorial's PCF chapter, and the
+	// note above it already recorded the measurement: its closest pair is 0.132
+	// apart where a real Poisson disk of sixteen would hold about 0.5, so it is
+	// CLUMPED, and one point sits at radius 1.219 rather than inside the unit disk.
+	// A clumped kernel leaves gaps in the disk, and a gap in the disk is a place
+	// where the filter does not average - which reads as a shadow that is soft in
+	// some directions and hard in others.
+	//
+	// The spiral below has neither problem by construction: the radius is
+	// sqrt(i / n), which is the exact area-preserving distribution for a disk, and
+	// the angle advances by a fixed irrational fraction of a turn, so no two points
+	// share a radius or an angle. That is what makes it even at every count rather
+	// than only at sixteen, and it is why the count can be an option.
+	//
+	// ⚠️ 2.26 IS NOT ARBITRARY. It is the golden angle's coefficient that Bliss
+	// arrived at by eye ("this is very important. 2.26 is very specific"), and the
+	// note is kept because the number is not derivable from anything here - it is a
+	// tuned constant and should be treated as one.
+	//
+	// The noise term rotates the whole spiral by a per-pixel and per-frame amount,
+	// which is what turns the spiral's own structure into noise the temporal
+	// resolve can average. Without it the spiral is a fixed lattice and the
+	// reflection of it is visible as a swirl.
+	// The spiral's own constant. Defined here rather than taken from one of the
+	// files that already has it, because those are all local to their own noise
+	// functions and this file includes none of them.
+	const float PI = 3.14159265359;
+
+	// The frame counter, for the kernel's rotation in time. Guarded the way
+	// /environment/lighting/translucent.glsl guards it, because more than one
+	// included file wants it and a second declaration is an error.
+	#if !defined(FRAME_COUNTER_DECLARED)
+		#define FRAME_COUNTER_DECLARED
+		uniform int frameCounter;
+	#endif
+
+	// ⚠️ The parameter is `index` and not `sample`, because `sample` is a GLSL
+	// reserved word - it is the interpolation qualifier, and the reserved-word
+	// check reports it as a risk even where it would compile.
+	vec2 CleanSample(int index, float totalSamples, float noise) {
+		float variance = noise * 0.897;
+		float variedSamples = float(index) + variance;
+
+		// The radius: sqrt of the fraction of the way along, which is what spreads
+		// the points evenly over the disk's AREA rather than over its radius.
+		float spiralShape = sqrt(variedSamples / (totalSamples + variance));
+
+		float shape = 2.26;
+		float theta = variedSamples * (PI * shape);
+
+		return vec2(cos(theta), sin(theta)) * spiralShape;
+	}
+
+	// How many taps the filter takes. Sixteen is what the fixed list had, and the
+	// spiral is even at any count, so this is a real option rather than a switch.
+	#define SHADOW_FILTER_SAMPLES 16 // [4 8 12 16 24 32]
 
 	float SampleShadows(vec3 shadowPos, float softnessScale) {
-		// The kernel's RMS radius is 0.783, so dividing by it keeps the filter the
-		// width the setting says rather than about a quarter wider.
-		float spread = softnessScale * SHADOW_SOFTNESS / shadowMapResolution / 0.783;
+		// The spiral's RMS radius is 1/sqrt(2) of the disk, so dividing by it keeps
+		// the filter the width the setting says rather than about a third wider.
+		float spread = softnessScale * SHADOW_SOFTNESS / shadowMapResolution / 0.7071;
+
+		// A per-pixel and per-frame rotation, so that the spiral's own structure is
+		// noise rather than a pattern.
+		//
+		// ⚠️ Built from the fragment's own coordinates rather than from Bayer8,
+		// because this file is included BEFORE the dither is defined - see the
+		// include order in /program/world/lit.fsh. A hash of the coordinates is the
+		// same thing for this purpose: what the kernel needs is that neighbouring
+		// pixels get different rotations, not that the sequence is a blue-noise one.
+		float noise = fract(
+			sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453
+			+ float(frameCounter) * 0.618034);
 
 		float shadow = 0.0;
 
-		for (int i = 0; i < 16; i++) {
-			// Sixteen taps, each a hardware 2x2 compare, so the filter covers
-			// sixty-four texels of the map where the four-tap version covered sixteen.
-			// The artefact was never that the filter was too narrow - it was the shape
-			// of its taps - but the count is what fills the disk evenly instead of
-			// leaving the four corners of a square.
+		for (int i = 0; i < SHADOW_FILTER_SAMPLES; i++) {
+			vec2 offset = CleanSample(i, float(SHADOW_FILTER_SAMPLES - 1), noise);
 			shadow += texture(shadowSampler,
-				vec3(shadowPos.xy + pcfDisk[i] * spread, shadowPos.z));
+				vec3(shadowPos.xy + offset * spread, shadowPos.z));
 		}
 
-		return shadow / 16.0;
+		return shadow / float(SHADOW_FILTER_SAMPLES);
 	}
 
 	#ifdef COLORED_SHADOWS
-		// The colour that came through whatever cast the shadow, read as a POINT
-		// SAMPLE of the texel the fragment is standing on (batch 811).
+		// The shadow and the colour that came through whatever cast it, gathered
+		// over the SAME taps (batch 808).
 		//
-		// ⚠️ THE COLOUR IS A MASK, NOT A QUANTITY, AND THAT IS WHY IT MUST NOT BE
-		// FILTERED. `shadowcolor1` holds white where nothing coloured is in the way
-		// and a colour where a pane or a portal is - it is a statement about which
-		// of two things is true at a texel, not a measurement that varies smoothly
-		// between them. Averaging it with the white around it therefore does not
-		// soften its edge, it SHRINKS the coloured region by the filter's radius:
-		// half the taps land on white, the average is half white, and the patch
-		// loses a fraction of a texel on every side.
+		// ⚠️ BATCH 812: THE COLOUR IS A POINT SAMPLE AGAIN, AND THE SEAM IS NOT ITS
+		// PROBLEM ANY MORE.
 		//
-		// The shadow is the opposite kind of quantity - a coverage that really does
-		// vary between lit and shadowed - so averaging it is right and it keeps its
-		// sixteen taps. The two are read differently because they are different
-		// kinds of thing, and batch 808's mistake was to make them the same.
+		// Three batches tried to close the seam by changing this function - sixteen
+		// taps, then the unbiased position, then a point sample - and the seam
+		// survived all three. The reason is that the seam was never here: the colour
+		// is a MASK (white where nothing coloured is in the way, a colour where a
+		// pane is), and averaging a mask with the white around it does not soften its
+		// edge, it SHRINKS the patch by the filter's radius. The seam is closed in
+		// ShadowMapping instead, by compositing the colour against `shadowtex0` -
+		// the map that has the translucents in it, so the pane darkens it and the
+		// colour has an edge to line up with.
 		//
-		// ⚠️ AND THE EROSION IS THE AUTHOR'S GAP. The coloured patch has to meet the
-		// ordinary shadow's edge; if it is smaller than the texels that were written
-		// for it, a band of untouched sunlight is left between the two. That band is
-		// one shadow-map texel wide and grows as the map's resolution falls, which is
-		// exactly what the author measured.
-		//
-		// `texelFetch` rather than `texture` for the same reason one step further:
-		// bilinear filtering blends the last texel of the patch with the white clear
-		// value beside it, which erodes it by another half texel.
+		// So this is a point sample, and it uses `texelFetch` so that bilinear
+		// filtering cannot blend the patch's last texel with the white clear value
+		// beside it - which would erode it by another half texel.
 		vec4 SampleShadowTint(vec3 shadowPos, float softnessScale) {
 			ivec2 tintTexel = ivec2(shadowPos.xy * vec2(textureSize(shadowcolor1, 0)));
 			return texelFetch(shadowcolor1, tintTexel, 0);
@@ -495,35 +563,57 @@ float ShadowMapping(
 				// that away would be a change to how glass is lit rather than a fix
 				// to the portal.
 				if (materialID == GLASS) {
-					// A point sample, so the alpha is 0 or 1 and this is a choice
-					// rather than a blend (batch 811). It used to be a blend because
-					// the colour was filtered; the filter is gone, and with it the
-					// half-lit rim this line was written to smooth over.
+					// Filtering across the rim of a portal blends the alpha the way
+					// it blends the colour, so the fade there is smooth rather than
+					// a choice between two kinds of source on either side of a texel.
 					tint = mix(vec3(1.0), tint, 1.0 - tintSample.a);
 				}
 			#endif
 
+			// ⚠️ BATCH 812: THE COLOUR IS COMPOSITED AGAINST THE MAP THAT HAS THE
+			// TRANSLUCENTS IN IT, which is Bliss's shape and the piece this pack was
+			// missing.
+			//
+			// What stood here multiplied the colour into the direct light as an
+			// independent factor, and three batches tried to make that factor line up
+			// with the shadow by changing how it was sampled - sixteen taps, then the
+			// unbiased position, then a point sample. None of them could work, and the
+			// reason is structural rather than numerical: the shadow is `shadowtex1`,
+			// which has NO translucent stage in it, so a stained-glass pane casts no
+			// shadow there - while the pane is exactly what writes the colour. The
+			// colour therefore had no darkness beside it to line up with, and no
+			// filter radius can give it one.
+			//
+			// `shadowtex0` does have the translucent stage in it, so a pane DOES
+			// darken it. That is the quantity to composite against, and it is what
+			// Bliss does:
+			//
+			//     mix(translucentShadow.rgb * opaqueShadowT, vec3(1.0), opaqueShadow)
+			//
+			// read as: where the light is blocked by anything at all, the colour of
+			// what would have coloured it is irrelevant; where it is not, the colour
+			// is the pane's, scaled by how much of the light got through the pane.
+			//
+			// ⚠️ The two maps are sampled at the SAME position, so the two edges are
+			// the same edge by construction - which is what closes the seam, and it is
+			// the one thing none of the three previous attempts changed.
+			//
+			// ⚠️ `shadowSample` is the map WITHOUT translucents, so it is the right
+			// factor for the colour's own strength: a pane is thin, and the light that
+			// lands on the ground under it is the light that got through it.
+			// ⚠️ Sampled at the UNBIASED position, the same one the colour was read
+			// at, so that the two describe the same texel. The shadow keeps its own
+			// offset because that is what stops it acneing; this comparison is not a
+			// depth test and does not want one.
+			float opaqueShadow = texture(shadowtex0, shadowPosUnbiased);
+
 			// White at the edge of the shadow map, the tint itself once inside it.
 			//
-			// ⚠️ BATCH 811 REMOVED A LINE THAT STOOD HERE, and it is the reason the
-			// gap survived two batches. It read
-			//
-			//     tint = mix(tint, vec3(1.0), 1.0 - shadowSample);
-			//
-			// on the theory that a fragment behind a wall and behind a pane should
-			// not read the wall's darkness times the pane's colour. The theory is
-			// sound and the line still did the wrong thing, because `shadowSample`
-			// is the shadow's own coverage and it falls off over the filter's
-			// radius - so multiplying the colour by it ERODED the coloured patch by
-			// a second band, on top of the one the sixteen-tap average had already
-			// taken. Two erosions, one from each side of the same seam.
-			//
-			// The case it was aimed at is already answered without it: a fragment
-			// behind an opaque wall reads `shadowSample` near zero, so the direct
-			// light it receives is near zero, and a colour multiplied into near-zero
-			// light is invisible whatever the colour is. What the line changed was
-			// the visible edge, not the hidden case.
-			shadowTint = mix(vec3(1.0), tint, withinShadowMap);
+			// The composite is inside the fade rather than outside it, so that a
+			// fragment past the shadow distance reads plain white - no colour, and no
+			// dependence on a map that does not reach it.
+			vec3 compositedTint = mix(tint * shadowSample, vec3(1.0), opaqueShadow);
+			shadowTint = mix(vec3(1.0), compositedTint, withinShadowMap);
 		}
 	#endif
 

@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 811]
+option.PBR_DEBUG=Material debug view [build 812]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1077,9 +1077,15 @@ option.SOFTER_SHADOWS.comment=Whether the shadow map is sampled four times \
 	keeps shadow edges from looking like a staircase, at three extra taps.
 
 option.SHADOW_SOFTNESS=Shadow softness
-option.SHADOW_SOFTNESS.comment=How far apart the four shadow taps are placed: \
-	higher is softer and blurrier. At the low end the taps overlap and the extra \
-	samples buy nothing.
+option.SHADOW_SOFTNESS.comment=The radius the shadow taps are spread over: higher \
+	is softer and blurrier. At the low end the taps overlap and the extra samples \
+	buy nothing.
+
+option.SHADOW_FILTER_SAMPLES=Shadow samples
+option.SHADOW_FILTER_SAMPLES.comment=How many shadow taps each pixel takes. They \
+	are laid out on a golden-angle spiral, so any count is even rather than only a \
+	few fixed ones. More samples give a smoother shadow with less noise, and the \
+	cost is linear - this is the most expensive thing in the shadow path.
 
 option.SHADOW_DISTORT_FACTOR=Shadow distortion factor
 option.SHADOW_DISTORT_FACTOR.comment=How far the shadow sampling position is \
