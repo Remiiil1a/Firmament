@@ -882,7 +882,7 @@ vec4 TranslucentLighting(
 			gl_FragCoord.xy,
 			EndSkyDimension()
 				? SkyColor(reflected)
-				: SkyColor(reflected) + SkyStars(reflected));
+				: SkyColor(reflected) + SkyNebula(reflected) + SkyStars(reflected));
 
 		// A face that stands up reflects the zenith rather than the horizon
 		// (batch 675, and the fix is upstream 0.9.0's, word for word).
@@ -1612,7 +1612,7 @@ vec4 TranslucentLighting(
 				if (refractedScreenPos.z >= 1.0) {
 					dstColor = SkyDither(
 						gl_FragCoord.xy,
-						SkyColor(refractedDir) + SkyStars(refractedDir))
+						SkyColor(refractedDir) + SkyNebula(refractedDir) + SkyStars(refractedDir))
 						* vec3(0.0, 0.05, 0.37);
 				}
 			#endif

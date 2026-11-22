@@ -111,7 +111,7 @@ void main() {
 	// fire - every clear night - this is the same statement it has always been.
 	vec3 sky = SkyDither(
 		ditherCoord,
-		SkyColor(worldSpaceVector) + SkyStars(worldSpaceVector));
+		SkyColor(worldSpaceVector) + SkyNebula(worldSpaceVector) + SkyStars(worldSpaceVector));
 
 	// If clouds are enabled, blend them into the sky gradient.
 	#if defined(CLOUDS_ENABLED)

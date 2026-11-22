@@ -57,6 +57,10 @@
 // model alone, which has no stars in it either.
 #include "sky/stars.glsl"
 
+// The nebula, for the same reason and after the stars so that it is drawn behind
+// them - see the note on the order in SkyStars.
+#include "sky/nebula.glsl"
+
 // The End's own sky, which is not an atmosphere at all.
 #include "sky/end.glsl"
 

@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 818]
+option.PBR_DEBUG=Material debug view [build 819]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1555,7 +1555,7 @@ option.STAR_SHAPE.comment=Whether a star is drawn as a disc or a square. The two
 	and reads as a crisp point until it is gone. So a square field looks sharper \
 	and a round one softer, and it is a taste rather than a correctness question.
 value.STAR_SHAPE.STAR_SHAPE_ROUND=Round
-value.STAR_SHAPE.STAR_SHAPE_SQUARE=Square
+value.STAR_SHAPE.STAR_SHAPE_SQUARE=Sharp
 option.STAR_COLOUR=Star colour
 option.STAR_COLOUR.comment=Whether a star takes its colour from its spectral class \
 	or is plain white. The seven classes are not seven equal slices: a real sky is \
@@ -1571,73 +1571,63 @@ option.STAR_COLOUR_STRENGTH.comment=How much of the spectral colour a star takes
 	purpose: a star is a point of light seen through an atmosphere, and the \
 	atmosphere desaturates it - so a field at full strength reads as a diagram of \
 	spectral classes rather than as a sky.
-option.STAR_SPIKES=Star diffraction spikes
-option.STAR_SPIKES.comment=Whether bright stars carry diffraction spikes. Only the \
-	bright ones, and that is what makes it read as optics rather than as \
-	decoration: a spike is a diffraction artefact of the aperture, and it only \
-	becomes visible once a source is bright enough to saturate the sensor. A field \
-	where every star has one looks like a pattern; one where only the bright ones \
-	do looks like a photograph.
-option.STAR_SPIKE_THRESHOLD=Spike threshold
-option.STAR_SPIKE_THRESHOLD.comment=How bright a star has to be, as a fraction of \
-	the brightest, before it carries spikes. Below this it is a plain point.
-option.STAR_SPIKE_LENGTH=Spike length
-option.STAR_SPIKE_LENGTH.comment=How long the spikes are, as a multiple of the \
-	star's radius.
-option.STAR_SPIKE_STRENGTH=Spike strength
-option.STAR_SPIKE_STRENGTH.comment=How much of the star's light goes into the \
-	spikes rather than the core.
-option.STAR_TWINKLE=Star twinkle
-option.STAR_TWINKLE.comment=Whether the stars twinkle. Twinkling is scintillation, \
-	a property of the atmosphere rather than of the star - which is why it is driven \
-	by the rain and daylight terms the field already fades with, and why it is \
-	strongest near the horizon: a star overhead is seen through the least air and \
-	barely moves, one low in the sky is seen through the most and moves the most. \
-	That gradient is what makes it read as air rather than as a flickering texture.
-option.STAR_TWINKLE_STRENGTH=Twinkle strength
-option.STAR_TWINKLE_STRENGTH.comment=How much of the star's brightness the twinkle \
-	may take away, at its deepest. 0.0 is a steady field.
-option.STAR_TWINKLE_SPEED=Twinkle speed
-option.STAR_TWINKLE_SPEED.comment=How fast it moves. Real scintillation is fast - \
-	several times a second - and a slow one reads as a pulsing field rather than as \
-	air.
-option.STAR_SIZE_BY_MAGNITUDE=Bright stars are larger
+option.STAR_SIZE_BY_MAGNITUDE=Bright/faint size difference
 option.STAR_SIZE_BY_MAGNITUDE.comment=Whether bright stars are drawn larger than \
 	faint ones. This is the one that makes the field read as depth rather than as \
 	noise: without it every star is the same disc and the only difference between \
 	them is brightness, which the eye reads as a flat scatter of dots. With it the \
 	bright ones spread - which is what a real optical system does to a bright point, \
 	and what makes a constellation legible.
-option.STAR_SIZE_CONTRAST=Size contrast
+option.STAR_SIZE_CONTRAST=Size difference ratio
 option.STAR_SIZE_CONTRAST.comment=How much larger the brightest star is than the \
 	faintest, as a multiple. 1.0 is every star the same size.
-option.STAR_GALAXY=Galaxy band
-option.STAR_GALAXY.comment=Whether a band of dense faint stars crosses the sky. Off \
-	by default, because it is a strong statement about which way the world is \
-	oriented: a galaxy band is a real structure and it makes the sky read as a \
-	place rather than as a backdrop, but it also fixes a direction that the rest of \
-	this pack does not otherwise commit to.
-option.STAR_GALAXY_WIDTH=Galaxy band width
-option.STAR_GALAXY_WIDTH.comment=How much of the sky the band covers, in the same \
-	units the cell grid uses.
-option.STAR_GALAXY_DENSITY=Galaxy band density
-option.STAR_GALAXY_DENSITY.comment=How much denser the band is than the rest of the \
-	sky.
-option.STAR_GALAXY_FAINTNESS=Galaxy band faintness
-option.STAR_GALAXY_FAINTNESS.comment=How much fainter the band's stars are than the \
-	field's, so that it reads as a wash of light rather than as a crowd of \
-	individual stars.
 value.ATMOSPHERE_MODEL.GRADIENT=Gradient
 value.ATMOSPHERE_MODEL.MINISHITA=Physical
 
-option.STAR_SPIKE_COUNT=Spike count
-option.STAR_SPIKE_COUNT.comment=How many arms a star has. The arms are radial and evenly spaced, so any count works: 4 is the classic cross, 6 is the snowflake a bright star actually shows, and 8 reads as a star rather than as a cross.
+option.NEBULA=Nebula
+option.NEBULA.comment=Whether there is a nebula in the night sky. It is not a \
+	gradient band - that is what it replaced - but layered noise put through domain \
+	warping: the coordinate is displaced by two independent noise fields and a third \
+	is sampled at the displaced coordinate, which is what curls smooth blobs into \
+	filaments. The colour is mapped from the nebula's own density, so the thin edge \
+	is one colour, the body another and the dense core a third - which is what lets \
+	the eye see into it.
+option.NEBULA_COVERAGE=Nebula coverage
+option.NEBULA_COVERAGE.comment=How much of the sky the nebula covers, as a \
+	threshold on its own mask. Higher is a smaller nebula.
+option.NEBULA_WARP=Nebula warp
+option.NEBULA_WARP.comment=How far the coordinate is displaced before the final \
+	sample. This is the knob that decides whether it is a cloud or a set of \
+	filaments. 0.0 is plain smooth noise; past 2.0 the shapes start to fold through \
+	themselves, which is the look a nebula wants.
+option.NEBULA_OCTAVES=Nebula noise octaves
+option.NEBULA_OCTAVES.comment=How many octaves of noise. More is finer detail at a \
+	linear cost, and this is the most expensive option here by a wide margin.
+option.NEBULA_SCALE=Nebula scale
+option.NEBULA_SCALE.comment=The scale of the largest structure, in cells across the \
+	sky.
+option.NEBULA_BRIGHTNESS=Nebula brightness
+option.NEBULA_BRIGHTNESS.comment=How bright the nebula is, before the tonemapper.
+option.NEBULA_DAYLIGHT=Nebula daylight
+option.NEBULA_DAYLIGHT.comment=How much of the nebula survives into the daylight. \
+	It is a night object, but unlike the stars it is allowed a trace of itself at \
+	dusk - because a sky that is empty until the sun is fully down looks switched \
+	on.
+option.NEBULA_COLOUR_DEPTH=Nebula colour depth
+option.NEBULA_COLOUR_DEPTH.comment=How much the nebula's own density decides its \
+	colour: 0.0 is a flat tint, 1.0 is the full three-colour map. Three rather than \
+	two is deliberate - two reads as a tint, three gives it a body, because the eye \
+	reads the middle colour as the place where the gas is thickest.
+option.NEBULA_DRIFT=Nebula drift
+option.NEBULA_DRIFT.comment=Whether the nebula drifts. A nebula is gas and gas \
+	moves, but it moves over geological time - so this is slow on purpose, and it is \
+	the difference between a sky that is alive and one that is a photograph.
+option.NEBULA_DRIFT_SPEED=Nebula drift speed
+option.NEBULA_DRIFT_SPEED.comment=How fast it moves. At 0.010 a feature crosses the \
+	sky in about ten minutes.
 
-option.STAR_SPIKE_THINNESS=Spike thinness
-option.STAR_SPIKE_THINNESS.comment=How thin the arms are. Higher is a narrower line; lower is a fan.
 
-option.STAR_GALAXY_GLOW=Galaxy band glow
-option.STAR_GALAXY_GLOW.comment=The unresolved light between the band's stars, and it is what makes the band visible at all. Raising the density alone does not do it: a strip of points at six times the density of the surrounding points still reads as the surrounding field, because the stars are points. A galaxy looks like a place where the sky is not quite dark, so this draws that wash and the density gives it texture.
+
 
 value.TONEMAP.TONEMAP_UCHIMURA=Uchimura
 value.TONEMAP.TONEMAP_UNCHARTED2=Uncharted 2

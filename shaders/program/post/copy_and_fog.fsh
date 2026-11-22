@@ -329,7 +329,7 @@ void main() {
 			// pixel up there that is black is black sky and not a hole.
 			background = SkyDither(
 				gl_FragCoord.xy,
-				SkyColor(worldDir) + SkyStars(worldDir));
+				SkyColor(worldDir) + SkyNebula(worldDir) + SkyStars(worldDir));
 		}
 	}
 
