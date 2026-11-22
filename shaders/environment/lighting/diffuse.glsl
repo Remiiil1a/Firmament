@@ -941,6 +941,13 @@ struct SurfaceFragment {
 		// depth value to compare the sampled shadow depth against to
 		// determine to what extent the fragment is or is not in shadow.
 		vec3 shadowPos;
+
+		// The same position without the normal offset, for the coloured-shadow
+		// buffer (batch 809). See the note on shadowPosUnbiased in
+		// /program/world/lit.vsh.
+		#if defined(COLORED_SHADOWS)
+			vec3 shadowPosUnbiased;
+		#endif
 	#endif
 	// The linear RGB color of the surface at this position, including all AO
 	// and tinting.
@@ -1092,6 +1099,11 @@ float DirectLighting(
 			subsurfaceScatter,
 			directLightStrength,
 			fragment.shadowPos,
+			#if defined(COLORED_SHADOWS)
+				fragment.shadowPosUnbiased,
+			#else
+				fragment.shadowPos,
+			#endif
 			fragment.cameraRelativePos,
 			// Zero unless PBR_SUBSURFACE is on and this material's specular map
 			// says it is thin, which is what confines the shadow softening to

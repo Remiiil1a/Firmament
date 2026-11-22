@@ -140,6 +140,12 @@ uniform mat4 gbufferModelView;
 #if defined(REAL_TIME_SHADOWS)
 	#include "/environment/lighting/shadowmap.glsl"
 	in vec3 shadowPos;
+
+	// The same position without the normal offset, for the coloured-shadow buffer
+	// (batch 809). See the note where it is written in /program/world/lit.vsh.
+	#if defined(COLORED_SHADOWS)
+		in vec3 shadowPosUnbiased;
+	#endif
 #endif
 
 #include "/environment/lighting/diffuse.glsl"
@@ -1826,6 +1832,12 @@ void main() {
 			#if defined(REAL_TIME_SHADOWS)
 				// The projected shadowmap position to sample from.
 				shadowPos,
+				#if defined(COLORED_SHADOWS)
+					// The same position without the normal offset, for the
+					// coloured-shadow buffer. See the note where it is written in
+					// /program/world/lit.vsh.
+					shadowPosUnbiased,
+				#endif
 			#endif
 			// The linear RGB color of the surface at this position, including
 			// all AO and tinting.

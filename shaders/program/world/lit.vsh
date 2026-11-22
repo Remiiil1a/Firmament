@@ -178,6 +178,29 @@ in vec4 at_tangent;
 	// determine to what extent the fragment is or is not in shadow.
 	out vec3 shadowPos;
 
+	// The same position WITHOUT the normal offset, for the coloured-shadow
+	// buffer (batch 809).
+	//
+	// ⚠️ THE COLOUR AND THE SHADOW ARE WRITTEN AT THE SAME TEXEL AND READ AT
+	// DIFFERENT ONES, and that is the whole of the author's report. The shadow
+	// program writes both buffers from one fragment (`DRAWBUFFERS:01` in
+	// /program/shadow/shadow.fsh), so the colour a fragment should read is the
+	// colour of the texel it is standing on. But `shadowPos` above is offset
+	// along the surface normal to keep the shadow from acneing, and that offset
+	// is `1.5 * length(shadowPosDistort.xy)` plus a facing term - so it is zero
+	// at the centre of the shadow map and grows to about a block and a half at
+	// its edge, measured in _team_bfog/shadow_bias_809.py.
+	//
+	// Sampling the colour there reads the colour of a texel the fragment is NOT
+	// standing on, and because the offset grows with distance from the centre the
+	// error is a displaced patch rather than a uniform shift - which is the
+	// parallelogram the author photographed, and the lean towards the sun.
+	//
+	// The shadow keeps the offset: it is what stops acne, and it is correct for
+	// the depth comparison it is used for. Only the colour wants the position the
+	// fragment really has.
+	out vec3 shadowPosUnbiased;
+
 	// Shadow distortion
 	#include "/lib/distort.glsl"
 
@@ -581,6 +604,17 @@ vec3 FetchWorldNormal() {
 		// out of sync on different sides of blocks.
 		distanceFactor += SHADOW_DISTORT_FACTOR * (1.0 - max(NdotL, 0.0));
 
+		// BATCH 809: THE UNBIASED POSITION IS TAKEN BEFORE THE OFFSET.
+		//
+		// The coloured-shadow buffer is written by the same fragment as the shadow
+		// (`DRAWBUFFERS:01`), so the colour a fragment should read is the colour of
+		// the texel it is standing on - and that is the position before the offset
+		// below, not after it. See the note on shadowPosUnbiased for what reading
+		// the offset position costs.
+		//
+		// It is computed at the call site rather than here, because only the
+		// coloured-shadow path reads it and that path is an option.
+
 		// Finally, offset the shadow map sampling position along the surface
 		// normal, accounting for distortion effects and the facing. This allows
 		// us to have an adaptive shadow bias that gives us the best of both
@@ -765,6 +799,17 @@ void main() {
 
 	#if !defined(NEVER_RECEIVES_SHADOWS)
 		shadowPos = ShadowMapPosition(cameraRelativePos, worldNormal);
+
+		// The same position without the normal offset, for the coloured-shadow
+		// buffer. Computed here rather than returned alongside the other because
+		// the two are used by different readers and only one of them is an option:
+		// see the note on shadowPosUnbiased.
+		#if defined(COLORED_SHADOWS)
+			vec4 shadowViewPosUnbiased = shadowModelView * cameraRelativePos;
+			vec3 shadowPosUnbiasedNdc =
+				(shadowProjection * shadowViewPosUnbiased).xyz;
+			shadowPosUnbiased = distort(shadowPosUnbiasedNdc) * 0.5 + 0.5;
+		#endif
 	#endif
 
 	#ifdef WAVING_FOLIAGE

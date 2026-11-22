@@ -322,6 +322,12 @@ float ShadowMapping(
 	bool subsurfaceScatter,
 	float directLightStrength,
 	vec3 shadowPos,
+	// The same position without the normal offset, for the coloured-shadow buffer
+	// only (batch 809). The shadow keeps the offset - it is what stops acne - but
+	// the colour must be read where the fragment really is, because the shadow
+	// program writes both buffers from one fragment. See the note on
+	// shadowPosUnbiased in /program/world/lit.vsh.
+	vec3 shadowPosUnbiased,
 	vec3 cameraRelativePos,
 	// How much this surface scatters light through itself, from 0.0 to 1.0.
 	// Read from the material's specular map when PBR_SUBSURFACE is on, and 0.0
@@ -461,7 +467,15 @@ float ShadowMapping(
 			// on the same line - see the note on SampleShadowTint. The alpha rides
 			// along with it: see the note on tintKind in
 			// /program/shadow/shadow.fsh.
-			vec4 tintSample = SampleShadowTint(shadowPos, shadowSoftnessScale);
+			//
+			// ⚠️ AT THE UNBIASED POSITION (batch 809). The shadow program writes
+			// both buffers from one fragment, so the colour this fragment should
+			// read is the colour of the texel it is standing on - and `shadowPos`
+			// is not that texel, it is that texel plus a normal offset that grows
+			// to about a block and a half at the edge of the map. Reading the
+			// colour there is what displaced the patch and leaned it towards the
+			// sun.
+			vec4 tintSample = SampleShadowTint(shadowPosUnbiased, shadowSoftnessScale);
 			vec3 tint = tintSample.rgb;
 
 			#if defined(COLORED_SHADOWS_PORTAL)
