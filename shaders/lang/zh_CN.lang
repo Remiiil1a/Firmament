@@ -223,7 +223,7 @@ option.PBR_HAND_ITEMS.comment=手里的物品或方块是否也使用 PBR 材质
 option.PBR_ENTITIES=实体的 PBR
 option.PBR_ENTITIES.comment=生物等实体是否使用 PBR 材质。这一项是实验性质：只有方块图集被 Iris 与 OptiFine 构建材质贴图，因此实体也可能被套上某个方块的材质数据。验证方法：开启后看着一只生物，在材质调试视图里选「遮蔽通道」——一片均匀的画面说明该实体没有绑定材质数据，应当把它关回去。
 
-option.PBR_DEBUG=材质调试视图 [build 809]
+option.PBR_DEBUG=材质调试视图 [build 814]
 option.DEFERRED_DEBUG= 延迟趟对照视图（几何 vs 后期）
 option.DEFERRED_DEBUG.comment=屏幕左半边显示几何程序写下的原样，右半边显示这一趟写回去的。只有右边单独出现才说明问题：几何没有它，是这一趟造的。两边都有是正常情况，说明不了什么。和另一个对照视图一次只开一个。
 option.TAA_DEBUG= 时间抗锯齿对照视图
@@ -674,6 +674,9 @@ option.REAL_TIME_SHADOWS.comment=地形、实体和方块实体是否通过阴�
 
 option.COLORED_SHADOWS=彩色阴影
 option.COLORED_SHADOWS.comment=穿过彩色玻璃的光是否带着玻璃的颜色落下——红色玻璃在地上铺一块红光，而不是在阳光里挖一个洞。彩色玻璃本来就不挡光，投下的只是颜色，窗下那块地和周围一样亮。颜色取玻璃自己的贴图，只乘在阳光和月光上。
+
+option.COLORED_SHADOWS_DILATION=彩色阴影外扩
+option.COLORED_SHADOWS_DILATION.comment=彩色阴影的边缘往外拓宽多少个阴影贴图像素。0.0 就是原来的行为。彩色区比它该有的小一点，因为颜色缓冲是「有/没有」的掩码，而采样会把它和周围的白平均掉——这一项按固定量补回来。它不知道被吃掉了多少，所以没被吃掉的地方会变得偏大；如果那条阳光带不是被吃掉造成的，外扩只会让它变成一条彩色带。这是实验项，用来和 0.0 对比。
 
 option.COLORED_SHADOWS_STRENGTH=彩色阴影强度
 option.COLORED_SHADOWS_STRENGTH.comment=光带上多少颜色：0.0 一点不带，1.0 直接取光源本身的颜色，染色玻璃和地狱传送门都吃这一项。取 1.0 时窗下那块地就是玻璃的颜色，黑色玻璃会把地面压黑，所以它做成可调；往 0.0 调保留亮度、只留色相。

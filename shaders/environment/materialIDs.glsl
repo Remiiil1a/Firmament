@@ -536,6 +536,27 @@ const float END_GATEWAY_BLOCK_ID = 10012.0;
 	// nothing here stands behind it.
 	#define COLORED_SHADOWS_STRENGTH 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
 
+	// How many shadow-map texels the coloured patch is widened outwards by
+	// (batch 814).
+	//
+	// ⚠️ THIS IS AN EXPERIMENT, and it is an option so that it can be compared
+	// against 0.0 - which is the undilated build exactly - and then kept or
+	// dropped on the evidence.
+	//
+	// The patch comes out smaller than the texels that were written for it,
+	// because `shadowcolor1` is a mask and the filter averages it with the white
+	// around it: half the taps land on white, the average is half white, and the
+	// patch loses a fraction of a texel on every side. This puts a fixed amount
+	// back. It cannot know how much was taken, so where the patch was not eroded
+	// it will now be too large - that is the trade being measured.
+	//
+	// ⚠️ And it cannot close a gap that is not erosion. If the band of sunlight
+	// is there because the shadow map has no darkness beside the colour at all,
+	// widening the colour only makes it overlap the sunlight, and the band becomes
+	// a coloured band instead of a white one. That is the other half of what this
+	// measures, and it is worth knowing either way.
+	#define COLORED_SHADOWS_DILATION 1.0 // [0.0 0.5 1.0 1.5 2.0 3.0 4.0]
+
 	// Whether a nether portal tints the light around it with the colour of its
 	// own glow, which is the same colour the light under a pane of stained glass
 	// gets, from the same buffer, and switched separately because it is a

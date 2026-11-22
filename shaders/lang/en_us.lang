@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 809]
+option.PBR_DEBUG=Material debug view [build 814]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1111,6 +1111,16 @@ option.COLORED_SHADOWS.comment=Whether light through stained glass arrives \
 	casts a colour and nothing else: the patch under a window is as bright as the \
 	ground around it. The colour comes from the glass's texture and applies to \
 	sunlight and moonlight alone.
+
+option.COLORED_SHADOWS_DILATION=Coloured shadow dilation
+option.COLORED_SHADOWS_DILATION.comment=How many shadow-map texels the coloured \
+	patch is widened outwards by. 0.0 is the old behaviour exactly. The patch comes \
+	out a little smaller than it should be, because the colour buffer is a yes/no \
+	mask and sampling averages it with the white around it - this puts a fixed \
+	amount back. It cannot know how much was taken, so where nothing was taken it \
+	will now be too large; and if the band of sunlight is not caused by that \
+	erosion, widening only turns it into a coloured band. An experiment, meant to \
+	be compared against 0.0.
 
 option.COLORED_SHADOWS_STRENGTH=Coloured shadow strength
 option.COLORED_SHADOWS_STRENGTH.comment=How much colour the light takes on, \
