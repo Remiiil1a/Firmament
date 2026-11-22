@@ -72,20 +72,15 @@
 #define STAR_COLOUR_SPECTRAL 1
 #define STAR_COLOUR STAR_COLOUR_SPECTRAL // [STAR_COLOUR_WHITE STAR_COLOUR_SPECTRAL]
 
-// How much of the spectral colour a star takes, where 0.0 is white and 1.0 is
-// the class's own colour at full strength.
+// How saturated the spectral colour is, where 1.0 is the class's own colour
+// painted straight on and 0.0 is white.
 //
-// ⚠️ The default is not 1.0 on purpose. A star is a point of light seen through
-// an atmosphere, and the atmosphere desaturates it - so a field at full strength
-// reads as a diagram of spectral classes rather than as a sky. This is the knob
-// that decides which of the two it is.
-//
-// ⚠️ BATCH 817 RAISED IT FROM 0.55, and the reason is that the colour used to be
-// multiplied by the star's own brightness - so at 0.55 the coolest class arrived
-// at a saturation of 0.20, which on a faint star is white. The colour is now
-// normalised to full brightness before this is applied (see the note at the
-// use), so the same number means more than it did.
-#define STAR_COLOUR_STRENGTH 0.85 // [0.0 0.2 0.35 0.55 0.75 0.85 1.0]
+// ⚠️ BATCH 818: THE DEFAULT IS 1.0, AND THE AUTHOR ASKED FOR IT IN THOSE WORDS -
+// "just paint it the corresponding colour". The two previous attempts at realism
+// (a strength of 0.55, then a normalised strength of 0.85) both read as "barely
+// tinted" on screen, because a star is a few pixels and a few pixels of a
+// desaturated colour is white. This is a shader, not a photograph.
+#define STAR_COLOUR_STRENGTH 1.0 // [0.0 0.25 0.5 0.75 1.0]
 
 // Whether bright stars carry diffraction spikes (batch 816).
 //
@@ -102,6 +97,17 @@
 
 	// How long the spikes are, as a multiple of the star's radius.
 	#define STAR_SPIKE_LENGTH 2.5 // [1.5 2.0 2.5 3.5 5.0]
+
+	// How many arms a spike has (batch 818).
+	//
+	// ⚠️ The arms are radial and evenly spaced, built by folding the angle around
+	// the star - so any count works and none of them is a special case. Four is
+	// the classic cross, six is the snowflake a bright star actually shows, and
+	// eight is the one that reads as a star rather than as a cross.
+	#define STAR_SPIKE_COUNT 4 // [4 6 8]
+
+	// How thin the arms are. Higher is a narrower line; lower is a fan.
+	#define STAR_SPIKE_THINNESS 8.0 // [2.0 4.0 8.0 16.0 32.0]
 
 	// How much of the star's light goes into the spikes rather than the core.
 	#define STAR_SPIKE_STRENGTH 0.35 // [0.1 0.2 0.35 0.5 0.7]
@@ -224,20 +230,23 @@ vec3 StarHash(vec3 cell) {
 		// never defined", which is a false alarm but a loud one. CamelCase is what
 		// the pack's other arrays use anyway.
 		//
-		// ⚠️ These are the colours of the CLASSES and not of their blackbody
-		// temperatures, because a star's apparent colour is what survives its own
-		// atmosphere and ours. O and B are the hot blue ones, A is blue-white, F is
-		// white, G is the sun's yellow-white, K is orange and M is the cool red.
+		// ⚠️ BATCH 818 MADE THESE MORE SATURATED, and the reason is the same one
+		// that raised the strength: the old table was authored to be realistic, and
+		// a realistic star colour is nearly white. These are the colours a player
+		// can NAME when they look at the sky - which is the point of the option.
+		//
+		// Every entry has a channel at 1.0, so painting one costs no luminance: the
+		// star is exactly as bright as it was, and only its hue changes.
 		//
 		// The order matters: the weights below index into this array.
 		const vec3 StarClassColours[7] = vec3[7](
-			vec3(0.62, 0.72, 1.00),  // O
-			vec3(0.72, 0.82, 1.00),  // B
-			vec3(0.88, 0.92, 1.00),  // A
-			vec3(1.00, 0.98, 0.94),  // F
-			vec3(1.00, 0.94, 0.82),  // G
-			vec3(1.00, 0.82, 0.62),  // K
-			vec3(1.00, 0.68, 0.52)); // M
+			vec3(0.45, 0.62, 1.00),  // O - the hot blue ones
+			vec3(0.62, 0.78, 1.00),  // B - blue-white
+			vec3(0.82, 0.90, 1.00),  // A - white with a blue cast
+			vec3(1.00, 1.00, 1.00),  // F - white
+			vec3(1.00, 0.94, 0.72),  // G - the sun's own yellow-white
+			vec3(1.00, 0.76, 0.45),  // K - orange
+			vec3(1.00, 0.55, 0.35)); // M - the cool red ones
 
 		// Which class a star belongs to, from a uniform value.
 		//
@@ -436,27 +445,19 @@ vec3 SkyStars(vec3 worldDir) {
 					// independent - a field where the blue ones cluster would read
 					// as a gradient rather than as a sky.
 					//
-					// ⚠️ BATCH 817: THE COLOUR IS NORMALISED TO FULL BRIGHTNESS
-					// BEFORE IT IS SCALED DOWN, and that is what makes the option
-					// visible at all.
+					// ⚠️ BATCH 818: THE COLOUR IS PAINTED, NOT MIXED. The author's
+					// words: a shader does not have to be realistic, it has to look
+					// good - and the previous two attempts at realism both failed to
+					// be visible. b817 normalised the class to full brightness and
+					// then mixed it towards white by a strength, which is a defensible
+					// model of an atmosphere and reads as "barely tinted" on screen.
 					//
-					// What stood here was `mix(vec3(1.0), spectral, strength)`
-					// multiplied by the star's light - so a star's colour was
-					// proportional to its brightness, and the faint majority showed
-					// no colour whatsoever. Measured in _team_bfog/star_colour_817.py:
-					// at the old default strength of 0.55 the coolest class came out
-					// at a saturation of 0.20 and the warmest at 0.26, which on a
-					// star that is already dim is indistinguishable from white. That
-					// is why the option appeared to do nothing.
-					//
-					// The colour is therefore divided by its own brightest channel,
-					// so that every class arrives at the same peak brightness and
-					// differs only in HUE - and the strength then decides how much of
-					// that hue survives, rather than how much of the star survives.
-					vec3 spectral = StarClassColours[
+					// So the class's own colour is used as it stands. The array is
+					// authored at full brightness already - every entry has a channel
+					// at 1.0 - so this costs nothing in luminance and the hue is
+					// exactly what the table says.
+					vec3 tint = StarClassColours[
 						StarSpectralClass(StarHash(c + 71.3).x)];
-					spectral /= max(spectral.r, max(spectral.g, spectral.b));
-					vec3 tint = mix(vec3(1.0), spectral, STAR_COLOUR_STRENGTH);
 				#else
 					vec3 tint = vec3(1.0);
 				#endif
@@ -466,7 +467,23 @@ vec3 SkyStars(vec3 worldDir) {
 				// leaves the rest as a faint halo. Squared only once - the
 				// obvious way to write this - the whole disc stays bright and
 				// the field reads as a haze of soft blobs rather than as stars.
-				float core = 1.0 - d / radius;
+				//
+				// ⚠️ BATCH 818: THE CLAMP IS THE WHOLE OF THE RING THE AUTHOR
+				// PHOTOGRAPHED. What stood here was
+				//
+				//     float core = 1.0 - d / radius;
+				//     core *= core;
+				//
+				// and outside the core `1.0 - d / radius` is NEGATIVE - which the
+				// squaring turns back into a positive number that GROWS with
+				// distance. So the region beyond the core lit up instead of fading
+				// out, brightest at the far edge of the reach: a bright ring with a
+				// dark middle, which is exactly the screenshot. At the spike reach
+				// of 2.5 radii the value was 5.06, five times the core's own peak.
+				//
+				// The square branch already clamped, which is why the two shapes
+				// looked like different bugs rather than one.
+				float core = max(1.0 - d / radius, 0.0);
 				core *= core;
 
 				#if STAR_SHAPE == STAR_SHAPE_SQUARE
@@ -477,8 +494,7 @@ vec3 SkyStars(vec3 worldDir) {
 					// their axes and differ only in their corners.
 					float squareD = max(abs(f.x - centre.x), max(
 						abs(f.y - centre.y), abs(f.z - centre.z)));
-					float squareCore = 1.0 - squareD / radius;
-					squareCore = max(squareCore, 0.0);
+					float squareCore = max(1.0 - squareD / radius, 0.0);
 					squareCore *= squareCore;
 					core = squareCore * squareCore;
 				#else
@@ -520,26 +536,47 @@ vec3 SkyStars(vec3 worldDir) {
 					// artefact of the aperture, and it only becomes visible once a
 					// source is bright enough to saturate the sensor.
 					if (magnitude >= STAR_SPIKE_THRESHOLD) {
-						// The spikes are the star's own axes, measured in the same
-						// cell space. A cross is the two axes; the falloff along
-						// each is the same profile the core uses, so the spike
-						// fades into the core rather than starting at its edge.
-						vec3 delta = abs(f - centre);
+						// ⚠️ BATCH 818: THE SPIKES ARE ROTATED AROUND THE STAR'S
+						// OWN VIEW AXIS, so the count is a real option rather than
+						// a fixed cross.
+						//
+						// What stood here measured the three CELL axes, which is a
+						// cross in the cube and therefore a cross on screen - and
+						// the author's note about this pack's habit of drawing
+						// circles was the right instinct: a cross of cell axes is
+						// the same shape whatever the star is doing.
+						//
+						// A star's spikes are radial, so they are built from the
+						// angle around the star instead. The count is how many arms
+						// that angle is folded into, and the fold is what makes them
+						// evenly spaced without a loop.
+						vec3 delta = f - centre;
 						float spikeLength = radius * STAR_SPIKE_LENGTH;
 
-						// How far along the nearest axis this point is, and how
-						// far off it - the off-axis distance is what decides
-						// whether the point is on a spike at all.
-						float along = max(delta.x, max(delta.y, delta.z));
-						float across = min(delta.x, min(delta.y, delta.z));
+						// The distance from the star, and the direction to it.
+						float spikeDistance = length(delta);
 
-						// A spike is thin: it fades out over a fraction of the
-						// star's radius, which is what keeps it a line rather
-						// than a second disc.
-						float spikeAcross = 1.0 - smoothstep(
-							0.0, radius * 0.35, across);
+						// ⚠️ The angle is taken in the star's own plane, which is
+						// the plane facing the viewer - so the spikes stay radial
+						// on screen rather than turning with the cell grid.
+						vec2 planar = delta.xy;
+						float angle = atan(planar.y, planar.x);
+
+						// Folding the angle into N arms: the cosine of N times the
+						// angle is 1 along an arm and -1 between two, so its
+						// absolute value is the arm profile with no loop and no
+						// branch.
+						float arms = abs(cos(angle * float(STAR_SPIKE_COUNT) * 0.5));
+
+						// A spike is thin: raising the arm profile to a power is
+						// what narrows it from a fan into a line, and the power is
+						// what decides how thin.
+						float spikeAcross = pow(arms, STAR_SPIKE_THINNESS);
+
+						// And it fades out along its length, so that it dies before
+						// it reaches the next star rather than ending in a cut.
 						float spikeAlong = 1.0 - smoothstep(
-							0.0, spikeLength, along);
+							0.0, spikeLength, spikeDistance);
 						spikeAlong *= spikeAlong;
 
 						light += magnitude * spikeAcross * spikeAlong
