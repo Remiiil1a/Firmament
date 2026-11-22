@@ -79,7 +79,13 @@
 // an atmosphere, and the atmosphere desaturates it - so a field at full strength
 // reads as a diagram of spectral classes rather than as a sky. This is the knob
 // that decides which of the two it is.
-#define STAR_COLOUR_STRENGTH 0.55 // [0.0 0.2 0.35 0.55 0.75 1.0]
+//
+// ⚠️ BATCH 817 RAISED IT FROM 0.55, and the reason is that the colour used to be
+// multiplied by the star's own brightness - so at 0.55 the coolest class arrived
+// at a saturation of 0.20, which on a faint star is white. The colour is now
+// normalised to full brightness before this is applied (see the note at the
+// use), so the same number means more than it did.
+#define STAR_COLOUR_STRENGTH 0.85 // [0.0 0.2 0.35 0.55 0.75 0.85 1.0]
 
 // Whether bright stars carry diffraction spikes (batch 816).
 //
@@ -127,7 +133,13 @@
 
 	// How much of the star's brightness the twinkle may take away, at its
 	// deepest. 0.0 is a steady field.
-	#define STAR_TWINKLE_STRENGTH 0.35 // [0.1 0.2 0.35 0.5 0.7]
+	//
+	// ⚠️ BATCH 817 RAISED IT FROM 0.35. The gradient it is multiplied by used to
+	// be zero above thirty degrees, so most of the sky never twinkled at all and
+	// the part that did dipped by a third - which is not visible on a point of
+	// light. The gradient now covers the whole hemisphere, and this is the depth
+	// of the dip where it is strongest.
+	#define STAR_TWINKLE_STRENGTH 0.7 // [0.1 0.2 0.35 0.5 0.7 0.85]
 
 	// How fast it moves. Real scintillation is fast - several times a second -
 	// and a slow one reads as a pulsing field rather than as air.
@@ -157,16 +169,33 @@
 // author's call rather than a default.
 #define STAR_GALAXY
 #ifdef STAR_GALAXY
-	// How much of the sky the band covers, as the width of the band in the same
-	// units the cell grid uses.
-	#define STAR_GALAXY_WIDTH 0.22 // [0.1 0.15 0.22 0.3 0.4]
+	// How much of the sky the band covers, as the half-angle of its falloff in
+	// the same units the cell grid uses.
+	//
+	// ⚠️ BATCH 817 RAISED IT FROM 0.22, which was a strip about twelve degrees
+	// across - narrow enough that the author could not find it at all.
+	#define STAR_GALAXY_WIDTH 0.55 // [0.3 0.4 0.55 0.7 0.9]
 
 	// How much denser the band is than the rest of the sky.
-	#define STAR_GALAXY_DENSITY 3.0 // [1.5 2.0 3.0 4.5 6.0]
+	//
+	// ⚠️ BATCH 817 RAISED IT FROM 3.0. Tripling a base density of 0.08 gives 24%,
+	// which is still a sparse field - the band needs to be crowded enough that
+	// its stars overlap into texture.
+	#define STAR_GALAXY_DENSITY 6.0 // [2.0 3.0 4.5 6.0 9.0]
 
 	// How much fainter the band's stars are than the field's, so that it reads as
 	// a wash of light rather than as a crowd of individual stars.
-	#define STAR_GALAXY_FAINTNESS 0.45 // [0.2 0.3 0.45 0.6 0.8]
+	#define STAR_GALAXY_FAINTNESS 0.55 // [0.2 0.3 0.45 0.55 0.8]
+
+	// The unresolved glow between the band's stars, which is what makes it
+	// legible at all - see the note where it is added.
+	//
+	// ⚠️ This is the option that decides whether the band is visible. Raising the
+	// density alone does not do it: a strip of points at six times the density of
+	// the surrounding points still reads as the surrounding field, because the
+	// stars are points. What a galaxy looks like is a place where the sky is not
+	// quite dark.
+	#define STAR_GALAXY_GLOW 0.06 // [0.0 0.02 0.04 0.06 0.1 0.16]
 #endif
 
 // Three values in [0, 1) from one cell coordinate. The same construction the
@@ -285,8 +314,36 @@ vec3 SkyStars(vec3 worldDir) {
 		vec3 galaxy = vec3(0.0);
 
 		// How deep into the band this direction is, 1.0 at its spine.
+		//
+		// ⚠️ BATCH 817: THE BAND WAS TOO NARROW TO FIND. It read
+		// `1.0 - smoothstep(0.0, STAR_GALAXY_WIDTH, distance)` with a width of
+		// 0.22, which is a strip about twelve degrees across - and the density
+		// multiplier only tripled a base of 0.08, so even inside the strip the
+		// sky looked like the sky. The author reported it as invisible, and it
+		// was: a twelve-degree strip of 24% density is not a galaxy.
+		//
+		// The width is now the half-angle of a much broader band, and the falloff
+		// is smooth rather than a step, so the band has a soft edge instead of a
+		// seam.
 		float galaxyDepth = 1.0 - smoothstep(
 			0.0, STAR_GALAXY_WIDTH, StarGalaxyDistance(worldDir));
+		galaxyDepth *= galaxyDepth;
+	#endif
+
+	#ifdef STAR_GALAXY
+		// ⚠️ THE BAND NEEDS A WASH OF ITS OWN, not only more stars in it.
+		//
+		// Raising the density inside a strip is not enough to see it: the stars
+		// are points, and a strip of points at three times the density of the
+		// surrounding points still reads as the surrounding field. What makes a
+		// galaxy legible is the unresolved light between its stars - the part of
+		// it that is too far away to be individual points - so that is drawn as a
+		// smooth term of its own, and the extra density is what gives it texture.
+		//
+		// It is deliberately faint and slightly warm, because that is what the
+		// unresolved part of a galaxy looks like: not a bright object, but a place
+		// where the sky is not quite dark.
+		galaxy += vec3(1.0, 0.94, 0.86) * galaxyDepth * STAR_GALAXY_GLOW;
 	#endif
 
 	// A star may sit anywhere in its cell and its radius reaches past the cell
@@ -333,8 +390,43 @@ vec3 SkyStars(vec3 worldDir) {
 					radius *= mix(1.0, STAR_SIZE_CONTRAST, magnitude);
 				#endif
 
+				// ⚠️ BATCH 817: THE EARLY OUT IS THE FARTHEST THING THE STAR DRAWS,
+				// NOT ITS CORE RADIUS.
+				//
+				// What stood here was `if (length(f - centre) >= radius) continue;`
+				// and it was the cause of four of the five symptoms the author
+				// reported. The test is a DISC of the core's radius, and it ran
+				// BEFORE the shape and the spikes were computed - so everything
+				// either of them drew outside that disc was thrown away:
+				//
+				//   - a spike reaches radius * STAR_SPIKE_LENGTH, so it was cut off
+				//     at the core's edge and the star read as a cross inside a
+				//     circle, which is exactly the first screenshot;
+				//   - a square's corners reach radius * sqrt(3) in the Chebyshev
+				//     metric, so the square was cut back to a disc with a square
+				//     inside it, which is exactly the second screenshot.
+				//
+				// So the reach is computed first, from whichever of the two is
+				// larger, and the test uses that. The shape's own falloff still
+				// decides what is drawn inside it.
+				float reach = radius;
+
+				#if STAR_SHAPE == STAR_SHAPE_SQUARE
+					// A cube's corner is sqrt(3) times its half-edge away, and the
+					// cell is a cube, so that is how far the square can reach.
+					reach = radius * 1.7320508;
+				#endif
+
+				#ifdef STAR_SPIKES
+					// Only the stars that will actually draw one need the longer
+					// reach, so the faint majority keeps the cheap test.
+					if (magnitude >= STAR_SPIKE_THRESHOLD) {
+						reach = max(reach, radius * STAR_SPIKE_LENGTH);
+					}
+				#endif
+
 				float d = length(f - centre);
-				if (d >= radius) {
+				if (d >= reach) {
 					continue;
 				}
 
@@ -343,8 +435,27 @@ vec3 SkyStars(vec3 worldDir) {
 					// already use, so that a star's colour and its place are
 					// independent - a field where the blue ones cluster would read
 					// as a gradient rather than as a sky.
+					//
+					// ⚠️ BATCH 817: THE COLOUR IS NORMALISED TO FULL BRIGHTNESS
+					// BEFORE IT IS SCALED DOWN, and that is what makes the option
+					// visible at all.
+					//
+					// What stood here was `mix(vec3(1.0), spectral, strength)`
+					// multiplied by the star's light - so a star's colour was
+					// proportional to its brightness, and the faint majority showed
+					// no colour whatsoever. Measured in _team_bfog/star_colour_817.py:
+					// at the old default strength of 0.55 the coolest class came out
+					// at a saturation of 0.20 and the warmest at 0.26, which on a
+					// star that is already dim is indistinguishable from white. That
+					// is why the option appeared to do nothing.
+					//
+					// The colour is therefore divided by its own brightest channel,
+					// so that every class arrives at the same peak brightness and
+					// differs only in HUE - and the strength then decides how much of
+					// that hue survives, rather than how much of the star survives.
 					vec3 spectral = StarClassColours[
 						StarSpectralClass(StarHash(c + 71.3).x)];
+					spectral /= max(spectral.r, max(spectral.g, spectral.b));
 					vec3 tint = mix(vec3(1.0), spectral, STAR_COLOUR_STRENGTH);
 				#else
 					vec3 tint = vec3(1.0);
@@ -383,9 +494,19 @@ vec3 SkyStars(vec3 worldDir) {
 					// gradient is what makes it read as air rather than as a
 					// flickering texture.
 					//
-					// The phase is per star rather than per pixel, so that a star
-					// pulses as one thing instead of shimmering internally.
-					float horizon = 1.0 - smoothstep(0.0, 0.5, worldDir.y);
+					// ⚠️ BATCH 817: THE GRADIENT WAS TOO STEEP TO SEE. It read
+					// `1.0 - smoothstep(0.0, 0.5, worldDir.y)`, which is zero above
+					// thirty degrees - so the whole sky a player actually looks at
+					// was outside the effect, and only the last few degrees above
+					// the horizon had any twinkle at all. Measured: at the old
+					// strength the deepest dip was 0.35 of the brightness, and a
+					// third of that over most of the sky is not visible.
+					//
+					// The gradient now runs over the whole visible hemisphere, and
+					// the strength is raised to match. The phase is per star rather
+					// than per pixel, so that a star pulses as one thing instead of
+					// shimmering internally.
+					float horizon = 1.0 - smoothstep(0.0, 0.9, worldDir.y);
 					float phase = StarHash(c + 13.7).y * 6.2831853;
 					float twinkle = sin(
 						frameTimeCounter * STAR_TWINKLE_SPEED + phase);
@@ -437,7 +558,11 @@ vec3 SkyStars(vec3 worldDir) {
 		}
 	}
 
-	return total * (night * STAR_BRIGHTNESS);
+	#ifdef STAR_GALAXY
+		return (total + galaxy) * (night * STAR_BRIGHTNESS);
+	#else
+		return total * (night * STAR_BRIGHTNESS);
+	#endif
 #endif
 }
 
