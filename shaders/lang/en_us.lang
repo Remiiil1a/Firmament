@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 809]
+option.PBR_DEBUG=Material debug view [build 816]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1548,6 +1548,85 @@ option.STAR_BRIGHTNESS=Star brightness
 option.STAR_CELLS=Star field resolution
 option.STAR_DENSITY=Star density
 option.STAR_RADIUS=Star size
+option.STAR_SHAPE=Star shape
+option.STAR_SHAPE.comment=Whether a star is drawn as a disc or a square. The two \
+	differ at the sub-pixel scale, which is the only scale a star lives at: a disc \
+	smaller than a pixel fades out as it shrinks, while a square keeps its corners \
+	and reads as a crisp point until it is gone. So a square field looks sharper \
+	and a round one softer, and it is a taste rather than a correctness question.
+value.STAR_SHAPE.STAR_SHAPE_ROUND=Round
+value.STAR_SHAPE.STAR_SHAPE_SQUARE=Square
+option.STAR_COLOUR=Star colour
+option.STAR_COLOUR.comment=Whether a star takes its colour from its spectral class \
+	or is plain white. The seven classes are not seven equal slices: a real sky is \
+	dominated by the cool ones - O and B are rare, A and F are common, G is the \
+	sun's own class, and K and M are the most numerous of all. Picking uniformly \
+	would give a field that is a third blue and a seventh red, which is not what a \
+	sky looks like.
+value.STAR_COLOUR.STAR_COLOUR_WHITE=White
+value.STAR_COLOUR.STAR_COLOUR_SPECTRAL=Spectral class
+option.STAR_COLOUR_STRENGTH=Star colour strength
+option.STAR_COLOUR_STRENGTH.comment=How much of the spectral colour a star takes, \
+	where 0.0 is white and 1.0 is the class's own colour. The default is not 1.0 on \
+	purpose: a star is a point of light seen through an atmosphere, and the \
+	atmosphere desaturates it - so a field at full strength reads as a diagram of \
+	spectral classes rather than as a sky.
+option.STAR_SPIKES=Star diffraction spikes
+option.STAR_SPIKES.comment=Whether bright stars carry diffraction spikes. Only the \
+	bright ones, and that is what makes it read as optics rather than as \
+	decoration: a spike is a diffraction artefact of the aperture, and it only \
+	becomes visible once a source is bright enough to saturate the sensor. A field \
+	where every star has one looks like a pattern; one where only the bright ones \
+	do looks like a photograph.
+option.STAR_SPIKE_THRESHOLD=Spike threshold
+option.STAR_SPIKE_THRESHOLD.comment=How bright a star has to be, as a fraction of \
+	the brightest, before it carries spikes. Below this it is a plain point.
+option.STAR_SPIKE_LENGTH=Spike length
+option.STAR_SPIKE_LENGTH.comment=How long the spikes are, as a multiple of the \
+	star's radius.
+option.STAR_SPIKE_STRENGTH=Spike strength
+option.STAR_SPIKE_STRENGTH.comment=How much of the star's light goes into the \
+	spikes rather than the core.
+option.STAR_TWINKLE=Star twinkle
+option.STAR_TWINKLE.comment=Whether the stars twinkle. Twinkling is scintillation, \
+	a property of the atmosphere rather than of the star - which is why it is driven \
+	by the rain and daylight terms the field already fades with, and why it is \
+	strongest near the horizon: a star overhead is seen through the least air and \
+	barely moves, one low in the sky is seen through the most and moves the most. \
+	That gradient is what makes it read as air rather than as a flickering texture.
+option.STAR_TWINKLE_STRENGTH=Twinkle strength
+option.STAR_TWINKLE_STRENGTH.comment=How much of the star's brightness the twinkle \
+	may take away, at its deepest. 0.0 is a steady field.
+option.STAR_TWINKLE_SPEED=Twinkle speed
+option.STAR_TWINKLE_SPEED.comment=How fast it moves. Real scintillation is fast - \
+	several times a second - and a slow one reads as a pulsing field rather than as \
+	air.
+option.STAR_SIZE_BY_MAGNITUDE=Bright stars are larger
+option.STAR_SIZE_BY_MAGNITUDE.comment=Whether bright stars are drawn larger than \
+	faint ones. This is the one that makes the field read as depth rather than as \
+	noise: without it every star is the same disc and the only difference between \
+	them is brightness, which the eye reads as a flat scatter of dots. With it the \
+	bright ones spread - which is what a real optical system does to a bright point, \
+	and what makes a constellation legible.
+option.STAR_SIZE_CONTRAST=Size contrast
+option.STAR_SIZE_CONTRAST.comment=How much larger the brightest star is than the \
+	faintest, as a multiple. 1.0 is every star the same size.
+option.STAR_GALAXY=Galaxy band
+option.STAR_GALAXY.comment=Whether a band of dense faint stars crosses the sky. Off \
+	by default, because it is a strong statement about which way the world is \
+	oriented: a galaxy band is a real structure and it makes the sky read as a \
+	place rather than as a backdrop, but it also fixes a direction that the rest of \
+	this pack does not otherwise commit to.
+option.STAR_GALAXY_WIDTH=Galaxy band width
+option.STAR_GALAXY_WIDTH.comment=How much of the sky the band covers, in the same \
+	units the cell grid uses.
+option.STAR_GALAXY_DENSITY=Galaxy band density
+option.STAR_GALAXY_DENSITY.comment=How much denser the band is than the rest of the \
+	sky.
+option.STAR_GALAXY_FAINTNESS=Galaxy band faintness
+option.STAR_GALAXY_FAINTNESS.comment=How much fainter the band's stars are than the \
+	field's, so that it reads as a wash of light rather than as a crowd of \
+	individual stars.
 value.ATMOSPHERE_MODEL.GRADIENT=Gradient
 value.ATMOSPHERE_MODEL.MINISHITA=Physical
 
