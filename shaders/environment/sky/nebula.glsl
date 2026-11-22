@@ -34,21 +34,21 @@
 #ifdef NEBULA
 	// How much of the sky the nebula covers, as a threshold on its own mask.
 	// Higher is a smaller nebula.
-	#define NEBULA_COVERAGE 0.42 // [0.2 0.3 0.42 0.55 0.7]
+	#define NEBULA_COVERAGE 0.55 // [0.05 0.1 0.15 0.2 0.3 0.42 0.5 0.55 0.62 0.7 0.8 0.9]
 
 	// How far the coordinate is displaced before the final sample. This is the
 	// knob that decides whether the nebula is a cloud or a set of filaments.
-	#define NEBULA_WARP 1.6 // [0.0 0.6 1.1 1.6 2.4 3.5]
+	#define NEBULA_WARP 2.4 // [0.0 0.3 0.6 0.9 1.1 1.4 1.6 2.0 2.4 2.9 3.5 4.5 6.0 8.0]
 
 	// How many octaves of noise. More is finer detail at a linear cost, and this
 	// is the most expensive option here by a wide margin.
 	#define NEBULA_OCTAVES 5 // [3 4 5 6]
 
 	// The scale of the largest structure, in cells across the sky.
-	#define NEBULA_SCALE 2.2 // [1.2 1.7 2.2 3.0 4.0]
+	#define NEBULA_SCALE 1.7 // [0.5 0.8 1.2 1.7 2.2 3.0 4.0 5.5 7.5 10.0]
 
 	// How bright the nebula is, before the tonemapper.
-	#define NEBULA_BRIGHTNESS 0.55 // [0.15 0.3 0.55 0.9 1.4]
+	#define NEBULA_BRIGHTNESS 0.12 // [0.02 0.05 0.08 0.12 0.18 0.25 0.35 0.5 0.7 1.0 1.4 2.0 3.0]
 
 	// How much of the nebula's light survives into the daylight. The nebula is a
 	// night object, but unlike the stars it is allowed a trace of itself at dusk,
@@ -75,17 +75,17 @@
 	//   body  the middle - where the gas is thickest, and the part that decides
 	//         whether the nebula reads as a night object or as a bright cloud
 	//   core  the dense centre - the only part allowed to be warm
-	#define NEBULA_EDGE_R 62 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
-	#define NEBULA_EDGE_G 34 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
-	#define NEBULA_EDGE_B 128 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_EDGE_R 30 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_EDGE_G 144 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_EDGE_B 255 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
 
-	#define NEBULA_BODY_R 22 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
-	#define NEBULA_BODY_G 18 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
-	#define NEBULA_BODY_B 58 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_BODY_R 30 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_BODY_G 144 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_BODY_B 255 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
 
-	#define NEBULA_CORE_R 168 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
-	#define NEBULA_CORE_G 96 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
-	#define NEBULA_CORE_B 132 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_CORE_R 30 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_CORE_G 144 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
+	#define NEBULA_CORE_B 255 // [0 8 16 24 32 40 48 56 64 72 80 88 96 104 112 120 128 136 144 152 160 168 176 184 192 200 208 216 224 232 240 248 255]
 
 	// ⚠️ The sliders are 0-255 because that is what a player reads a colour as,
 	// and the shader works in linear light - so the conversion happens here rather
@@ -122,22 +122,40 @@
 	// between a sky that is alive and one that is a photograph.
 	#define NEBULA_DRIFT
 	#ifdef NEBULA_DRIFT
-		// How fast it moves. Deliberately far slower than anything else in the
-		// pack: at 0.01 a feature crosses the sky in about ten minutes.
-		#define NEBULA_DRIFT_SPEED 0.010 // [0.0 0.004 0.010 0.025 0.06]
+		// How fast it moves, in game ticks rather than in seconds (batch 821).
+		//
+		// ⚠️ THE CLOCK IS THE WORLD'S, NOT THE FRAME'S, and that is the whole of
+		// the fix for the author's report that the nebula always starts in the
+		// south-east however the options are set. It used to run on
+		// `frameTimeCounter`, which is the time since the game was launched - so
+		// the nebula's position depended on how long the session had been running
+		// rather than on anything in the world, and a reload put it back where it
+		// started. `worldTime` is the tick within the day and `worldDay` the day
+		// count, so the drift now advances with the world and survives a reload.
+		//
+		// The unit is ticks, so 1.0 moves a feature across the sky in one in-game
+		// day. The default is a fraction of that: a nebula should be visibly
+		// moving if you watch it, and should not have moved much by the time you
+		// look away.
+		#define NEBULA_DRIFT_SPEED 0.010 // [0.0 0.001 0.004 0.010 0.025 0.06 0.15 0.4]
 	#endif
 #endif
 
 #ifdef NEBULA
 	// The clock the drift runs on.
 	//
-	// ⚠️ Guarded with the SAME marker and the SAME condition as
-	// /environment/clouds/cirrus.glsl, because both files want this uniform and
-	// both can be reached from one program. A different marker, or the same marker
-	// under a different condition, is what the duplicate check reports as a risk.
-	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(FRAME_TIME_COUNTER_DECLARED)
-		#define FRAME_TIME_COUNTER_DECLARED
-		uniform float frameTimeCounter;
+	// ⚠️ `worldTime` and `worldDay` rather than `frameTimeCounter`, and the
+	// difference is the whole of batch 821's first fix. See the note on
+	// NEBULA_DRIFT_SPEED.
+	//
+	// ⚠️ `worldDay` IS NOT DECLARED HERE. /environment/sky/bodies.glsl already
+	// declares it - it is what picks the moon's phase - and sky.glsl includes that
+	// file before this one, so a second declaration is a redefinition error at the
+	// driver. Only `worldTime` is new, and it is guarded the way the rest of the
+	// pack guards a uniform more than one included file might want.
+	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(WORLD_TIME_DECLARED)
+		#define WORLD_TIME_DECLARED
+		uniform int worldTime;
 	#endif
 
 	// The light the nebula adds in the given direction.
@@ -169,10 +187,22 @@
 		p *= NEBULA_SCALE;
 
 		#ifdef NEBULA_DRIFT
-			// A slow drift, in two directions so that it does not simply slide.
+			// ⚠️ THE CLOCK IS THE WORLD'S (batch 821). It used to be
+			// `frameTimeCounter`, which is the time since the game was launched -
+			// so the nebula's position depended on how long the session had been
+			// running rather than on anything in the world, and a reload put it
+			// back where it started. That is why it always began in the same
+			// place however the options were set.
+			//
+			// `worldDay` is folded in so that the drift does not repeat every
+			// in-game day: without it the nebula would return to exactly the same
+			// shape at dawn, which is visible on a long session.
+			//
+			// The two directions differ so that it does not simply slide.
+			float nebulaClock = float(worldTime) + float(worldDay) * 24000.0;
 			p += vec2(
-				frameTimeCounter * NEBULA_DRIFT_SPEED,
-				frameTimeCounter * NEBULA_DRIFT_SPEED * 0.6);
+				nebulaClock * NEBULA_DRIFT_SPEED,
+				nebulaClock * NEBULA_DRIFT_SPEED * 0.6);
 		#endif
 
 		// ⚠️ THE MASK IS SAMPLED AT A COARSER SCALE THAN THE BODY, and that is
