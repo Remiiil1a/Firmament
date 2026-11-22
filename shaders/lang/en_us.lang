@@ -98,7 +98,7 @@ option.SELECTION_RGB_SPEED.comment=How fast the RGB setting walks round the \
 	colour wheel: 1.0 is about ten seconds a turn; slower stops reading as a \
 	glow, faster becomes a strobe. Only meaningful in the RGB setting.
 
-screen.WATER=Water & stained glass
+screen.WATER=Water & translucent rendering
 screen.LIGHTING=Lighting
 screen.PBR=Materials (PBR)
 screen.PBR_NORMAL_SETTINGS=Normal maps
@@ -380,11 +380,29 @@ option.PBR_SSR.comment=Whether a reflection may include the world and not only \
 	Very expensive, so turn it off if the frame budget is tight.
 
 option.PBR_SSR_STEPS=Reflection trace steps
-option.PBR_SSR_STEPS.comment=How many steps the reflection trace may take; the \
-	material reflections and the held item and delayed entity traces read this, \
-	while the water keeps a fixed budget of its own. More steps find more hits and \
-	refine them better, and the cost is paid whether or not anything is found - \
-	the first setting to lower if reflections are too expensive.
+option.PBR_SSR_STEPS.comment=How many steps the material reflection trace may take; \
+	the held item and the delayed entity traces read this. The water and the \
+	glass/ice reflections have their own budgets, under Water & translucent \
+	rendering. More steps find more hits and refine them better, and the cost is \
+	paid whether or not anything is found - the first setting to lower if \
+	reflections are too expensive.
+
+option.WATER_RAYMARCH_STEPS=Water reflection steps
+option.WATER_RAYMARCH_STEPS.comment=How many steps the water's reflection march may \
+	take. This one marches in metres and doubles, so the number is really how far \
+	out it reaches: 24 puts its samples at 2, 6, 14, 30, 62, 126 and 254 blocks, \
+	and everything past that is spent beyond the end of a 256-block world. Lowering \
+	it shortens the reach, which is what brings back the band of missing reflection \
+	under the horizon when the surface is viewed level - that was tuned at 24 and \
+	is the reason this is not lower by default.
+
+option.SOLID_RAYMARCH_STEPS=Glass and ice reflection steps
+option.SOLID_RAYMARCH_STEPS.comment=How many steps the glass, ice and stained glass \
+	reflection may take. This one marches across the screen rather than in metres, \
+	so the number is how finely the screen is divided rather than how far the ray \
+	reaches: every step is one depth fetch, and the cost is the same whether the \
+	ray is two metres long or two thousand. Lowering it coarsens the ladder, which \
+	shows first as a reflection that jumps between surfaces as the camera turns.
 
 option.PBR_SSR_SAMPLES=Reflection cone samples
 option.PBR_SSR_SAMPLES.comment=How many directions the reflection draws from its cone, per pixel. A rough surface reflects a range of directions rather than one, and one draw per frame is one sample of that range however long the temporal history is - so this is the noise the resolve cannot average away on its own. The cost is linear and it is the trace that costs: each sample is a full trace at the step count above. 1 is the old behaviour exactly.
@@ -455,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 806]
+option.PBR_DEBUG=Material debug view [build 807]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \

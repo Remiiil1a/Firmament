@@ -74,6 +74,31 @@
 	// rather than a plain define; the use is in lit.fsh.
 #endif
 
+// How many steps each of the two reflection tracers may take (batch 807).
+//
+// They are separate numbers because they are separate costs, and the difference
+// is not a matter of taste. `Raytrace` marches in METRES and doubles, so its
+// samples are 2, 6, 14, 30, 62, 126, 254 ... - a budget of 24 puts seven of them
+// inside a 256-block world and spends the other seventeen past the end of it.
+// `ScreenSpaceRaytrace` marches in the SCREEN, so every step is one depth fetch
+// at a place the ladder chose, and the cost is the same whether the ray is two
+// metres long or two thousand.
+//
+// So the water's number is really "how far out does the march reach", and the
+// solid's number is really "how finely is the screen divided". Turning the
+// water's down shortens its reach; turning the solid's down coarsens its ladder.
+//
+// ⚠️ The water's is the one batch 489 tuned against a measured defect - water
+// lost its reflection in a band under the horizon when the surface is viewed
+// level - so lowering it is the change most likely to bring that back. The
+// solid's has no such history: it was 24 by inheritance from the shared name.
+//
+// ⚠️ Both are read by lib/raytrace.glsl, which falls back to the old shared
+// RAYMARCH_STEPS when either is absent, so a program that sets only that one
+// keeps the behaviour it had.
+#define WATER_RAYMARCH_STEPS 24 // [8 12 16 20 24 32 40 48 64]
+#define SOLID_RAYMARCH_STEPS 24 // [8 12 16 20 24 32 40 48 64]
+
 // Screenspace terrain reflections
 #include "/lib/raytrace.glsl"
 

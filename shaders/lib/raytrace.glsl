@@ -56,8 +56,36 @@
 // file. The water reflections trace the water and nothing else, and the material
 // reflections trace every smooth pixel of the screen; asking both of them for
 // the same number of steps would be wrong for one of them.
+//
+// BATCH 807: THE TWO TRACERS HAVE A BUDGET EACH, AND THE OLD NAME STILL WORKS.
+//
+// One number was serving both, and the two are not the same cost. `Raytrace`
+// marches in metres and doubles, so its samples are 2, 6, 14, 30 ... and a
+// budget of 24 puts seven of them inside a 256-block world - the rest of the
+// budget is past the end of it. `ScreenSpaceRaytrace` marches in the screen, so
+// every step is a depth fetch at a place the ladder chose, and its cost is the
+// same whether the ray is two metres long or two thousand.
+//
+// So they are separate options now, and each falls back to the old name first so
+// that a caller which sets only that one keeps the behaviour it had:
+//
+//   RAYMARCH_STEPS          the old shared name, still honoured by both
+//   WATER_RAYMARCH_STEPS    the world-space march, used by water
+//   SOLID_RAYMARCH_STEPS    the screen-space ladder, used by glass and ice
+//
+// The fallback order is what makes this a change of shape rather than a change
+// of behaviour: with neither new name defined, both resolve to RAYMARCH_STEPS,
+// which is what every caller had before.
 #ifndef RAYMARCH_STEPS
 	#define RAYMARCH_STEPS 24
+#endif
+
+#ifndef WATER_RAYMARCH_STEPS
+	#define WATER_RAYMARCH_STEPS RAYMARCH_STEPS
+#endif
+
+#ifndef SOLID_RAYMARCH_STEPS
+	#define SOLID_RAYMARCH_STEPS RAYMARCH_STEPS
 #endif
 
 // How much to accelerate each step - this allows us to cover long distances
@@ -167,7 +195,7 @@ bool Raytrace(
 		return false;
 	}
 
-	for (uint i = uint(0); i < uint(RAYMARCH_STEPS); i++){
+	for (uint i = uint(0); i < uint(WATER_RAYMARCH_STEPS); i++){
 		// Each step, accelerate by a certain factor to avoid oversampling
 		// near the end of the ray march.
 		//
@@ -593,7 +621,7 @@ bool ScreenSpaceRaytrace(
 	bool hasBehind = false;
 	float behindU = 0.0;
 
-	for (int i = 1; i <= RAYMARCH_STEPS; i++) {
+	for (int i = 1; i <= SOLID_RAYMARCH_STEPS; i++) {
 		// The ladder, offset by a fraction of a cell that differs per pixel and
 		// per frame. This is not noise for its own sake: the ladder is a fixed
 		// lattice in the screen, each cell is a large step at the far end, and
@@ -603,7 +631,7 @@ bool ScreenSpaceRaytrace(
 		// Offsetting each pixel differently turns a coherent band into
 		// per-pixel noise, which is what the temporal resolve downstream can
 		// average; the three packs that were compared for this all do it.
-		float u = (float(i) - dither) / float(RAYMARCH_STEPS);
+		float u = (float(i) - dither) / float(SOLID_RAYMARCH_STEPS);
 		float sampleT = ScreenLadderParameter(
 			startClip, directionClip,
 			startAxis, endAxis, startOnAxis, directionOnAxis, u);

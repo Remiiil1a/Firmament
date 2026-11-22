@@ -63,7 +63,7 @@ option.SELECTION_GLOW_B.comment=见「发光颜色 R」。
 option.SELECTION_RGB_SPEED=RGB 变色的速度
 option.SELECTION_RGB_SPEED.comment=「RGB」走一圈色环有多快：1.0 约十秒一圈，更慢不再像发光，更快会变成频闪。只对「RGB」有意义。
 
-screen.WATER=水体与彩色玻璃
+screen.WATER=水体与半透明渲染
 screen.LIGHTING=光照
 screen.PBR=材质（PBR）
 screen.PBR_NORMAL_SETTINGS=法线贴图
@@ -182,7 +182,13 @@ option.PBR_SSR=屏幕空间反射
 option.PBR_SSR.comment=材质的反射是否可以包含世界而不只是天空，做法是让反射射线穿过深度缓冲去追踪。只有天空反射时，所有带反射率的表面都会染上同一层天空色；开启后，抛光方块会映出地形、树木以及射线在屏幕上找到的一切。它只能反射屏幕内、且只能取上一帧，射线没打中任何东西时回退到天空。开销很大，帧率吃紧时可以先关掉。
 
 option.PBR_SSR_STEPS=反射追踪步数
-option.PBR_SSR_STEPS.comment=反射追踪最多走多少步：材质反射与手持物、延迟实体的追踪用这一项，水面用自己固定的预算。步数越多越容易命中、命中后也细化得更好，而代价无论是否命中都要付出——反射开销太高时，这是第一个该调低的选项。
+option.PBR_SSR_STEPS.comment=材质反射追踪最多走多少步：手持物与延迟实体的追踪用这一项。水面和玻璃/冰的反射各有自己的预算，在「水体与半透明渲染」里。步数越多越容易命中、命中后也细化得更好，而代价无论是否命中都要付出——反射开销太高时，这是第一个该调低的选项。
+
+option.WATER_RAYMARCH_STEPS=水面反射步数
+option.WATER_RAYMARCH_STEPS.comment=水面反射追踪最多走多少步。这一条按米行进并每步翻倍，所以这个数字实际是「能追多远」：24 把采样点放在 2、6、14、30、62、126、254 格，再往后都花在 256 格世界的边界之外了。调低会缩短射程，而射程一短，平视水面时地平线下那条反射消失的带子就会回来——那正是按 24 调好的，也是它默认不更低的原因。
+
+option.SOLID_RAYMARCH_STEPS=玻璃与冰反射步数
+option.SOLID_RAYMARCH_STEPS.comment=玻璃、冰与染色玻璃的反射最多走多少步。这一条横跨屏幕而不是按米行进，所以这个数字是「屏幕被分得多细」而不是「射线能追多远」：每一步是一次深度取样，射线长两米还是两千米，代价都一样。调低会让阶梯变粗，最先看到的是转视角时反射在表面之间跳。
 
 option.PBR_SSR_SAMPLES=反射锥采样次数
 option.PBR_SSR_SAMPLES.comment=每个像素从反射锥里取多少个方向。粗糙表面反射的是一段方向而不是一个方向，而每帧只取一次就是这段范围里的一个样本——无论时域历史多长都补不回来，所以这是解析自己消不掉的那部分噪点。开销是线性的，而且贵在追踪上：每个样本都是一次完整追踪，步数由上面那一项决定。1 就是原来的行为。
@@ -217,7 +223,7 @@ option.PBR_HAND_ITEMS.comment=手里的物品或方块是否也使用 PBR 材质
 option.PBR_ENTITIES=实体的 PBR
 option.PBR_ENTITIES.comment=生物等实体是否使用 PBR 材质。这一项是实验性质：只有方块图集被 Iris 与 OptiFine 构建材质贴图，因此实体也可能被套上某个方块的材质数据。验证方法：开启后看着一只生物，在材质调试视图里选「遮蔽通道」——一片均匀的画面说明该实体没有绑定材质数据，应当把它关回去。
 
-option.PBR_DEBUG=材质调试视图 [build 806]
+option.PBR_DEBUG=材质调试视图 [build 807]
 option.DEFERRED_DEBUG= 延迟趟对照视图（几何 vs 后期）
 option.DEFERRED_DEBUG.comment=屏幕左半边显示几何程序写下的原样，右半边显示这一趟写回去的。只有右边单独出现才说明问题：几何没有它，是这一趟造的。两边都有是正常情况，说明不了什么。和另一个对照视图一次只开一个。
 option.TAA_DEBUG= 时间抗锯齿对照视图
