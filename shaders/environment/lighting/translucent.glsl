@@ -1122,40 +1122,67 @@ vec4 TranslucentLighting(
 			}
 
 			#if defined(DISTANT_HORIZONS) && !defined(DH_TERRAIN)
-				// Try again for a distant hit if we didn't get a nearby hit
+				// BATCH 806: THE DISTANT RETRY IS GONE FOR SOLID SURFACES, AND
+				// THE REASON IS THAT IT CANNOT BE MADE TO WORK FROM HERE.
 				//
-				// TODO: Only do this if the reason for the miss was a depth
-				// buffer escape along the Z axis.
+				// What stood here retried the trace against the mod's own depth
+				// (`dhDepthTex1`) with the mod's projection when the first trace
+				// missed. The first trace marches `depthtex1`, and the mod writes
+				// its depth to its own textures and never to that one - so past the
+				// vanilla render distance `depthtex1` is the far plane and the first
+				// trace has nothing to find. Every reflection of distant terrain
+				// therefore came from this retry, and nothing else.
 				//
-				// ⚠️ The retry follows the same split as the first trace (batch
-				// 804): a solid surface is traced in the screen against the mod's
-				// own depth, and water is traced in the world. The two tracers take
-				// different arguments, so this cannot be one call with a swapped
-				// buffer - the ladder needs windowToNdc and a dither, and the march
-				// needs a thickness.
-				if (!hit) {
-					if (materialID == WATER) {
-						hit = Raytrace(
-							opaqueDepthDistant,
-							projectionMatrixDistant,
-							inverseProjectionMatrixDistant, 
-							viewPos,
-							reflectedView,
-							thicknessControl,
-							hitPos,
-							hitViewPos);
-					} else {
-						hit = ScreenSpaceRaytrace(
-							opaqueDepthDistant,
-							projectionMatrixDistant,
-							inverseProjectionMatrixDistant,
-							viewPos,
-							reflectedView,
-							windowToNdc,
-							traceDither,
-							hitPos,
-							hitViewPos);
-					}
+				// ⚠️ WHY IT CANNOT WORK, in the order the evidence arrived. The
+				// retry is a SCREEN-SPACE ladder: it places its samples at fixed
+				// fractions of the screen and reads a depth at each one. That is
+				// sound only if the depth texture it reads is the screen's own
+				// picture. `dhDepthTex1` is not: Iris allocates it at the main
+				// render target's size but fills it with a copy sized by the mod's
+				// own texture (`DHCompatInternal.copyTranslucents`), and this file
+				// already records the assumption as unsafe for the refraction trace
+				// - "on distant-horizons terrain the depth buffer the trace uses is
+				// a different texture, and it need not have the screen's
+				// resolution". A ladder that reads the wrong texel accepts a
+				// crossing the ray never made, and `hitPos` is then a screen
+				// position the ray merely passed through - which is a coherent
+				// patch of picture from a place that was not reflected. That is the
+				// author's report, word for word: an image pasted onto the pane.
+				//
+				// ⚠️ AND THE SYMPTOM MOVES WITH THE VIEW, which is the second half
+				// of the same fact. A screen-space ladder's samples are anchored to
+				// the screen, so a camera that turns moves every sample across the
+				// world; against a depth texture whose texels do not line up with
+				// the screen, the error is not a constant offset but a function of
+				// the view. That is why the wrong image shakes with the view and
+				// does not sit still under view bobbing, while the water's
+				// reflection - which is traced in the world, in metres - does not.
+				//
+				// ⚠️ SO THE HONEST ANSWER IS TO NOT TRACE THERE. A pane whose
+				// reflection runs past the vanilla render distance keeps its sky
+				// reflection and gets no terrain reflection. That is a missing
+				// reflection, which is the trade this pack already makes elsewhere
+				// and which reads as a pane rather than as a picture of somewhere
+				// else. The alternative - keeping the retry and hoping the two
+				// textures line up - is what shipped and what the author reported.
+				//
+				// ⚠️ WATER KEEPS ITS RETRY, and that is not an oversight. Its
+				// reflection is a wide, soft average of a large thing, so a hit a
+				// few metres off is invisible in it; a pane reflects a block four
+				// metres away, and there a few metres off is the whole error. The
+				// water path also marches in the WORLD rather than the screen, so
+				// the resolution mismatch above does not apply to it in the same
+				// way - its samples are placed by distance, not by screen fraction.
+				if (!hit && materialID == WATER) {
+					hit = Raytrace(
+						opaqueDepthDistant,
+						projectionMatrixDistant,
+						inverseProjectionMatrixDistant, 
+						viewPos,
+						reflectedView,
+						thicknessControl,
+						hitPos,
+						hitViewPos);
 				}
 			#endif
 
