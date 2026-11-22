@@ -109,6 +109,13 @@ uniform sampler2D colortex1;
 	uniform sampler2D colortex4;
 #endif
 
+// The coloured-shadow buffer, for the view that draws it straight to the screen
+// (batch 810). Declared only where it is read, so that the option being off costs
+// nothing.
+#if DEBUG == DEBUG_SHADOWCOLOR
+	uniform sampler2D shadowcolor1;
+#endif
+
 // The two images the water interaction simulation publishes (batch 683). They
 // are bound by name from shaders.properties, so a program only has to declare
 // the sampler it wants to read - and it reads whatever the last frame left there.
@@ -245,7 +252,28 @@ uniform sampler2D colortex1;
 // Appended at the end rather than inserted, because the numbers are baked into save
 // files - see the note on the duplicated godrays view below.
 #define DEBUG_MATERIAL 11
-#define DEBUG DEBUG_NONE // Debugging [DEBUG_NONE DEBUG_GODRAYS_NOISY DEBUG_GODRAYS_SMOOTH DEBUG_GODRAYS_UPSAMPLED DEBUG_SKYLIGHT DEBUG_DEPTH DEBUG_PLUME_DENSITY DEBUG_WATERFLAG DEBUG_WATERSOURCE DEBUG_WAVEINFO DEBUG_WAVEFIELD DEBUG_MATERIAL]
+
+// The coloured-shadow buffer itself, drawn straight to the screen (batch 810).
+//
+// ⚠️ WHY THIS EXISTS. Two batches have now tried to close the seam between a
+// coloured shadow and an ordinary one by changing how the colour is SAMPLED -
+// gathering it over the shadow's own sixteen taps, then reading it at the
+// fragment's unbiased position. The offset went away and the seam did not, so
+// the assumption both of them shared is the one to test: that the colour is
+// continuous in the buffer and only the reading of it is wrong.
+//
+// This view answers that directly. It draws `shadowcolor1` as it stands, with no
+// shadow, no tint strength and no sampling of any kind, so a hole in the colour
+// is a hole in the buffer rather than a hole in the arithmetic. If the seam is
+// here, the writer is at fault and no reader can fix it.
+//
+// The alpha is drawn too, in the blue channel, because it says which kind of
+// source wrote the texel - see the note on tintKind in /program/shadow/shadow.fsh.
+// A texel nothing wrote is white with an alpha of zero, which is what the buffer
+// clears to; a texel a filter wrote is the pane's colour with an alpha of zero; a
+// texel an emitter wrote is the portal's tint with an alpha of one.
+#define DEBUG_SHADOWCOLOR 12
+#define DEBUG DEBUG_NONE // Debugging [DEBUG_NONE DEBUG_GODRAYS_NOISY DEBUG_GODRAYS_SMOOTH DEBUG_GODRAYS_UPSAMPLED DEBUG_SKYLIGHT DEBUG_DEPTH DEBUG_PLUME_DENSITY DEBUG_WATERFLAG DEBUG_WATERSOURCE DEBUG_WAVEINFO DEBUG_WAVEFIELD DEBUG_MATERIAL DEBUG_SHADOWCOLOR]
 
 #if DEBUG == DEBUG_GODRAYS_NOISY || DEBUG == DEBUG_GODRAYS_SMOOTH || DEBUG == DEBUG_GODRAYS_UPSAMPLED
 	// The three views that read the fog buffer. Until batch 581 this was two
@@ -470,6 +498,29 @@ void main() {
 		} else {
 			finalColor = vec3(float(shadedMaterial) / 64.0);
 		}
+		return;
+	#endif
+
+	#if DEBUG == DEBUG_SHADOWCOLOR
+		// The coloured-shadow buffer, drawn as it stands.
+		//
+		// ⚠️ WHAT A HOLE HERE MEANS. This is the buffer the world program reads,
+		// with nothing done to it: no shadow, no tint strength, no sampling. So a
+		// place where the colour stops is a place where the shadow program did not
+		// write a colour, and no change to how the colour is read can close it.
+		//
+		// The reading:
+		//
+		//   white        nothing wrote this texel - the buffer's own clear value,
+		//                which is what "no colour is in the way" means
+		//   a colour     a stained-glass pane or a portal wrote it
+		//   blue channel 0 for a filter (stained glass), 1 for an emitter (portal)
+		//
+		// The shadow map is drawn at its own resolution rather than the screen's,
+		// so this is the buffer's grid and not the frame's: a seam here is a seam
+		// in the map, which is what the world program samples.
+		vec4 shadowColorSample = texture(shadowcolor1, screenCoord);
+		finalColor = vec3(shadowColorSample.rgb);
 		return;
 	#endif
 
