@@ -153,6 +153,47 @@ const float entityShadowDistanceMul = 0.25;
 
 		return shadow / 16.0;
 	}
+
+	#ifdef COLORED_SHADOWS
+		// The shadow and the colour that came through whatever cast it, gathered
+		// over the SAME taps (batch 808).
+		//
+		// ⚠️ THIS IS THE WHOLE OF THE FIX FOR THE GAP BETWEEN A COLOURED SHADOW AND
+		// AN ORDINARY ONE. The colour used to be a single `texture()` at
+		// `shadowPos.xy` while the shadow was a sixteen-tap filter over a disk
+		// around it. The two therefore covered different areas: the filter reaches
+		// about half a block past the texel at the default softness, so a fragment
+		// just outside a pane's footprint read a colour from the pane's texel while
+		// its shadow came from texels the pane does not cover - and the boundary
+		// between "coloured" and "not coloured" fell inside the boundary between
+		// "lit" and "shadowed", which is the seam the author reported.
+		//
+		// Gathering both over one kernel makes the two boundaries the same line by
+		// construction, because they are computed from the same sixteen samples.
+		//
+		// ⚠️ AND IT IS ALSO WHY THE COLOUR NO LONGER LEANS TOWARDS THE SUN. A
+		// separate single fetch is a point sample of a buffer whose contents move
+		// with the light's own projection; averaged over the filter's disk it moves
+		// with the shadow instead, so the two cannot drift apart as the sun crosses
+		// the sky.
+		//
+		// The colour is averaged as a COLOUR and not as a vector: a white texel and
+		// a red one average to pink, which is what a half-covered fragment should
+		// see. Averaging the alpha the same way keeps the filter and emitter kinds
+		// blending across a rim rather than switching at a texel.
+		vec4 SampleShadowTint(vec3 shadowPos, float softnessScale) {
+			float spread = softnessScale * SHADOW_SOFTNESS / shadowMapResolution / 0.783;
+
+			vec4 tint = vec4(0.0);
+
+			for (int i = 0; i < 16; i++) {
+				tint += texture(shadowcolor1,
+					shadowPos.xy + pcfDisk[i] * spread);
+			}
+
+			return tint / 16.0;
+		}
+	#endif
 #else
 	// With the softening above switched off there is a single tap, and nothing
 	// for the scale to widen - it is accepted and ignored so that callers do not
@@ -160,6 +201,14 @@ const float entityShadowDistanceMul = 0.25;
 	float SampleShadows(vec3 shadowPos, float softnessScale) {
 		return texture(shadowSampler, shadowPos);
 	}
+
+	#ifdef COLORED_SHADOWS
+		// One tap, matching the one shadow tap above - see the note on the
+		// sixteen-tap version for why the two have to be gathered the same way.
+		vec4 SampleShadowTint(vec3 shadowPos, float softnessScale) {
+			return texture(shadowcolor1, shadowPos.xy);
+		}
+	#endif
 #endif
 
 #ifdef WATER_CAUSTICS
@@ -407,11 +456,12 @@ float ShadowMapping(
 		// the tint hands over to the plain static-light shading at the shadow
 		// distance instead of ending in a line across the ground.
 		if (materialID != STAINED_GLASS) {
-			// One texture fetch, on the same fragments that already pay for four
-			// shadow taps and only where the shadow map reaches at all. The alpha
-			// rides along with it: see the note on tintKind in
+			// Gathered over the SAME sixteen taps the shadow itself was gathered
+			// over, which is what makes the coloured region and the lit region end
+			// on the same line - see the note on SampleShadowTint. The alpha rides
+			// along with it: see the note on tintKind in
 			// /program/shadow/shadow.fsh.
-			vec4 tintSample = texture(shadowcolor1, shadowPos.xy);
+			vec4 tintSample = SampleShadowTint(shadowPos, shadowSoftnessScale);
 			vec3 tint = tintSample.rgb;
 
 			#if defined(COLORED_SHADOWS_PORTAL)
@@ -445,6 +495,32 @@ float ShadowMapping(
 					tint = mix(vec3(1.0), tint, 1.0 - tintSample.a);
 				}
 			#endif
+
+			// White at the edge of the shadow map, the tint itself once inside it.
+			//
+			// ⚠️ AND WHITE WHEREVER SOMETHING OPAQUE STOOD IN THE WAY (batch 808).
+			// This is the second half of the fix, and it is the one that removes the
+			// lean towards the sun.
+			//
+			// The colour and the shadow are two factors multiplied together at the
+			// call site, and until this line they varied independently: the shadow
+			// is `shadowtex1`, which has no translucents in it, while the colour is
+			// `shadowcolor1`, which is written by the translucent stage. So a
+			// fragment behind a wall AND behind a pane read a dark colour - the
+			// wall's darkness times the pane's colour - where what it should read is
+			// the wall's darkness and no colour at all, because the light that
+			// reaches it never went through the pane.
+			//
+			// `shadowSample` is exactly "how much light gets here", so mixing the
+			// colour towards white by it says: where the light is blocked, the
+			// colour of what would have coloured it is irrelevant. That is Bliss's
+			// `mix(translucentShadow.rgb, vec3(1.0), opaqueShadow)` and it is the
+			// same quantity.
+			//
+			// ⚠️ It is applied BEFORE the shadow-distance fade, not after, so that
+			// the two fades compose in the order the picture needs: first "is there
+			// a colour here at all", then "does the shadow map reach this far".
+			tint = mix(tint, vec3(1.0), 1.0 - shadowSample);
 
 			// White at the edge of the shadow map, the tint itself once inside it.
 			shadowTint = mix(vec3(1.0), tint, withinShadowMap);
