@@ -30,21 +30,14 @@
 
 // Draw a nebula at all.
 //
-// ⚠️ NOT IN A PROGRAM WHOSE UNIFORMS COME FROM OUTSIDE THE PACK (batch 834).
-// That is Voxy's translucent terrain, which reaches this file through
-// /environment/sky.glsl and is handed a fixed set of uniforms by the mod that
-// calls it - and `worldTime` is not in that set. The declaration below is
-// skipped there, so the nebula's clock would be an undeclared name and the whole
-// program would fail to compile, which is what the author's log shows:
-//
-//   0(10045) : error C1503: undefined variable "worldTime"
-//
-// and Voxy then falls back to its unpatched pipeline, which is the water it
-// draws itself. Turning the nebula off there is the honest answer: that terrain
-// is not this pack's sky, and it has no clock to drift on.
-#if !defined(EXTERNALLY_DEFINED_UNIFORMS)
-	#define NEBULA
-#endif
+// ⚠️ THIS IS NOT GATED ON EXTERNALLY_DEFINED_UNIFORMS, and batch 834 tried to
+// gate it and was wrong. The option guards the whole of this file's second half -
+// the constants, the noise, and the DEFINITION of SkyNebula - so turning it off
+// removes the function while leaving its four callers, and the next log said
+// `undefined variable "SkyNebula"` instead of the `worldTime` it had said before.
+// The Voxy case is handled inside SkyNebula itself, where the function is
+// defined; see the note there.
+#define NEBULA
 
 #ifdef NEBULA
 	// How much of the sky the nebula covers, as a threshold on its own mask.
@@ -187,6 +180,38 @@
 	// Takes a unit world direction, the same one SkyColor() is given, so that the
 	// nebula and the sky agree about where the sky is.
 	vec3 SkyNebula(vec3 worldDir) {
+		// ⚠️ NOTHING IN A PROGRAM WHOSE UNIFORMS COME FROM OUTSIDE THE PACK
+		// (batch 835). That is Voxy's translucent terrain, which reaches this
+		// file through /environment/sky.glsl and is handed a fixed set of
+		// uniforms by the mod that calls it - `worldTime` is not in that set, so
+		// the declaration above is skipped there and the drift below would read
+		// an undeclared name. That is the author's log:
+		//
+		//   0(10045) : error C1503: undefined variable "worldTime"
+		//
+		// and Voxy then falls back to its unpatched pipeline, which is the water
+		// it draws itself.
+		//
+		// ⚠️ THE WHOLE BODY IS SPLIT, NOT EARLY-RETURNED, and that is the mistake
+		// this batch was written to correct. A `return` at the top of the function
+		// is a RUNTIME early out: the code below it is still in the translation
+		// unit, so `worldTime` is still an undeclared name and the driver still
+		// refuses the program. Only the preprocessor removes a name.
+		//
+		// ⚠️ And it is split HERE rather than around `#define NEBULA`, which is
+		// batch 834's mistake: that option guards the whole of this file's second
+		// half, including the DEFINITION of this function, so turning it off left
+		// the four callers - two in /environment/lighting/translucent.glsl, one in
+		// /program/post/copy_and_fog.fsh, one in /program/world/sky.fsh - calling
+		// a name that no longer existed, and the next log said
+		// `undefined variable "SkyNebula"` instead.
+		//
+		// An option that guards a function has to be tested where the function is
+		// DEFINED, and it has to remove the body rather than skip it.
+		#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+			return vec3(0.0);
+		#else
+
 		// ⚠️ The nebula is a night object, but it is allowed a trace of itself at
 		// dusk - see NEBULA_DAYLIGHT. It is also covered by rain, the same way the
 		// stars are.
@@ -280,6 +305,8 @@
 		float falloff = density * density;
 
 		return colour * (falloff * night * NEBULA_BRIGHTNESS);
+
+		#endif // EXTERNALLY_DEFINED_UNIFORMS
 	}
 #endif
 
