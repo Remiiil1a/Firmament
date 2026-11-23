@@ -1524,20 +1524,34 @@ float VolumetricFogDensity(vec3 worldPosition) {
 			return 0.0;
 		}
 
-		// And the second half of the layer's shape: a column starts thinning as
-		// soon as it leaves the lava, rather than staying as thick as it is at
-		// the bottom until the roof fade above picks it up.
+		// ⚠️ BATCH 824: THE COLUMNS NOW GATHER UNDER THE ROOF RATHER THAN AT THE
+		// LAVA, and this is the whole of why their shape was not obvious.
 		//
-		// On top of the roofFade rather than instead of it, and the two do
-		// different jobs: this one falls with the whole height of the column,
-		// from its base, while the roof fade is still what takes the top of the
-		// layer to nothing.
+		// What stood here was `exp(-(y - BASE) / HEIGHT_SCALE)`, which is densest
+		// at the lava and thins upwards. Measured against Bliss's profile in
+		// _team_bfog/plume_shape_824.py: 15.4% of our density sat in the top half
+		// of the layer against 91.2% of theirs. The two put the smoke in opposite
+		// halves.
 		//
-		// At the base this is exactly 1.0 - the max() keeps it from climbing
-		// below the layer, the same guard VolumetricFogDensity's own height term
-		// has - so the floor is unchanged and what the columns lose is their top.
-		float riseFade = exp(-max(worldPosition.y - NETHER_PLUME_BASE, 0.0)
-			/ NETHER_PLUME_HEIGHT_SCALE);
+		// That is a SHAPE difference and no amount of turbulence in the horizontal
+		// field can supply a vertical profile. A column that is densest at its foot
+		// and fades upwards has no head - it is a smudge rising off the lava, and
+		// the eye has nothing to read as a plume. A column that gathers under the
+		// roof and trails away below has one.
+		//
+		// ⚠️ The profile is a RIDGE rather than a monotonic fall, and that is the
+		// part worth keeping from Bliss without copying its numbers. Theirs falls
+		// monotonically from the ceiling, so a column is a wedge hanging off the
+		// roof; a real plume is thickest somewhere in its upper third and thins
+		// both ways, which is what gives it a head AND a stem.
+		//
+		// NETHER_PLUME_HEIGHT_SCALE is now the width of that ridge rather than the
+		// length of a fall, so the option keeps its meaning: larger is a taller,
+		// lazier column.
+		float rise = max(worldPosition.y - NETHER_PLUME_BASE, 0.0);
+		float ridgeCentre = (NETHER_PLUME_TOP - NETHER_PLUME_BASE) * 0.62;
+		float ridge = (rise - ridgeCentre) / NETHER_PLUME_HEIGHT_SCALE;
+		float riseFade = exp(-ridge * ridge);
 
 		vec3 squashed = vec3(
 			worldPosition.x, worldPosition.y / 48.0, worldPosition.z);
