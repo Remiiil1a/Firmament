@@ -42,13 +42,27 @@
 
 #include "/environment/dimension.glsl"
 
-// The function is defined on every version, and only its BODY is version
-// gated. Defining it inside the gate instead would leave the two callers calling
-// a name that does not exist on 1.21.8 and below, which is a compile error on
-// exactly the game versions the gate exists to leave alone - and the expander
-// cannot see it, because it does not type-check.
+// THE OPTION ITSELF, and this is where it lives as of batch 830.
+//
+// It used to be defined in /environment/sky/end.glsl, which is the file that
+// draws the flash. That was wrong for a reason that took a report to find: the
+// fade below is read by the shadow map and by the End's ambient light, and
+// NEITHER of those programs includes end.glsl - it arrives through sky.glsl,
+// which lit.fsh includes only under TRANSLUCENT or APPLY_FOG, and both of those
+// come after the shadow map in the translation unit. So the option was invisible
+// here, the fade ran whether it was on or off, and the author's report was
+// exact: with the option off the End's body shadow was still faded out.
+//
+// The option is defined HERE because this is the file every reader of the flash
+// passes through, and end.glsl includes this file to get it. One definition,
+// visible to all three.
+//
+// The version gate is the whole of the "1.21.9 and below is unchanged"
+// requirement: the flash was added in Minecraft 1.21.9 and Iris only exposes its
+// uniforms there, so on anything older this is not defined at all and every
+// branch that reads it compiles away.
 #if !defined(MC_VERSION) || MC_VERSION >= 12109
-	#define END_FLASH_FADE
+	#define END_FLASH
 
 	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(END_FLASH_DECLARED)
 		#define END_FLASH_DECLARED
@@ -61,10 +75,23 @@
 // Zero outside the End rather than left to the caller, because both callers want
 // the same answer to that question and one of them - the shadow map - would
 // otherwise have to ask it separately.
+//
+// The function is defined on every version, and only its BODY is gated. Defining
+// it inside the gate instead would leave the two callers calling a name that does
+// not exist on 1.21.8 and below, which is a compile error on exactly the game
+// versions the gate exists to leave alone - and the expander cannot see it,
+// because it does not type-check.
+//
+// AND IT IS GATED ON THE OPTION, which is the other half of the same lesson: a
+// version test says whether the feature CAN exist, and the option says whether it
+// DOES. Anything that reads the flash has to ask both. Iris turns an option off
+// by commenting out its #define, so `!defined(END_FLASH)` is the test every
+// reader of it makes.
 float EndFlashFade() {
-	#if !defined(END_FLASH_FADE)
-		// The game has no flash to be part-way into. See END_FLASH in
-		// /environment/sky/end.glsl for the version test this follows.
+	#if !defined(END_FLASH)
+		// Either the game has no flash to be part-way into, or the option is off
+		// and the End is exactly what it was before this pack drew one. Both
+		// answers are zero, and both are the same answer: there is no flash.
 		return 0.0;
 	#elif defined(EXTERNALLY_DEFINED_UNIFORMS)
 		// A program whose uniforms come from outside the pack cannot be given

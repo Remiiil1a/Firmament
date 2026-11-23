@@ -503,24 +503,15 @@ vec3 EndNebula(vec3 worldDir) {
 // have the uniforms for that and this file does not, so it arrives as a parameter.
 // Whether the End's light flash is drawn (batch 827).
 //
-// ⚠️ THIS IS THE VERSION-GATED OPTION THE AUTHOR ASKED FOR, and the gate is the
-// whole of the "1.21.9 and below is unchanged" requirement. The flash was added
-// in Minecraft 1.21.9 and Iris only exposes its uniforms there, so on anything
-// older this is not defined at all and every branch below compiles away - the End
-// is then exactly what it was before this batch, with no option in the menu to
-// explain a feature the game does not have.
+// The option itself is defined in /environment/sky/end_flash_fade.glsl, which
+// this file includes below, and that is batch 830's move: the fade is read by
+// the shadow map and by the End's ambient light, and neither of those programs
+// includes this file, so an option defined here was invisible to them and the
+// fade ran with the option off. See that file for the whole of the reasoning.
 //
-// ⚠️ AND IT IS ALSO THE OFF SWITCH. With it off the pack discards the flash quad
-// again - see the note in /program/world/lit.fsh - so the End goes back to what
-// it is today, which is what the author asked for.
-//
-// The fade half is not here: it is /environment/sky/end_flash_fade.glsl,
-// which the shadow map and this dimension's own ambient light both include. The
-// loader's `endFlashShadows` directive is OFF and cannot be used - see that file
-// for why, and for what the pack does instead.
-#if !defined(MC_VERSION) || MC_VERSION >= 12109
-	#define END_FLASH
-#endif
+// The fade half is not here for the same reason: it is that file, and this one
+// includes it to get the option.
+#include "/environment/sky/end_flash_fade.glsl"
 
 #ifdef END_FLASH
 	// How much of the sky the flash lights, where 0.0 is the End as it is today
@@ -542,22 +533,10 @@ vec3 EndNebula(vec3 worldDir) {
 
 	// The flash's intensity, as the loader reports it.
 	//
-	// ⚠️ Guarded the way the rest of the pack guards a shared uniform, and read
-	// from Iris rather than derived: the game ramps this over the flash's life,
-	// so it is what makes the light rise and fall instead of switching on.
-	//
-	// The FADE half of the feature is in /environment/sky/end_flash_fade.glsl
-	// rather than here, because the shadow map and the End's own ambient light
-	// need it and neither has any reason to include the whole End sky to get it.
-	// That file declares the intensity behind the same marker this does, so a
-	// program that includes both gets one declaration rather than two. The
-	// position is declared here alone, and so needs a marker of its own: sharing
-	// the intensity's would leave it undeclared in exactly those programs.
-	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(END_FLASH_DECLARED)
-		#define END_FLASH_DECLARED
-		uniform float endFlashIntensity;
-	#endif
-
+	// Declared in /environment/sky/end_flash_fade.glsl, which this file includes
+	// above to get the option - so it is already in scope here and declaring it
+	// again would be a redefinition. The position is declared here alone, because
+	// only the sky needs it, and so needs a marker of its own.
 	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(END_FLASH_POSITION_DECLARED)
 		#define END_FLASH_POSITION_DECLARED
 		uniform vec3 endFlashPosition;
