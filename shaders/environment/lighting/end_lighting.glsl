@@ -125,6 +125,21 @@
 // 0.319, 0.407) quoted - a ratio of 0.80 : 0.78 : 1.00.
 const vec3 END_AMBIENT_COLOR = vec3(0.78, 0.48, 1.34);
 
+// The colour the End's direct light arrives in, which is the body's own (batch 831).
+//
+// The body is drawn at the direction that light comes from, so the light it casts
+// has to be the same colour or the two disagree about what is lighting the
+// dimension. It used to be the Overworld's sun - `directLightSurface`, which the
+// pack never replaces - so the End was lit in the colour of a sun that is not in
+// its sky.
+//
+// ⚠️ This is the same violet as END_GIANT_VIOLET in /environment/sky/end_palette.glsl,
+// written out rather than included from there. That file is on lit.fsh's chain but
+// NOT on lit_voxy.fsh's, and this file is on both - so taking the constant from
+// there would leave Voxy's terrain with an undeclared name. The two are meant to
+// be the same colour; if one moves, move both.
+const vec3 END_DIRECT_COLOR = vec3(0.62, 0.42, 1.00);
+
 // How much brighter the End's own light is at the peak of a light flash.
 //
 // A constant rather than an option, because the author asked for the flash to

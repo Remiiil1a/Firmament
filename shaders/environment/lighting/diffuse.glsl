@@ -1072,8 +1072,25 @@ float DirectLighting(
 	// However, we allow a very very small direct light lower bound to allow for
 	// some shadows deep underwater / etc.
 	//
-	// TODO: This is also the only reason why there is any light in the End.
-	directLightStrength *= max(fragment.skyLight, 0.125 / 16.0);
+	// BATCH 831: THE END IS EXEMPT FROM THIS FADE, and that is the whole of the
+	// author's report. The line used to read "this is also the only reason why
+	// there is any light in the End" - and it was, but what it produced was a
+	// 1/128 residue of the OVERWORLD's sun, not a light. Measured: the game's
+	// direct light was 0.0078 against the pack's own ambient 0.606, so 1.27% of
+	// what the End's terrain received. The End has no sky light to fade with, so
+	// fading by it does not dim a light that is there - it deletes the only one
+	// that could be, and leaves the dimension lit by ambient alone.
+	//
+	// So the End skips the fade and gets the full direct light, which is what
+	// makes its body a light source rather than a picture of one. Everywhere
+	// else the fade is untouched: it is what keeps deep water and caves from
+	// being lit like open ground.
+	//
+	// See /environment/lighting/end_lighting.glsl for the colour that light
+	// arrives in, which is the body's own rather than the Overworld's sun.
+	if (!EndDimension()) {
+		directLightStrength *= max(fragment.skyLight, 0.125 / 16.0);
+	}
 
 	// This static (lightmap) shadowing technique is a way of treating areas
 	// with less than a full skylight level as being shaded. At a distance, it
@@ -1280,7 +1297,17 @@ vec3 DiffuseLightingImpl(
 	// calibrated for air-to-block (0.04) rather than water-to-block (0.0035), an
 	// 11.5x difference, and lowering it would dull every surface above water too.
 	// Bliss's SUN_SPECULAR_MULT is also 1 and is also unchanged underwater.
-	vec3 directLightColor = directLightSurface;
+	// BATCH 831: IN THE END THE DIRECT LIGHT IS THE BODY'S OWN COLOUR.
+	//
+	// `directLightSurface` is the Overworld's sun, and the pack never replaces it
+	// - so the End's direct light used to arrive in the colour of a sun that is
+	// not in that sky. The body drawn at the light's own direction is a violet,
+	// and the light it casts should be the same violet, or the two disagree
+	// about what is lighting the dimension.
+	//
+	// The colour is the one the body is drawn with, so this cannot drift from
+	// it: see END_GIANT_VIOLET and EndGiantBody in /environment/sky/end.glsl.
+	vec3 directLightColor = EndDimension() ? END_DIRECT_COLOR : directLightSurface;
 
 	if (isEyeInWaterFog == 1) {
 		directLightColor *= WaterAttenuation(max(-fragment.cameraRelativePos.y, 0.0));
