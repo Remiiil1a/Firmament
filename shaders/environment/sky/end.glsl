@@ -545,6 +545,12 @@ vec3 EndNebula(vec3 worldDir) {
 	// ⚠️ Guarded the way the rest of the pack guards a shared uniform, and read
 	// from Iris rather than derived: the game ramps this over the flash's life,
 	// so it is what makes the light rise and fall instead of switching on.
+	//
+	// ⚠️ The SHADOW half of the feature is in /environment/sky/end_flash_shadow.glsl
+	// rather than here, because the vertex stage that builds the shadow map needs
+	// it and has no reason to include the whole End sky to get it. See that file
+	// for why the pack drives the shadows itself instead of using the loader's
+	// `endFlashShadows` directive.
 	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(END_FLASH_DECLARED)
 		#define END_FLASH_DECLARED
 		uniform float endFlashIntensity;
