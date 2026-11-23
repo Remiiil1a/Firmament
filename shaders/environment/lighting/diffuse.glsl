@@ -33,6 +33,16 @@
 // nothing but the ambient floor. Uniforms: dimension, biome_category
 #include "/environment/lighting/end_lighting.glsl"
 
+// The cloud layer's shadow, which is multiplied into the direct light below.
+//
+// ⚠️ CLOUD_SHADOW_ONLY is what makes this affordable, and it is batch 833's
+// whole reason for the split. Batch 26 removed this include because compiling
+// the march into every surface program costs a noise fetch none of them makes;
+// with the cut, this file gets the transmittance and the march stays in the one
+// program that draws the layer. See /environment/clouds/cloud_shadow.glsl.
+#define CLOUD_SHADOW_ONLY
+#include "/environment/clouds/cloud_shadow.glsl"
+
 // Whether to use the new direct lighting model with atmospheric scattering.
 #define MINISHITA_LIGHTING
 #ifdef MINISHITA_LIGHTING
@@ -1204,6 +1214,26 @@ float DirectLighting(
 			viewDirection,
 			shadowVisibility);
 	#endif
+
+	// THE CLOUD LAYER'S SHADOW, multiplied into the sunlight (batch 833).
+	//
+	// It belongs here rather than at the call site because this is the one place
+	// every lit surface passes through, and because it is the SUNLIGHT it
+	// darkens - not the finished colour. A shadow applied later would dim the
+	// emissive surfaces, the reflections and the sky along with it, which is not
+	// what a cloud does.
+	//
+	// ⚠️ Batch 833 is the skeleton: CloudShadowTransmittance returns 1.0, which
+	// is the identity for this multiply, so the picture is exactly what it was.
+	// The march behind it is the next batch's work.
+	//
+	// ⚠️ And this reaches only terrain this pack draws. The level-of-detail
+	// programs declare NEVER_RECEIVES_SHADOWS (dh_terrain.vsh:18) and never
+	// arrive here at all; covering them is the screen-space half's job, see
+	// CloudShadowPass in /environment/clouds/cloud_shadow.glsl.
+	directLightStrength *= CloudShadowTransmittance(
+		fragment.fieldWorldPos,
+		worldLightVector);
 
 	return directLightStrength;
 }

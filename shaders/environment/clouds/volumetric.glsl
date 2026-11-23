@@ -115,7 +115,26 @@
 	#define CLOUD_MARCH_AVAILABLE
 #endif
 
-#ifdef CLOUD_MARCH_AVAILABLE
+// ⚠️ AND THE MARCH IS CUT WHEN ONLY THE SHADOW IS WANTED (batch 833).
+//
+// A surface program that multiplies the cloud shadow into its sunlight needs one
+// number per pixel, not the picture - and compiling the whole march into every
+// one of them costs a noise fetch none of them makes. That is exactly the reason
+// batch 26 removed this file's include from diffuse.glsl, and the note there
+// says so. So a program that defines CLOUD_SHADOW_ONLY gets the transmittance
+// from /environment/clouds/cloud_shadow.glsl and this file compiles to nothing.
+//
+// The shape is Bliss's (dimensions/composite1.fsh:170 with
+// lib/volumetricClouds.glsl:206), copied because it is the one piece of their
+// architecture this pack's problem needs.
+//
+// ⚠️ The test is on CLOUD_MARCH_AVAILABLE alone, and the cut is made by
+// cloud_shadow.glsl NOT defining it. Testing CLOUD_SHADOW_ONLY here instead
+// would be a macro this file reads and never defines, which is what
+// _check_shader_sources.ps1 reports as "tested in this program but defined
+// elsewhere" - and it is right to: a program that includes this file without
+// going through cloud_shadow.glsl would silently take the cut branch.
+#if defined(CLOUD_MARCH_AVAILABLE)
 
 // 2D value noise, sampled from the shader mod's own noise texture. This is the
 // same noise the planar clouds use, and for the same reason: a texture fetch is
