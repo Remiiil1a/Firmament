@@ -117,4 +117,37 @@ float WarpedFbm(vec2 p, int octaves, float strength) {
 	return FbmNormalised(p + warp * strength, octaves);
 }
 
+// The same warp, ITERATED (batch 823).
+//
+// ⚠️ ONE WARP BENDS THE FIELD; WARPING THE WARP MAKES IT ROLL. This is the
+// difference between the nebula's look and a smoke plume's, and it is the reason
+// this function exists rather than the one above being reused.
+//
+// The construction is Inigo Quilez's, and the nesting is the whole of it:
+//
+//     q = fbm(p)                 the first warp
+//     r = fbm(p + q * strength)  the second, sampled in the first's displaced space
+//     f = fbm(p + r * strength)  the third, sampled in the second's
+//
+// Each level bends the coordinate space the next one is sampled in, so the
+// distortions compound: the first gives gentle curves, the second bends those
+// curves into swirls, and the third is the marbled, turbulent field that no
+// number of extra octaves at fixed coordinates can produce - because plain
+// octaves are all evaluated at undistorted positions and stay isotropic.
+//
+// ⚠️ THE COST IS THREE TIMES THE ONE ABOVE, and that is why it is a separate
+// function rather than a parameter. A caller that only needs a bent field should
+// not pay for a rolling one.
+float IteratedWarpedFbm(vec2 p, int octaves, float strength) {
+	vec2 q = vec2(
+		Fbm(p + vec2(0.0, 0.0), octaves),
+		Fbm(p + vec2(5.2, 1.3), octaves));
+
+	vec2 r = vec2(
+		Fbm(p + q * strength + vec2(1.7, 9.2), octaves),
+		Fbm(p + q * strength + vec2(8.3, 2.8), octaves));
+
+	return FbmNormalised(p + r * strength, octaves);
+}
+
 #endif // SKY_NOISE_GLSL_INCLUDED

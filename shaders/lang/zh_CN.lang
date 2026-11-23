@@ -223,7 +223,7 @@ option.PBR_HAND_ITEMS.comment=手里的物品或方块是否也使用 PBR 材质
 option.PBR_ENTITIES=实体的 PBR
 option.PBR_ENTITIES.comment=生物等实体是否使用 PBR 材质。这一项是实验性质：只有方块图集被 Iris 与 OptiFine 构建材质贴图，因此实体也可能被套上某个方块的材质数据。验证方法：开启后看着一只生物，在材质调试视图里选「遮蔽通道」——一片均匀的画面说明该实体没有绑定材质数据，应当把它关回去。
 
-option.PBR_DEBUG=材质调试视图 [build 822]
+option.PBR_DEBUG=材质调试视图 [build 823]
 option.DEFERRED_DEBUG= 延迟趟对照视图（几何 vs 后期）
 option.DEFERRED_DEBUG.comment=屏幕左半边显示几何程序写下的原样，右半边显示这一趟写回去的。只有右边单独出现才说明问题：几何没有它，是这一趟造的。两边都有是正常情况，说明不了什么。和另一个对照视图一次只开一个。
 option.TAA_DEBUG= 时间抗锯齿对照视图
@@ -511,6 +511,12 @@ option.NETHER_PLUME_DENSITY.comment=烟有多少。它一边把柱子加浓，�
 
 option.NETHER_PLUME_SCALE=烟柱宽度
 option.NETHER_PLUME_SCALE.comment=每根柱子有多宽，单位是方块。调小是更细碎、更稀疏的一层细烟；调大是更少、更粗的塔，到范围顶端会糊成一片。主世界自己的雾另有尺度，不受这一项影响。
+
+option.NETHER_PLUME_OCTAVES=烟柱噪声层数
+option.NETHER_PLUME_OCTAVES.comment=柱子由几层分形噪声叠成。这一项决定柱子内部有多少细节：以前是单一尺度的噪声，所以一根柱子就是一个光滑的形状、里面什么都没有；每多一层就在上一层之上加一层更细的，于是柱子在每个尺度上都有结构，而不只是它自己的那个尺度。代价是线性的，而且是这一页最贵的一项——柱子和侵蚀各是一次迭代域扭曲，也就是三次噪声求值，所以这一项要乘三。四层是出厂值，再往上那些细层已经小于一个步进、看不见了。
+
+option.NETHER_PLUME_WARP=烟柱扭曲强度
+option.NETHER_PLUME_WARP.comment=采样前柱子的坐标被推开多远。这一项决定柱子是「立着」还是「翻滚」。0.0 是普通的分形噪声——平滑、各向同性，一眼看得出是贴图。往上走，场先被弯成曲线，那些曲线再被弯成漩涡，那才是烟柱该有的湍流。超过 3.0 左右结构会撕开，柱子就不再像柱子了。
 
 option.NETHER_PLUME_CONTRAST=烟柱对比度
 option.NETHER_PLUME_CONTRAST.comment=空气里有多少地方立着柱子。调高会把柱心加宽、让更多地方带上烟；调得过高，柱子之间的空隙就合上了，看上去是一堵烟墙而不是一根根柱子。它加宽柱子、不加亮柱子——亮度请调「烟柱亮度」——最低档就是这个选项出现之前那种稀疏的烟场。

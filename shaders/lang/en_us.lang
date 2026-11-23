@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 822]
+option.PBR_DEBUG=Material debug view [build 823]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1280,6 +1280,12 @@ option.NETHER_PLUME_DENSITY.comment=How much smoke there is. It thickens the col
 
 option.NETHER_PLUME_SCALE=Plume width
 option.NETHER_PLUME_SCALE.comment=How wide a column is, in blocks. Smaller gives a finer, more broken field of thin plumes; larger gives fewer and broader towers, which merge into masses at the top of the range. The Overworld's fog has a size of its own and is not affected.
+
+option.NETHER_PLUME_OCTAVES=Plume noise octaves
+option.NETHER_PLUME_OCTAVES.comment=How many layers of fractal noise a column is built from. This is the option that decides how much detail a column has inside it: the field used to be a single-scale noise, so a column was one smooth shape with nothing in it; each octave adds a finer layer on top of the last, so the column gets structure at every scale rather than only at its own. The cost is linear and it is the most expensive thing on this page - the columns and the erosion are each an iterated domain warp, which is three noise evaluations, so this multiplies by three. Four is the shipped value because past that the finer octaves are smaller than a march step and are never seen.
+
+option.NETHER_PLUME_WARP=Plume warp
+option.NETHER_PLUME_WARP.comment=How far a column's coordinates are displaced before they are sampled. This is what makes a column roll rather than stand. At 0.0 the field is plain fractal noise - smooth, isotropic, and visibly a texture. As it rises the field is bent into curves and then those curves into swirls, which is the turbulent look a plume of smoke has. Past about 3.0 the structure tears and the columns stop reading as columns.
 
 option.NETHER_PLUME_CONTRAST=Plume contrast
 option.NETHER_PLUME_CONTRAST.comment=How much of the air the columns fill. Turning it up widens the cores and puts smoke into more of the layer; too far and the gaps between columns close up, so it reads as a wall of smoke instead of separate columns. It widens the columns rather than brightening them - use plume brightness for how bright the smoke is - and the lowest setting is the sparse field the plumes had before this option existed.

@@ -160,6 +160,12 @@ uniform float sunAngle;
 // The pack's value noise, which the patches are built from. Uniforms: noisetex
 #include "/lib/valueNoise.glsl"
 
+// The fractal noise the Nether's plumes are built from (batch 823). It is the
+// same file the nebula uses, so the two effects share one noise rather than
+// carrying a copy each - see the note on NetherPlumeDensity for why the plumes
+// needed it at all.
+#include "/environment/sky/noise.glsl"
+
 // Which dimension this air is in, for the tint below.
 #include "/environment/dimension.glsl"
 
@@ -848,6 +854,29 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // affected by this one.
 #define NETHER_PLUME_SCALE 26.0 // [8.0 12.0 18.0 26.0 40.0 64.0]
 
+// How many octaves of fractal noise the columns are built from (batch 823).
+//
+// ⚠️ THIS IS THE OPTION THAT DECIDES HOW MUCH DETAIL A COLUMN HAS INSIDE IT.
+// The field used to be a single-scale value noise, so a column was one smooth
+// shape with nothing in it; each octave adds a finer layer on top of the last, so
+// the column gets structure at every scale rather than only at its own.
+//
+// The cost is linear and it is the most expensive thing on this page: the columns
+// and the erosion are each an ITERATED domain warp, which is three fBm
+// evaluations, so this multiplies by three. Four is the shipped value because
+// past that the finer octaves are smaller than a march step and are never seen.
+#define NETHER_PLUME_OCTAVES 4 // [2 3 4 5]
+
+// How far the columns' coordinates are displaced before they are sampled
+// (batch 823).
+//
+// ⚠️ THIS IS WHAT MAKES A COLUMN ROLL RATHER THAN STAND. At 0.0 the field is
+// plain fBm - smooth, isotropic, and visibly a texture. As it rises the field is
+// bent into curves and then those curves into swirls, which is the turbulent look
+// a plume of smoke has. Past about 3.0 the structure tears and the columns stop
+// reading as columns.
+#define NETHER_PLUME_WARP 1.4 // [0.0 0.5 0.9 1.4 2.0 2.8 3.8]
+
 // How far the columns are lifted before they are squared and carved, as a
 // multiplier on the noise.
 //
@@ -1518,63 +1547,68 @@ float VolumetricFogDensity(vec3 worldPosition) {
 		float lean = pow(
 			max(worldPosition.y - NETHER_PLUME_BASE, 0.0) / 16.0, 2.1);
 
-		// Read in the horizontal plane, and that is the whole of why this is a
-		// column field: the sample has no y in it at all.
+		// ⚠️ BATCH 823 REPLACED THE TWO `VolumetricFogNoise` CALLS HERE WITH
+		// ITERATED DOMAIN-WARPED fBm, and the reason is what the old field could
+		// not do rather than how it looked.
 		//
-		// VolumetricFogNoise has an axis convention - it reads its noise in xy
-		// and steps through its slices in z - and the two horizontal axes happen to
-		// be the ones it wants in xy, so this one needs no reordering. The next one
-		// does.
+		// `VolumetricFogNoise` is a 2D value-noise texture sampled at two slices
+		// and blended, which gives a smooth field with ONE scale of structure. A
+		// plume is not one scale: it is a broad column with finer turbulence
+		// inside it, and the turbulence is what makes it read as rising rather
+		// than as a shape standing still. Stacking octaves at fixed coordinates
+		// does not give that either - the octaves stay isotropic, so the field
+		// gets busier without getting more turbulent.
 		//
-		// At NETHER_PLUME_SCALE and no longer at VOLUMETRIC_FOG_SCALE, which is
-		// the fix batch 527 is named for: see that option for what 90 blocks a cell
-		// did to this field, which was to leave it with nothing in it at the
-		// distance a player sees it from.
-		float columns = VolumetricFogNoise(vec3(
-			(worldPosition.xz + lean) / NETHER_PLUME_SCALE, 0.0));
+		// What does give it is warping the coordinate before sampling, and then
+		// warping THAT: the first warp bends the field into curves, the second
+		// bends the curves into swirls. That is `IteratedWarpedFbm`, and it is the
+		// same construction the nebula uses.
+		//
+		// ⚠️ The columns are still read in the HORIZONTAL PLANE ONLY - the sample
+		// has no y in it - because that is what makes this a column field rather
+		// than a cloud. The lean is what supplies the vertical variation.
+		float columns = IteratedWarpedFbm(
+			(worldPosition.xz + lean) / NETHER_PLUME_SCALE,
+			NETHER_PLUME_OCTAVES, NETHER_PLUME_WARP);
 
-		// The erosion: a second field eating into them, drifting on the pack's own
-		// wind clock so that they churn rather than standing still. The wind is the
-		// one the leaves and the clouds move on, so the smoke does not run on a
-		// clock of its own.
+		// The churn clock, and the third term below is what makes a column ROLL
+		// rather than slide: the denser a column is, the further up it the erosion
+		// is sampled, so every column churns at its own rate instead of the whole
+		// world sharing one sheet of noise going past. That, and not the speed, is
+		// what makes the motion read as boiling rather than as a texture being
+		// panned. It is NETHER_PLUME_CHURN_OFFSET's own term, and at 0.0 it is not
+		// there and every column churns in step.
 		//
-		// The axes are reordered on the way in, and that is not cosmetic. The
-		// slice axis of that noise is its z, so handing it (x, y, z) would make the
-		// slice index follow world z - which changes with every fraction of a block,
-		// and consecutive slices are unrelated fields. What comes out of that is not
-		// eroded smoke but static. Handing it (x, z, y) makes the slices horizontal
-		// layers of the world, which is what a density field wants, and drifting its
-		// z is then drifting in world height - so the rise of the smoke comes out of
-		// the same term as its shape rather than needing a second one.
-		//
-		// And the three axes are scaled apart on purpose: the squash already
-		// makes world height slow (48 to one), and the extra factor here sets how
-		// many blocks a slice lasts - about twenty. A single uniform scale cannot do
-		// both that and the four-block features the horizontal axes want.
-		// The clock is the pack's wind, as the note above says, and this is what turns
-		// it into motion in the units the erosion is sampled in. At the shipped 1.5 the
-		// coefficient below is 0.35 against the 0.25 that 1.0 gives - a third again the
-		// drift rate - so what was about 0.55 slices a second at the 1.0 that shipped
-		// from batch 520 to batch 533 is about 0.77 of one now, where a slice is about
-		// twenty blocks. Before batch 520 the coefficient here was a flat 0.05, which is
-		// 0.36 blocks a second: the field did move, and it moved too slowly to see.
+		// The clock is the pack's wind - the one the leaves and the clouds move on -
+		// so the smoke does not run on a clock of its own.
 		float churnPhase = windTheta.w * (0.05 + NETHER_PLUME_CHURN * 0.2);
 
-		// And the third term is what makes a column ROLL rather than slide. The denser
-		// a column is, the further up it the erosion is sampled, so every column churns at
-		// its own rate instead of the whole world sharing one sheet of noise going past.
-		// That, and not the speed, is what separates this from the reference pack's
-		// rigidly scrolled field - and it is what makes the motion read as boiling rather
-		// than as a texture being panned. It is NETHER_PLUME_CHURN_OFFSET's own term, and
-		// at 0.0 it is not there and every column churns in step.
-		vec3 erosionAt = vec3(
+		// ⚠️ BATCH 823: THE EROSION IS fBm TOO, AND IT IS WARPED SEPARATELY.
+		//
+		// It used to be `VolumetricFogNoise` at a second coordinate, which gave a
+		// second one-scale field eating into the first. Two one-scale fields
+		// subtracted from each other read as a texture being panned, because
+		// neither of them has anything inside it to roll.
+		//
+		// The erosion is now its own iterated warp at a different scale and a
+		// different strength, so the two fields are unrelated rather than being
+		// the same noise at two offsets - which is what makes the columns boil
+		// instead of sliding.
+		//
+		// ⚠️ The vertical axis is scaled hard (2.4 against 0.22 horizontally), and
+		// that is what makes the erosion read as RISING: a slice of the field is
+		// about twenty blocks tall, so the smoke climbs through it rather than
+		// being a horizontal sheet that happens to move.
+		vec2 erosionAt = vec2(
 			squashed.x * 0.22,
-			squashed.z * 0.22,
-			squashed.y * 2.4
+			squashed.z * 0.22)
+			+ vec2(0.0, squashed.y * 2.4
 				+ churnPhase
 				+ NETHER_PLUME_CHURN_OFFSET * columns * 0.35);
 
-		float erosion = VolumetricFogNoise(erosionAt) * 0.7 + 0.3;
+		float erosion = IteratedWarpedFbm(
+			erosionAt, NETHER_PLUME_OCTAVES - 1, NETHER_PLUME_WARP * 0.7)
+			* 0.7 + 0.3;
 
 		// The bed at the foot of the layer, from the erosion that is already in
 		// hand: see the options above for what it is for. Read as a density of
