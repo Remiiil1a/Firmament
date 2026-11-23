@@ -661,7 +661,7 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // What it does not do is change the light a given amount of smoke puts out:
 // that is NETHER_PLUME_OPTICAL, and the two are separate dials on purpose - this
 // one thickens the medium and brightens it together, that one brightens it alone.
-#define NETHER_PLUME_DENSITY 2.0 // [0.0 0.5 1.0 1.5 2.0 3.0 4.0 6.0]
+#define NETHER_PLUME_DENSITY 1.0 // [0.0 0.5 1.0 1.5 2.0 3.0 4.0 6.0]
 
 // How much the plumes fade what is behind them, per block of column that the
 // ray crosses.
@@ -852,7 +852,7 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // masses tens of blocks across, which is the flat wash this batch exists to take
 // away. The Overworld's patches still move with VOLUMETRIC_FOG_SCALE and are not
 // affected by this one.
-#define NETHER_PLUME_SCALE 26.0 // [8.0 12.0 18.0 26.0 40.0 64.0]
+#define NETHER_PLUME_SCALE 18.0 // [8.0 12.0 18.0 26.0 40.0 64.0]
 
 // How many octaves of fractal noise the columns are built from (batch 823).
 //
@@ -865,7 +865,7 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // and the erosion are each an ITERATED domain warp, which is three fBm
 // evaluations, so this multiplies by three. Four is the shipped value because
 // past that the finer octaves are smaller than a march step and are never seen.
-#define NETHER_PLUME_OCTAVES 4 // [2 3 4 5]
+#define NETHER_PLUME_OCTAVES 3 // [2 3 4 5]
 
 // How far the columns' coordinates are displaced before they are sampled
 // (batch 823).
@@ -875,7 +875,7 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // bent into curves and then those curves into swirls, which is the turbulent look
 // a plume of smoke has. Past about 3.0 the structure tears and the columns stop
 // reading as columns.
-#define NETHER_PLUME_WARP 1.4 // [0.0 0.5 0.9 1.4 2.0 2.8 3.8]
+#define NETHER_PLUME_WARP 2.8 // [0.0 0.5 0.9 1.4 2.0 2.8 3.8]
 
 // How far the columns are lifted before they are squared and carved, as a
 // multiplier on the noise.
@@ -964,7 +964,7 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // iso-surface of the noise, which reads as a topographic map.
 //
 // 0.0 is the null case and removes nothing.
-#define NETHER_PLUME_COVERAGE 0.0 // [0.0 0.05 0.1 0.15 0.2 0.28 0.38 0.5]
+#define NETHER_PLUME_COVERAGE 0.67 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.67 0.75 0.85 0.95 1.0]
 
 // How saturated a column's colour is (batch 825).
 //
@@ -1011,7 +1011,7 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // 46.8% of their density all the way up to where the roof fade begins, which is
 // the full-height bar this term was added to take away, so the top of the range
 // is where batch 523 stops being visible.
-#define NETHER_PLUME_HEIGHT_SCALE 20.0 // [10.0 15.0 20.0 25.0 35.0 50.0]
+#define NETHER_PLUME_HEIGHT_SCALE 15.0 // [10.0 15.0 20.0 25.0 35.0 50.0]
 
 // The bed the columns stand in: how far up it reaches, in blocks, and how dense
 // it is against the columns above it.
@@ -1111,7 +1111,7 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // Nothing about it lifts a column, and what a reader moving it is moving is the
 // spread of the churn between columns. The note the pass keeps on that term says
 // the same thing in the same words.
-#define NETHER_PLUME_CHURN 1.5 // [0.0 0.5 1.0 1.5 2.0 3.0]
+#define NETHER_PLUME_CHURN 0.5 // [0.0 0.5 1.0 1.5 2.0 3.0]
 #define NETHER_PLUME_CHURN_OFFSET 12.0 // [0.0 4.0 8.0 12.0 20.0 32.0]
 
 // How far around the eye the smoke is held off, in blocks.

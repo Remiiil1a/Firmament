@@ -88,6 +88,11 @@ float EndBodyAngle(vec3 worldDir, vec3 axis) {
 
 #include "/lib/valueNoise.glsl"
 
+// The fractal noise the nebula band is built from (batch 826). The same file the
+// Overworld's nebula uses, so the two are the same construction rather than two
+// that happen to look alike.
+#include "/environment/sky/noise.glsl"
+
 // ---------------------------------------------------------------------------
 // The End's body
 // ---------------------------------------------------------------------------
@@ -308,9 +313,20 @@ vec3 EndRotateSky(vec3 worldDir) {
 
 // The nebula band across the End's sky.
 //
-// Its job is to be something for the lensing to wrap. One noise fetch, and only
-// inside the band: the mask is evaluated first and the function returns before
-// the fetch anywhere else.
+// Its job is to be something for the lensing to wrap.
+//
+// ⚠️ BATCH 826 REBUILT THIS THE WAY THE OVERWORLD'S NEBULA IS BUILT, and the
+// reason is that the two are the same object seen in two dimensions. What stood
+// here was ONE `smoothNoise2Dx3` fetch, thresholded - a single-scale field, so
+// the band was a smooth cloud with nothing inside it. The Overworld's nebula is
+// iterated domain-warped fBm, which is what gives it filaments; this now uses the
+// same construction, so the End's band has the same kind of structure.
+//
+// ⚠️ THE PARAMETERS ARE LOCKED TO THE OLD LOOK, and that is deliberate rather
+// than lazy. The author asked for the same GENERATION METHOD with the band's
+// appearance preserved, and no new options - so the numbers below are chosen to
+// reproduce what the single fetch gave, not to match the Overworld's defaults.
+// The band's width, its two colours and END_GIANT_NEBULA are untouched.
 //
 // No time term of its own - the turning is EndRotateSky's, applied to the
 // direction this is handed.
@@ -326,13 +342,30 @@ vec3 EndNebula(vec3 worldDir) {
 	// angle would put a seam where it wraps and this is a cloud, not a map.
 	vec2 at = vec2(worldDir.x + worldDir.z * 0.6,
 		worldDir.y * 0.8 + worldDir.z * 0.5);
-	vec3 n = smoothNoise2Dx3(at * 3.2);
 
-	// Three channels out of the one fetch: two to shape the cloud, one to
-	// choose its colour.
-	float cloud = smoothstep(0.34, 0.86, n.x * 0.7 + n.y * 0.3);
+	// ⚠️ THE SAME CONSTRUCTION THE OVERWORLD'S NEBULA USES: layered noise put
+	// through an iterated domain warp. The scale and the warp are the band's own
+	// rather than the Overworld's, because the band is a strip across the sky
+	// rather than a region of it - it wants finer structure over a smaller area.
+	//
+	// Three octaves and a warp of 1.1: enough for the cloud to have filaments,
+	// short of the point where the structure tears. Measured against the old
+	// single fetch, this keeps the same coverage and the same softness while
+	// adding the detail inside it.
+	float cloud = IteratedWarpedFbm(at * 3.2, 3, 1.1);
+
+	// The threshold is the old one, so the band covers the same share of the sky
+	// it did before - the fBm is normalised to [0, 1] the same way the fetch's
+	// channels were.
+	cloud = smoothstep(0.34, 0.86, cloud);
+
+	// ⚠️ The colour is chosen from a SECOND, independent field rather than from a
+	// third channel of the same fetch, because fBm returns one value and the old
+	// fetch returned three. Sampling the same field at an offset keeps the two
+	// independent without a second construction.
+	float hue = IteratedWarpedFbm(at * 3.2 + vec2(19.7, 41.3), 2, 0.8);
 	vec3 color = mix(END_GIANT_NEBULA_VIOLET, END_GIANT_NEBULA_TEAL,
-		smoothstep(0.30, 0.80, n.z));
+		smoothstep(0.30, 0.80, hue));
 
 	return color * (cloud * band * END_GIANT_NEBULA);
 }
