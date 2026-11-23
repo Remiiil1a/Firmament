@@ -501,6 +501,76 @@ vec3 EndNebula(vec3 worldDir) {
 // the mod's sunPosition, and turning that into a world direction exactly takes the full
 // 4x4 inverse with w = 1 (see BATCH_LOG.md b502 and b504). The programs that draw the sky
 // have the uniforms for that and this file does not, so it arrives as a parameter.
+// Whether the End's light flash is drawn (batch 827).
+//
+// ⚠️ THIS IS THE VERSION-GATED OPTION THE AUTHOR ASKED FOR, and the gate is the
+// whole of the "1.21.9 and below is unchanged" requirement. The flash was added
+// in Minecraft 1.21.9 and Iris only exposes its uniforms there, so on anything
+// older this is not defined at all and every branch below compiles away - the End
+// is then exactly what it was before this batch, with no option in the menu to
+// explain a feature the game does not have.
+//
+// ⚠️ AND IT IS ALSO THE OFF SWITCH. With it off the pack discards the flash quad
+// again - see the note in /program/world/lit.fsh - so the End goes back to what
+// it is today, which is what the author asked for.
+//
+// ⚠️ The shadow half is not here: it is `endFlashShadows=true` in
+// shaders.properties, which makes Iris build the shadow matrix from the flash.
+// The two are separate because one is a directive the loader reads and the other
+// is a shader branch, and they cannot be the same switch.
+#if !defined(MC_VERSION) || MC_VERSION >= 12109
+	#define END_FLASH
+#endif
+
+#ifdef END_FLASH
+	// How much of the sky the flash lights, where 0.0 is the End as it is today
+	// and 1.0 is the whole sky at the flash's own colour.
+	//
+	// ⚠️ The flash is a LIGHT SOURCE rather than a texture, and that is the
+	// difference between this and what the game draws. The game puts a purple
+	// quad in the sky; this lights the sky with it, which is what the author
+	// asked for - "the End's skybox is lit up entirely by a purple glow".
+	#define END_FLASH_SKY 0.55 // [0.0 0.2 0.35 0.55 0.75 1.0]
+
+	// The colour the flash lights the sky with.
+	//
+	// ⚠️ The game's own figure is 228, 93, 255, which is this divided by 255 and
+	// then decoded from sRGB - the same decode the nebula's sliders use. It is a
+	// constant rather than a slider because the author asked for no new options
+	// beyond the switch.
+	const vec3 END_FLASH_COLOR = vec3(0.894, 0.365, 1.0);
+
+	// The flash's intensity, as the loader reports it.
+	//
+	// ⚠️ Guarded the way the rest of the pack guards a shared uniform, and read
+	// from Iris rather than derived: the game ramps this over the flash's life,
+	// so it is what makes the light rise and fall instead of switching on.
+	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(END_FLASH_DECLARED)
+		#define END_FLASH_DECLARED
+		uniform float endFlashIntensity;
+		uniform vec3 endFlashPosition;
+	#endif
+
+	// The light the flash adds to the End's sky.
+	//
+	// ⚠️ It is a WASH rather than a disc, and that is the author's description:
+	// the whole skybox is lit, not a patch of it. The direction is used only to
+	// make the wash brighter towards the flash, so that the sky has a source
+	// rather than being uniformly tinted - a flat tint reads as a colour grade.
+	vec3 EndFlashLight(vec3 worldDir) {
+		if (endFlashIntensity <= 0.0) {
+			return vec3(0.0);
+		}
+
+		// Brighter towards the flash, never below a third of the wash: the sky
+		// away from the source is still lit, it is just not the source.
+		float towards = max(dot(normalize(worldDir), normalize(endFlashPosition)), 0.0);
+		float wash = mix(0.35, 1.0, towards * towards);
+
+		return END_FLASH_COLOR * (wash * endFlashIntensity * END_FLASH_SKY);
+	}
+#endif
+
 vec3 EndSkyColorWithAxis(vec3 worldDir, vec3 giantAxis) {
 	// The direction is normalized here rather than taken as given, because
 	// every size the body below is drawn at is an angle measured from it.
@@ -545,6 +615,14 @@ vec3 EndSkyColorWithAxis(vec3 worldDir, vec3 giantAxis) {
 
 		sky += EndStarfield(skyDir);
 		sky += EndNebula(skyDir);
+	#endif
+
+	#ifdef END_FLASH
+		// ⚠️ Added AFTER everything else rather than mixed into the base, so that
+		// the flash lights the stars and the nebula too. A wash applied before
+		// them would leave the field's own light untouched by it, and the flash
+		// is a light source in the sky - it should reach what is in the sky.
+		sky += EndFlashLight(dir);
 	#endif
 
 	return sky;

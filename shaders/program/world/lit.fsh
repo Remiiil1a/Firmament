@@ -757,27 +757,37 @@ void main() {
 
 	#if defined(SUPPRESS_END_FLASH)
 		#if !defined(MC_VERSION) || MC_VERSION >= 12109
-			// The End's light flash (Minecraft 1.21.9) is drawn as a quad in the
-			// sky with no texture that the mod knows to bind, so it samples the
-			// block atlas and shows up as a patch of a random block's texture.
-			// There is nothing to be done with it from here, so it is dropped.
+			// ⚠️ BATCH 827 REMOVED THE DISCARD THAT STOOD HERE, and the reason is
+			// that the premise it rested on is no longer true.
 			//
-			// Unconditional as of batch 333: this used to sit behind an option,
-			// HIDE_END_FLASH, and the user reported that toggling it changed
-			// nothing. That is because the flash is overwritten by the End's sky
-			// anyway - see the note in /environment/dimension.glsl.
+			// It read: the flash is a textured quad the mod has no binding for, so
+			// it samples the block atlas and shows up as a patch of a random
+			// block's texture, and there is nothing to be done with it from here.
+			// That was correct when it was written - Iris had no End flash support
+			// at all - and it is not correct now. Iris 1.21.11 exposes the whole
+			// thing: `endFlashIntensity`, `previousEndFlashIntensity`,
+			// `endFlashPosition`, and the `endFlashShadows` directive that makes
+			// ShadowMatrices build the shadow matrix from the flash. So the pack
+			// can light it, and discarding it was throwing away a feature the
+			// loader had already implemented.
 			//
-			// Only what is far away is dropped, because the programs that draw
-			// it also draw things worth keeping near the player. Past ten blocks
-			// or so, gl_FragCoord.z is within a hundredth of the far plane, which
-			// is what that test is: the sky it is drawn in is a hundred blocks
-			// out, and nothing worth keeping is.
-			if (EndDimension() && gl_FragCoord.z > 0.99) {
-				discard;
-				// Paired with a return for the reason the alpha test's own discard
-				// gives further down.
-				return;
-			}
+			// ⚠️ What is kept is the VERSION TEST, because the uniforms above only
+			// exist on 1.21.9 and up. On an older game the flash does not exist, so
+			// there is nothing to keep and nothing to discard - the branch is
+			// compiled away entirely.
+			//
+			// ⚠️ And the END_FLASH option is what turns it back off. The author
+			// asked for the End to be exactly what it is today when the option is
+			// off, so the discard is still here behind it - see the option in
+			// /environment/sky/end.glsl for why it is read there rather than here.
+			#if !defined(END_FLASH)
+				if (EndDimension() && gl_FragCoord.z > 0.99) {
+					discard;
+					// Paired with a return for the reason the alpha test's own
+					// discard gives further down.
+					return;
+				}
+			#endif
 		#endif
 	#endif
 

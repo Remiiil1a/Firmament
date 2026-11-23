@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 826]
+option.PBR_DEBUG=Material debug view [build 827]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -774,6 +774,12 @@ option.END_SKY.comment=Whether the End gets a sky of its own: open space with \
 	Nether too. The End has no sky light, so its islands are lit by Minimum \
 	ambient brightness plus End light on this page; raise End light if the End is \
 	too dark to navigate.
+
+option.END_FLASH=End flash
+option.END_FLASH.comment=Whether the End's light flash is drawn. It is the random weather event Minecraft added in 1.21.9: every thirty seconds or so a purple light comes up somewhere in the sky, lasts five to nineteen seconds, and rumbles while it does. With this on the sky is lit by it and the terrain's shadows are cast from it. Only exists on 1.21.9 and up - an older game has no such event and this option does not appear. With it off the End is exactly what it was before this pack drew it.
+
+option.END_FLASH_SKY=End flash brightness
+option.END_FLASH_SKY.comment=How much of the sky the flash lights. 0.0 is the End as it is today, 1.0 is the whole sky at the flash's own colour. It is a light rather than a texture: the game puts a purple quad in the sky, and this lights the sky with it - brighter towards the flash, and still lit away from it, just not the source itself.
 
 option.END_STAR_DENSITY=Star density
 option.END_STAR_DENSITY.comment=How crowded the End's starfield is: 0.0 is an \
