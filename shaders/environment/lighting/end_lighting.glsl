@@ -48,6 +48,10 @@
 // Uniforms: none. This only needs to know which dimension it is in.
 #include "/environment/dimension.glsl"
 
+// How far into the End's light flash we are, which is what brightens this light
+// while one is happening. See the note at the use below.
+#include "/environment/sky/end_flash_fade.glsl"
+
 #ifndef END_LIGHTING_INCLUDED
 #define END_LIGHTING_INCLUDED
 
@@ -121,6 +125,20 @@
 // 0.319, 0.407) quoted - a ratio of 0.80 : 0.78 : 1.00.
 const vec3 END_AMBIENT_COLOR = vec3(0.78, 0.48, 1.34);
 
+// How much brighter the End's own light is at the peak of a light flash.
+//
+// A constant rather than an option, because the author asked for the flash to
+// drive this and not for a second slider: the flash is an event, and an event
+// that can be turned down is not the event. END_AMBIENT remains the whole of how
+// much light this dimension has; this is the factor the flash multiplies it by.
+//
+// 2.0 is chosen against the tonemapper rather than by eye. The shipped
+// TONEMAP_UNCHARTED2 comes out at roughly 0.493 for 1.0 and 0.621 for 1.5 (see
+// the table above), so doubling the ambient moves a surface from about half to
+// about three quarters of its own size on screen - plainly brighter, and still
+// short of the shoulder where a flash would wash the dimension out to white.
+#define END_FLASH_AMBIENT 2.0
+
 // The End's own contribution to a surface's ambient light, in linear RGB.
 //
 // Zero everywhere that is not the End. That zeroes the light, not the cost: the
@@ -154,7 +172,28 @@ vec3 EndAmbientLighting(float ambientStrength) {
 	#else
 		// Shaped by the face direction like the rest of the pack's ambient, so
 		// that the islands keep their form.
-		return END_AMBIENT_COLOR * (END_AMBIENT * ambientStrength);
+		//
+		// AND IT RISES WITH THE LIGHT FLASH (batch 829). The author asked for
+		// this option to follow the flash, and the reason it should is the same
+		// reason the body's shadow goes away: while a flash is happening it is
+		// what is lighting the End, so the dimension's own light is not the light
+		// the eye is reading. A flash that lit the sky and left the ground at its
+		// usual brightness would read as a picture of a flash rather than as one.
+		//
+		// The curve is the same EndFlashFade the shadow uses, so the two cannot
+		// disagree about how far into the flash we are - which matters, because
+		// they are the two halves of one event and a frame where the shadow has
+		// gone but the light has not risen reads as a bug.
+		//
+		// It is a MULTIPLIER on the option rather than an addition to it, so
+		// that the option still means what it says: at 0.0 the End stays as dark
+		// during a flash as it is without one, and the slider is still the whole
+		// of how much light this dimension has. What the flash adds is a factor
+		// of END_FLASH_AMBIENT at its peak.
+		float endFlashFade = EndFlashFade();
+		float ambient = END_AMBIENT * mix(1.0, END_FLASH_AMBIENT, endFlashFade);
+
+		return END_AMBIENT_COLOR * (ambient * ambientStrength);
 	#endif
 }
 

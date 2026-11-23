@@ -514,10 +514,10 @@ vec3 EndNebula(vec3 worldDir) {
 // again - see the note in /program/world/lit.fsh - so the End goes back to what
 // it is today, which is what the author asked for.
 //
-// ⚠️ The shadow half is not here: it is `endFlashShadows=true` in
-// shaders.properties, which makes Iris build the shadow matrix from the flash.
-// The two are separate because one is a directive the loader reads and the other
-// is a shader branch, and they cannot be the same switch.
+// The fade half is not here: it is /environment/sky/end_flash_fade.glsl,
+// which the shadow map and this dimension's own ambient light both include. The
+// loader's `endFlashShadows` directive is OFF and cannot be used - see that file
+// for why, and for what the pack does instead.
 #if !defined(MC_VERSION) || MC_VERSION >= 12109
 	#define END_FLASH
 #endif
@@ -546,14 +546,20 @@ vec3 EndNebula(vec3 worldDir) {
 	// from Iris rather than derived: the game ramps this over the flash's life,
 	// so it is what makes the light rise and fall instead of switching on.
 	//
-	// ⚠️ The SHADOW half of the feature is in /environment/sky/end_flash_shadow.glsl
-	// rather than here, because the vertex stage that builds the shadow map needs
-	// it and has no reason to include the whole End sky to get it. See that file
-	// for why the pack drives the shadows itself instead of using the loader's
-	// `endFlashShadows` directive.
+	// The FADE half of the feature is in /environment/sky/end_flash_fade.glsl
+	// rather than here, because the shadow map and the End's own ambient light
+	// need it and neither has any reason to include the whole End sky to get it.
+	// That file declares the intensity behind the same marker this does, so a
+	// program that includes both gets one declaration rather than two. The
+	// position is declared here alone, and so needs a marker of its own: sharing
+	// the intensity's would leave it undeclared in exactly those programs.
 	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(END_FLASH_DECLARED)
 		#define END_FLASH_DECLARED
 		uniform float endFlashIntensity;
+	#endif
+
+	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(END_FLASH_POSITION_DECLARED)
+		#define END_FLASH_POSITION_DECLARED
 		uniform vec3 endFlashPosition;
 	#endif
 

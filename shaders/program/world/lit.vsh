@@ -570,28 +570,8 @@ vec3 FetchWorldNormal() {
 }
 
 #if !defined(NEVER_RECEIVES_SHADOWS)
-	// ⚠️ BATCH 828: THE END'S SHADOW DIRECTION IS THE PACK'S OWN.
-	//
-	// `worldLightVector` is the loader's, and in the End it is the flash's
-	// position whenever the `endFlashShadows` directive is on - unconditionally,
-	// with no test on whether a flash is happening. That is why the directive is
-	// off and this file mixes the direction itself; see
-	// /environment/sky/end_flash_shadow.glsl for the whole of the reasoning and
-	// for the schedule the author asked for.
-	//
-	// ⚠️ Everywhere but the End this is exactly worldLightVector, because
-	// EndFlashShadowDirection returns its argument unchanged when the weight is
-	// zero - which it always is outside the End, where endFlashIntensity is zero.
-	#include "/environment/sky/end_flash_shadow.glsl"
-
 	vec3 ShadowMapPosition(vec4 cameraRelativePos, vec3 worldNormal) {
-		#ifdef END_FLASH_SHADOW
-			vec3 lightDirection = EndFlashShadowDirection(worldLightVector);
-		#else
-			vec3 lightDirection = worldLightVector;
-		#endif
-
-		float NdotL = dot(worldNormal, lightDirection);
+		float NdotL = dot(worldNormal, worldLightVector);
 
 		// Shadow bias method inspired by:
 		//

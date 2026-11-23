@@ -26,6 +26,11 @@
 // Uniforms: none
 #include "/lib/distort.glsl"
 
+// How far into the End's light flash we are, which is what fades the body's own
+// shadow out at the peak of one. See the note at the fade itself in
+// ShadowMapping, and /environment/sky/end_flash_fade.glsl for the curve.
+#include "/environment/sky/end_flash_fade.glsl"
+
 // Enable PCF (shadowHardwareFiltering) on both shadowmaps
 const bool shadowHardwareFiltering0 = true;
 const bool shadowHardwareFiltering1 = true;
@@ -544,6 +549,35 @@ float ShadowMapping(
 	// Reported after the caustics above, so that a fragment that water caustics
 	// brighten is also seen as lit by whatever asks for the visibility.
 	shadowVisibility = shadowSample;
+
+	// THE END'S BODY SHADOW IS GONE WHILE THE FLASH IS AT ITS BRIGHTEST (batch 829).
+	//
+	// The author's report was that the End's shadows swing about when nothing is
+	// happening, and the cause was the loader's `endFlashShadows` directive: it
+	// builds the shadow matrix from the flash's position on the dimension alone,
+	// with no test on the intensity, so every shadow in the End is cast from the
+	// NEXT flash about six seconds before it starts. Batch 828 answered that by
+	// mixing the two directions itself, and the author took the mixing back out:
+	// what they want is not a shadow that moves to the flash, it is one that goes
+	// away while the flash is happening and comes back as it fades.
+	//
+	// So this is a fade and not a move, and it is applied HERE rather than at the
+	// call site because this is the one place every shadowed fragment passes
+	// through. 1.0 is "nothing is in the way", which is what a fragment under a
+	// flash that has taken over the sky should read: the flash is the light, and
+	// the body that used to cast this shadow is not what is lighting anything.
+	//
+	// It is applied AFTER the caustics and after shadowVisibility is reported,
+	// so that the two stay the same quantity: a caller that asks how much light
+	// arrives gets the same answer the direct light was multiplied by.
+	//
+	// And it is zero everywhere but the End, so the Overworld and the Nether
+	// are untouched - see EndFlashFade.
+	float endFlashFade = EndFlashFade();
+	if (endFlashFade > 0.0) {
+		shadowSample = mix(shadowSample, 1.0, endFlashFade);
+		shadowVisibility = shadowSample;
+	}
 
 	return directLightStrength * shadowSample;
 }

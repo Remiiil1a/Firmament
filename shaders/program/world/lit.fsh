@@ -771,6 +771,10 @@ void main() {
 			// can light it, and discarding it was throwing away a feature the
 			// loader had already implemented.
 			//
+			// The directive itself is off, and batch 829 is why: it cannot be
+			// ramped, so the pack fades the body's shadow itself instead. See
+			// /environment/sky/end_flash_fade.glsl.
+			//
 			// ⚠️ What is kept is the VERSION TEST, because the uniforms above only
 			// exist on 1.21.9 and up. On an older game the flash does not exist, so
 			// there is nothing to keep and nothing to discard - the branch is
