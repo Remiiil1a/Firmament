@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 835]
+option.PBR_DEBUG=Material debug view [build 836]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1471,6 +1471,17 @@ option.VOLUMETRIC_CLOUD_STEPS.comment=How many cloud cells the view ray may \
 	every sky pixel pays this whether or not there is a cloud, and it alone \
 	limits how far a shallow ray sees towards the horizon. Lower it first if the \
 	layer costs too much, raise it if distant clouds end abruptly.
+
+option.CLOUD_SHADOW_AMOUNT=Cloud shadow strength
+option.CLOUD_SHADOW_AMOUNT.comment=How heavy the shadow the cloud layer casts \
+	on the ground is, where 0 casts none. It multiplies the sunlight, so it dims \
+	only the direct light a cloud stands in front of - not the emissive surfaces \
+	and not the reflections. It is a coarse shadow: the layer is twelve blocks \
+	thick and its cells are twenty-four wide, so this reads a short stretch along \
+	the light rather than a single point, which is what makes it read as a cloud \
+	shadow rather than as noise. It covers only terrain this pack draws; distant \
+	terrain (Distant Horizons, Voxy) goes through a screen-space path of its own, \
+	and that one is off by default.
 
 option.DEBUG=Debug view
 option.DEBUG.comment=Replaces the image with one of the buffers the pack works \
