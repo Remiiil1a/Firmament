@@ -976,6 +976,23 @@ void main() {
 					mix(NETHER_PLUME_EDGE_COLOR, NETHER_PLUME_CORE_COLOR, coreness),
 					NETHER_PLUME_CORE_GRADIENT);
 
+				// ⚠️ BATCH 825: THE TONE, which is saturation and not brightness.
+				//
+				// The three colours above are all authored with a red of exactly
+				// 1.00, so the field's hue lives entirely in how far green and blue
+				// sit below it. Pulling both towards the red therefore desaturates
+				// the column without dimming it - a pale column and a white-hot one
+				// are the same brightness, and that is the distinction this option
+				// is for.
+				//
+				// ⚠️ It is applied to the COLOUR and not to the emission, so it
+				// cannot be used as a second brightness dial: the luminance of the
+				// result is unchanged, because the red channel is what carries it
+				// and the red channel is not touched.
+				//
+				// 1.0 is the null case and gives back the authored colours exactly.
+				plumeColor = mix(plumeColor, vec3(plumeColor.r), 1.0 - NETHER_PLUME_TONE);
+
 				float plumeWeight = mix(1.0,
 					mix(NETHER_PLUME_EDGE_GAIN, 1.0, coreness),
 					NETHER_PLUME_CORE_GRADIENT);

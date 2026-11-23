@@ -949,6 +949,38 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // value that answers the report without taking the field apart.
 #define NETHER_PLUME_CONTRAST 1.7 // [1.0 1.2 1.4 1.7 2.0 2.5]
 
+// How much of the layer carries a column at all (batch 825).
+//
+// ⚠️ THIS IS NOT A SECOND NAME FOR NETHER_PLUME_CONTRAST, and the difference is
+// what each one does to the distribution. Contrast LIFTS the field before the
+// square, which widens the cores and pushes more of the layer up towards the
+// ceiling - it changes the SHAPE of the distribution. This CUTS the field at a
+// density, which decides how much of the layer survives - it changes how much of
+// the distribution is there. A player who wants fewer, more separate columns
+// wants this; one who wants fatter columns wants contrast.
+//
+// The cut is a smoothstep rather than a step, so that a column's edge is a fade
+// rather than a contour line: a hard threshold on a field this soft draws the
+// iso-surface of the noise, which reads as a topographic map.
+//
+// 0.0 is the null case and removes nothing.
+#define NETHER_PLUME_COVERAGE 0.0 // [0.0 0.05 0.1 0.15 0.2 0.28 0.38 0.5]
+
+// How saturated a column's colour is (batch 825).
+//
+// ⚠️ SATURATION, NOT BRIGHTNESS. The three colours the ramp is built from are all
+// authored with a red of exactly 1.00, so the field's hue lives entirely in how
+// far green and blue sit below it - pulling both towards the red desaturates the
+// column without dimming it. A pale column and a white-hot one are the same
+// brightness, and that is the distinction this option is for.
+//
+// It is applied to the colour and not to the emission, so it cannot be used as a
+// second brightness dial: the red channel carries the luminance and the red
+// channel is not touched.
+//
+// 1.0 is the null case and gives back the authored colours exactly.
+#define NETHER_PLUME_TONE 1.0 // [0.0 0.2 0.4 0.6 0.8 1.0]
+
 // How far a column thins out as it rises, in blocks: its density falls to about
 // a third of the base value over this height. It is exp() of the height above
 // NETHER_PLUME_BASE divided by this, so one of these leaves exp(-1) = 36.8% of
@@ -1666,6 +1698,27 @@ float VolumetricFogDensity(vec3 worldPosition) {
 		float bodied = clamp(columns * NETHER_PLUME_CONTRAST, 0.0, 1.0);
 
 		float plume = max(bodied * bodied - (1.0 - erosion), 0.0);
+
+		// ⚠️ BATCH 825: THE COVERAGE THRESHOLD, and it is a different knob from
+		// NETHER_PLUME_CONTRAST rather than a second name for it.
+		//
+		// Contrast LIFTS the field before the square, which widens the cores and
+		// pushes more of the layer up towards the ceiling - it changes the shape of
+		// the distribution. This CUTS the field at a density, which decides how
+		// much of the layer carries a column at all - it changes how much of the
+		// distribution survives. A player who wants fewer, more separate columns
+		// wants this; one who wants fatter columns wants contrast.
+		//
+		// ⚠️ The cut is a smoothstep rather than a step, so that a column's edge is
+		// a fade rather than a contour line. A hard threshold on a field this soft
+		// draws the iso-surface of the noise, which reads as a topographic map.
+		//
+		// 0.0 is the null case: the smoothstep is then zero everywhere the field is
+		// non-negative, so nothing is removed and the field is what it was before
+		// the option existed.
+		float coverage = smoothstep(
+			NETHER_PLUME_COVERAGE, NETHER_PLUME_COVERAGE + 0.12, plume);
+		plume *= coverage;
 
 		// max() rather than a sum, and that is what makes this a bed rather
 		// than brighter feet. Added, it would raise the columns' own bases -

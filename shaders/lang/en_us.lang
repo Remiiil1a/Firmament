@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 824]
+option.PBR_DEBUG=Material debug view [build 825]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1289,6 +1289,12 @@ option.NETHER_PLUME_WARP.comment=How far a column's coordinates are displaced be
 
 option.NETHER_PLUME_CONTRAST=Plume contrast
 option.NETHER_PLUME_CONTRAST.comment=How much of the air the columns fill. Turning it up widens the cores and puts smoke into more of the layer; too far and the gaps between columns close up, so it reads as a wall of smoke instead of separate columns. It widens the columns rather than brightening them - use plume brightness for how bright the smoke is - and the lowest setting is the sparse field the plumes had before this option existed.
+
+option.NETHER_PLUME_COVERAGE=Plume coverage
+option.NETHER_PLUME_COVERAGE.comment=How much of the air carries a column at all. This is not the same thing as plume contrast: contrast lifts the field, which widens the cores and pushes more of the layer up towards the ceiling - it changes the SHAPE of the distribution. This cuts the field at a density, which decides how much of the distribution survives. Fewer, more separate columns is this option; fatter columns is contrast. The cut is a smooth fade rather than a hard threshold, because a hard one draws the iso-surface of the noise and reads as a topographic map. 0.0 is the null case and removes nothing.
+
+option.NETHER_PLUME_TONE=Plume tone
+option.NETHER_PLUME_TONE.comment=How saturated a column's colour is. This is saturation and not brightness: all three colours the ramp is built from have a red of exactly 1.00, so the hue lives entirely in how far green and blue sit below it - pulling both towards the red desaturates the column without dimming it. A pale column and a white-hot one are the same brightness, and that is the distinction this option is for. It is applied to the colour and not to the emission, so it cannot be used as a second brightness dial. 1.0 is the null case and gives back the authored colours exactly.
 
 option.NETHER_CEILING_SMOKE_DENSITY=Ceiling smoke density
 option.NETHER_CEILING_SMOKE_DENSITY.comment=How much smoke gathers in the flat layer under the ceiling. It is not made of columns: it is even, it thickens as you go up, and it is what gives the Nether a roof. 0.0 leaves it out.
