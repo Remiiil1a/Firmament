@@ -29,7 +29,22 @@
 #include "/environment/sky/noise.glsl"
 
 // Draw a nebula at all.
-#define NEBULA
+//
+// ⚠️ NOT IN A PROGRAM WHOSE UNIFORMS COME FROM OUTSIDE THE PACK (batch 834).
+// That is Voxy's translucent terrain, which reaches this file through
+// /environment/sky.glsl and is handed a fixed set of uniforms by the mod that
+// calls it - and `worldTime` is not in that set. The declaration below is
+// skipped there, so the nebula's clock would be an undeclared name and the whole
+// program would fail to compile, which is what the author's log shows:
+//
+//   0(10045) : error C1503: undefined variable "worldTime"
+//
+// and Voxy then falls back to its unpatched pipeline, which is the water it
+// draws itself. Turning the nebula off there is the honest answer: that terrain
+// is not this pack's sky, and it has no clock to drift on.
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS)
+	#define NEBULA
+#endif
 
 #ifdef NEBULA
 	// How much of the sky the nebula covers, as a threshold on its own mask.

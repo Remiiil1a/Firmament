@@ -61,10 +61,25 @@
 // requirement: the flash was added in Minecraft 1.21.9 and Iris only exposes its
 // uniforms there, so on anything older this is not defined at all and every
 // branch that reads it compiles away.
-#if !defined(MC_VERSION) || MC_VERSION >= 12109
+//
+// ⚠️ AND IT IS NOT DEFINED IN A PROGRAM WHOSE UNIFORMS COME FROM OUTSIDE THE
+// PACK (batch 834). That is Voxy's translucent terrain, which reaches this file
+// through /environment/sky.glsl and is handed a fixed set of uniforms by the mod
+// that calls it - `endFlashIntensity` and `endFlashPosition` are not in that set.
+// The declarations below are skipped there, so every reader of the flash would
+// be an undeclared name and the whole program would fail to compile, which is
+// what the author's log shows:
+//
+//   0(11840) : error C1503: undefined variable "endFlashIntensity"
+//   0(11846) : error C1503: undefined variable "endFlashPosition"
+//
+// and Voxy then falls back to its unpatched pipeline, which is the water it
+// draws itself. Turning the flash off there is the honest answer: that terrain
+// is not this pack's sky, and it has no flash to be lit by.
+#if (!defined(MC_VERSION) || MC_VERSION >= 12109) && !defined(EXTERNALLY_DEFINED_UNIFORMS)
 	#define END_FLASH
 
-	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(END_FLASH_DECLARED)
+	#if !defined(END_FLASH_DECLARED)
 		#define END_FLASH_DECLARED
 		uniform float endFlashIntensity;
 	#endif
