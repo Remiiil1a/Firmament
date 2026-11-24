@@ -20,9 +20,26 @@
 #ifndef CLOUD_SHAPE_INCLUDED
 #define CLOUD_SHAPE_INCLUDED
 
+// Which kind of cloud the layer is made of.
+//
+// NOTE: ONE CHOICE, NOT THREE SWITCHES (batch 850). The three styles all occupy
+// the same layer of sky, so drawing more than one of them at once would draw them
+// on top of each other, and the cost of each is paid per sky pixel - three at once
+// is three times the most expensive thing in this pack's sky. A player asking for
+// clouds is asking for one kind of cloud.
+//
+// NOTE: REALISTIC and FANTASY are not implemented yet. They currently fall
+// through to the blocky path, which is deliberate: the menu can be checked
+// against a picture that must not change, and the styles land one at a time.
+#define VOLUMETRIC_CLOUD_STYLE BLOCKY // [BLOCKY REALISTIC FANTASY]
+
 // How big one cloud is, in blocks: the size of a cell, and the size the noise
 // pattern is stretched to, so it moves both how chunky the cubes are and how
 // large the masses they form are.
+//
+// NOTE: This one only means anything for the BLOCKY style - the other two have no
+// cells. Iris cannot hide an option depending on another option's value, so it
+// stays on the shared page and the menu text says what it applies to.
 #define VOLUMETRIC_CLOUD_CELL_SIZE 24 // [8 12 16 20 24 32 48]
 
 // The layer is CLOUD thickness blocks tall, and its bottom sits at the same
