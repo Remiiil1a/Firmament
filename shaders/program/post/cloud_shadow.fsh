@@ -29,15 +29,34 @@
 
 #version 150 compatibility
 
-// The depth this pass resolves against, and the reason it is a parameter rather
-// than a constant: the mod that drew the pixel decides which buffer holds its
-// depth, and this pass must not have to know. The caller passes depthtex0 for
-// the game's own terrain and dhDepthTex0 for Distant Horizons.
+// The depth this pass resolves against.
+//
+// NOTE: TWO BUFFERS, NOT ONE (batch 847). The game's own terrain writes
+// depthtex0 and Distant Horizons writes dhDepthTex0, and neither buffer holds
+// both: a pixel the mod covers has its own depth below 1.0 and depthtex0 at the
+// far plane, and a pixel the chunk renderer covers is the other way round. That
+// is the same pair /program/post/copy_and_fog.fsh asks together, and for the same
+// reason - the question here is "what is the nearest thing at this pixel", and
+// only one of the two can answer it.
 uniform sampler2D depthtex0;
+
+#ifdef DISTANT_HORIZONS
+	uniform sampler2D dhDepthTex0;
+
+	// Distant Horizons draws with its own projection, because its view distance is
+	// far past the game's. A depth from dhDepthTex0 has to be resolved with this
+	// one or the position comes out at the wrong distance.
+	//
+	// NOTE: /program/world/lit.fsh records that this matrix is "not correct" in
+	// some cases and that the pack works around it there. The workaround does not
+	// apply here: that one is about the shadow map's own projection inside a
+	// DH_TERRAIN program, and this is a post pass reading the mod's depth. The
+	// same matrix is used by copy_and_fog.fsh for the same purpose.
+	uniform mat4 dhProjectionInverse;
+#endif
 
 uniform vec3 cameraPosition;
 uniform mat4 gbufferModelViewInverse;
-uniform mat4 gbufferProjectionInverse;
 uniform vec2 windowToScreen;
 
 // The light direction, in view space, as the loader reports it. Turned into
@@ -52,12 +71,52 @@ uniform vec3 shadowLightPosition;
 /* DRAWBUFFERS:0 */
 
 void main() {
+	// NOTE: NOTHING TO DO WITHOUT DISTANT HORIZONS (batch 847).
+	//
+	// This pass exists for one reason: the surface programs multiply the cloud
+	// shadow into their sunlight, and Distant Horizons' terrain never reaches them
+	// - dh_terrain.vsh declares NEVER_RECEIVES_SHADOWS, so it never enters
+	// DirectLighting. With the mod absent there is no such terrain, and every pixel
+	// this pass could touch is one the surface path already handled.
+	//
+	// NOTE: The pass is enabled unconditionally in shaders.properties rather than
+	// on a condition, and that is deliberate. Iris evaluates `program.<name>.enabled`
+	// against the OPTION values, not against the preprocessor - BooleanParser's
+	// processValue falls back to the default for a name it does not know, and
+	// DISTANT_HORIZONS is a macro the mod defines, not an option this pack
+	// declares. Writing `enabled=DISTANT_HORIZONS` would therefore have disabled
+	// the pass on every machine, including the ones with the mod. The macro test
+	// belongs here, where it is a real preprocessor test.
+	#if !defined(DISTANT_HORIZONS)
+		gl_FragData[0] = vec4(1.0);
+		return;
+	#endif
+
 	vec2 screenCoord = gl_FragCoord.xy * windowToScreen;
 
-	// The sky is not a surface, so no shadow can fall on it. Its depth is exactly
-	// 1.0, as no geometry was drawn.
-	float depth = texture(depthtex0, screenCoord).r;
-	if (depth >= 1.0) {
+	// WHICH DEPTH BUFFER HOLDS THIS PIXEL, and the answer decides everything else.
+	//
+	// NOTE: The two are asked together rather than one after the other, because
+	// either can hold the nearest surface at a pixel and the question is "did
+	// anything at all draw here". A pixel the mod covers has its own depth below
+	// 1.0 and depthtex0 at the far plane; a pixel the chunk renderer covers is the
+	// other way round; a pixel neither covers is the far plane in both, which is
+	// the sky. This is the same test /program/post/copy_and_fog.fsh makes, and the
+	// note there is where it was worked out (batch 802).
+	float vanillaDepth = texture(depthtex0, screenCoord).r;
+	float dhDepth = texture(dhDepthTex0, screenCoord).r;
+
+	// NOTE: ONLY DISTANT TERRAIN IS SHADED HERE (batch 847). Near terrain already
+	// had this shadow multiplied into its sunlight in DirectLighting, which is the
+	// better place for it - it darkens the sun rather than the finished colour, so
+	// it leaves the emissive surfaces and the reflections alone. Multiplying it
+	// again here would darken near terrain twice.
+	//
+	// So the pass writes the identity for everything it is not responsible for,
+	// and the only pixels it touches are the ones Distant Horizons drew.
+	bool isDistant = vanillaDepth >= 1.0 && dhDepth < 1.0;
+
+	if (!isDistant) {
 		gl_FragData[0] = vec4(1.0);
 		return;
 	}
@@ -83,8 +142,14 @@ void main() {
 	// So: the ray through the 3x3, the origin from the fourth column, and the
 	// camera's own position added on top - which is the same shape Bliss uses
 	// (lib/overworld_fog.glsl:290) and the same shape the fog here uses.
-	vec3 ndcPos = vec3(screenCoord, depth) * 2.0 - 1.0;
-	vec4 viewPosH = gbufferProjectionInverse * vec4(ndcPos, 1.0);
+	//
+	// NOTE: The depth and the projection are the MOD's here, not the game's, and
+	// that is the whole of what makes this pixel distant. Resolving a dhDepthTex0
+	// value with gbufferProjectionInverse would put the surface at the wrong
+	// distance - the mod's projection reaches much further - and the shadow would
+	// be read against a point that is not where the terrain is.
+	vec3 ndcPos = vec3(screenCoord, dhDepth) * 2.0 - 1.0;
+	vec4 viewPosH = dhProjectionInverse * vec4(ndcPos, 1.0);
 	vec3 viewPos = viewPosH.xyz / viewPosH.w;
 
 	mat3 viewRotation = mat3(gbufferModelViewInverse);
