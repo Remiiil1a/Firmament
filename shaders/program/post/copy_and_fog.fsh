@@ -154,10 +154,21 @@ uniform vec3 cameraPosition;
 // and already in view space. A sky pixel has no surface program behind it to
 // have read this, so it is read here, and the cloud layer turns it into world
 // axes itself - for the reason given in /environment/clouds/volumetric.glsl.
+//
+// NOTE: THE MARKER IS WHAT KEEPS THIS FROM BEING DECLARED TWICE (batch 853).
+// /environment/clouds/cloud_shadow.glsl declares the same uniform for the surface
+// programs, behind this marker - and this file reaches that one through
+// volumetric.glsl. Without the marker set here, the two declarations collide and
+// the program does not compile. The same marker is set in
+// /program/post/cloud_shadow.fsh, which had the same collision.
+#if !defined(SHADOW_LIGHT_POSITION_DECLARED)
+#define SHADOW_LIGHT_POSITION_DECLARED
 uniform vec3 shadowLightPosition;
+#endif
 
-// BlockyClouds(...), the pack's own cloud layer. See that file for what it is,
-// why it is drawn here rather than with the sky, and what it costs.
+// VolumetricClouds(...), the pack's own cloud layer. See
+// /environment/clouds/volumetric.glsl for what it is, why it is drawn here rather
+// than with the sky, and what it costs.
 //
 // Included here rather than with the includes above, because the layer reads the
 // camera's position, the camera's matrix and the light direction, and those are
@@ -402,7 +413,7 @@ void main() {
 
 		if (!cloudInFront && abs(cloudRay.y) > 1.0e-4) {
 			float layerDistance =
-				(CLOUD_LAYER_BOTTOM - cameraPosition.y) / cloudRay.y;
+				(CloudLayerBottom() - cameraPosition.y) / cloudRay.y;
 
 			// BATCH 802: THE SCENE'S DISTANCE IS MEASURED AGAINST WHICHEVER DEPTH
 			// BUFFER ACTUALLY HOLDS THE SCENE HERE.
@@ -468,7 +479,7 @@ void main() {
 		}
 
 		if (cloudInFront) {
-			vec4 cloud = BlockyClouds(cloudRay, cameraPosition, shadowLightPosition);
+			vec4 cloud = VolumetricClouds(cloudRay, cameraPosition, shadowLightPosition);
 			scene = mix(scene, cloud.rgb, cloud.a);
 		}
 	#endif

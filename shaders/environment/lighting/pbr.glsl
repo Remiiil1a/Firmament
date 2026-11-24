@@ -1168,8 +1168,26 @@ uniform sampler2D specular;
 	//
 	// The cloud layer wants the same value - it uses it for how thick the clouds
 	// are - so the macro tells it that this has already been declared.
-	#define WETNESS_DECLARED
-	uniform float wetness;
+	//
+	// ⚠️ AND THE MARKER HAS TO BE ON THIS SIDE TOO (batch 853). The note above
+	// always said the macro was what told the cloud layer, and only one of the two
+	// declarations carried it: this one did not. A marker only helps when BOTH
+	// sides have it, so the cloud field's guarded declaration was live here as
+	// well and _check_uniform_dups.ps1 reported the pair - RISK 79 -> 96, one
+	// entry per lit program.
+	//
+	// ⚠️ The guard is INSIDE the feature guard rather than around it, and that
+	// order matters. With the feature off this declaration does not happen at all,
+	// so the cloud field's own declaration is the one that compiles - which is
+	// what makes the cloud layer work in a build where the material wetness
+	// feature is off. Wrapping the other way round would leave `wetness`
+	// undeclared in exactly that build, which is what the front end reported when
+	// this was first written: `'wetness' : undeclared identifier` in seven
+	// programs.
+	#if !defined(WETNESS_DECLARED)
+		#define WETNESS_DECLARED
+		uniform float wetness;
+	#endif
 #endif
 
 // The screen-space derivatives that the material decoding needs.

@@ -46,7 +46,17 @@
 
 	// Which of the moon's eight phases it is showing, which the game takes from
 	// the day count: see the function below.
-	uniform int worldDay;
+	//
+	// NOTE: THE MARKER IS WHAT LETS THE CLOUD FIELD DECLARE IT TOO (batch 853).
+	// /environment/clouds/cloud_density.glsl folds the day count into the cloud
+	// layer's clock, and it is reached from programs that do not include the sky -
+	// so it declares the uniform itself, behind this marker. Whichever file
+	// arrives first declares it and the other is skipped; without the marker the
+	// two would collide in every program that has both.
+	#if !defined(WORLD_DAY_DECLARED)
+		#define WORLD_DAY_DECLARED
+		uniform int worldDay;
+	#endif
 
 	uniform sampler2D sunTex;
 	uniform sampler2D moonPhasesTex;

@@ -5,10 +5,9 @@
 
 // WHY THIS FILE EXISTS AT ALL, given that the layer already has a transmittance
 // function. It has one, and it cannot be used as a shadow: BlockyCloudTransmittance
-// fades out at the horizon (volumetric.glsl:494, smoothstep(-0.02, 0.02,
-// lightWorld.y)) because a cloud lit from below should not be lit. A shadow must
-// not fade there, or the whole ground brightens as the sun sets. So this is a
-// second entry point over the same march, not a rename of the first.
+// fades out at the horizon because a cloud lit from below should not be lit. A
+// shadow must not fade there, or the whole ground brightens as the sun sets. So
+// this is a second entry point over the same field, not a rename of the first.
 //
 // WHY IT IS A FILE OF ITS OWN rather than part of volumetric.glsl. Two programs
 // that are not the cloud layer need this number - the surface programs, which
@@ -57,28 +56,24 @@
 // CLOUD_MARCH_AVAILABLE and nothing else, so a program that includes it without
 // coming through this file cannot silently take the cut branch - which is what
 // _check_shader_sources.ps1's "tested in this program but defined elsewhere"
-// exists to catch, and it caught this exact mistake in this batch's first
+// exists to catch, and it caught this exact mistake in batch 833's first
 // version.
 //
-// NOTE: AND THE CUT IS NOT ENOUGH ON ITS OWN, which batch 836 found the hard way.
-// The shadow needs the layer's own field - the dimension test, the clock, the
-// drift, the constants, the density - and those live in
-// /environment/clouds/volumetric.glsl, which a surface program does not include.
+// NOTE: AND SINCE BATCH 853 THE FIELD IS SHARED RATHER THAN COPIED. Batches 836
+// to 844 had this file carrying its own copy of the layer's numbers - the height,
+// the thickness, the cell size, the edge, the coverage range - with a note saying
+// to keep them in step. That was tolerable while there was one style. With three
+// it is not: the shadow would have to carry three fields, and the one thing that
+// must never happen is a cloud that looks opaque from above and casts a thin
+// shadow. So the field moved to /environment/clouds/cloud_density.glsl, which
+// this file includes and the layer includes, and both now ask the same function.
 //
-// NOTE: BUT INCLUDING THAT FILE IS NOT THE ANSWER EITHER, and that is the second
-// half of the same batch's lesson. It declares `wetness`, `cloudFade`,
-// `cloudLightAmbient` and `cloudLightDirect` for the sky march, and a surface
-// program already has some of those from elsewhere - `wetness` from
-// /environment/lighting/pbr.glsl, with no guard on that side - so the two
-// declarations collide and _check_uniform_dups.ps1 reports it at RISK 96 against
-// its 79 baseline. Moving the cut around inside that file does not help: the
-// collision is in the uniforms, not in the march.
-//
-// So this file carries the little it needs itself, and the numbers are copied
-// from the layer with a note saying so. That is a second copy of a constant,
-// which is a thing to keep in step - but it is four numbers and one function,
-// against a whole file's uniforms.
-#include "/lib/valueNoise.glsl"
+// ⚠️ THAT FILE IS ON THE INCLUDE CHAIN OF EVERY LIT PROGRAM, so what it may
+// contain is bounded by that. It declares `wetness` behind the same marker
+// /environment/lighting/pbr.glsl uses, and it declares no other uniform that a
+// surface program already has. Anything added there is paid for by the whole
+// pack.
+#include "/environment/clouds/cloud_density.glsl"
 
 // The direction towards the sun or moon, in view space.
 //
@@ -92,6 +87,14 @@
 // the mod, and voxy.json now lists this one - so declaring it there is a
 // redeclaration, which is what _check_shader_sources.ps1 reported when the list
 // was first extended.
+//
+// NOTE: AND THE MARKER IS WHAT THE TWO POST PROGRAMS SET (batch 853). Both
+// /program/post/cloud_shadow.fsh and /program/post/copy_and_fog.fsh declare this
+// uniform themselves, before including anything that reaches this file - and
+// without the marker being set there, the declaration below was a second one and
+// the program did not compile. That is a defect this batch found rather than
+// introduced: the screen-space pass has never compiled since batch 847 turned it
+// on, and nothing in the chain compiles a program under program/post/.
 #if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(SHADOW_LIGHT_POSITION_DECLARED)
 	#define SHADOW_LIGHT_POSITION_DECLARED
 	uniform vec3 shadowLightPosition;
@@ -113,78 +116,6 @@
 	uniform mat4 gbufferModelViewInverse;
 #endif
 
-// The layer's shape and coverage, which the layer itself reads from the same
-// file.
-//
-// NOTE: These used to be copies here, and batch 844 is why they are not: the
-// shadow was reading a hard-coded 192 for the layer's height while the layer read
-// VOLUMETRIC_CLOUD_BLOCKY_HEIGHT, so moving that slider moved the clouds and left the
-// shadow behind. A copy of a number that the other file also reads is a number
-// that will disagree.
-#include "/environment/clouds/cloud_shape.glsl"
-
-#define CLOUD_SHADOW_LAYER_BOTTOM float(VOLUMETRIC_CLOUD_BLOCKY_HEIGHT)
-#define CLOUD_SHADOW_LAYER_TOP \
-	(float(VOLUMETRIC_CLOUD_BLOCKY_HEIGHT) + float(VOLUMETRIC_CLOUD_BLOCKY_THICKNESS))
-#define CLOUD_SHADOW_CELL_SIZE float(VOLUMETRIC_CLOUD_BLOCKY_CELL_SIZE)
-#define CLOUD_SHADOW_CELLS_PER_TILE 96.0
-#define CLOUD_SHADOW_SUN_STEPS 4
-#define CLOUD_SHADOW_FADE_END 7000.0
-#define CLOUD_SHADOW_EDGE_CLEAR 0.62
-#define CLOUD_SHADOW_EDGE_SOFTNESS 0.22
-#define CLOUD_SHADOW_COVERAGE_RANGE 0.55
-
-// How much light one block of cloud takes out, per block crossed.
-//
-// NOTE: The same number as CLOUD_EXTINCTION in /environment/clouds/volumetric.glsl,
-// and it has to be: the shadow and the layer are reading the same field, and a
-// cloud that looks opaque from above but casts a thin shadow is a cloud that
-// does not agree with itself. If that constant moves, move this one.
-#define CLOUD_SHADOW_EXTINCTION 0.55
-
-// Whether clouds belong in the dimension the player is in.
-//
-// The End has its own sky and its own look, which a layer of clouds would ruin,
-// and the Nether has no sky at all to put them in. The same test the layer
-// makes, for the same reason.
-//
-// NOTE: ASKED THROUGH THE PACK'S OWN PREDICATES, NOT THROUGH `dimension` (batch
-// 848). The Voxy programs are handed a fixed set of uniforms and `dimension` is
-// not one of them - /environment/dimension.glsl declares it as `const int
-// dimension = 0` there, and carries the real answer in `voxyDimension`, which
-// DIMENSION_IS_END and DIMENSION_IS_NETHER fold in. Testing the raw uniform would
-// therefore have said "Overworld" in every dimension for Voxy terrain, and the
-// cloud shadow would have been cast in the Nether and the End.
-bool CloudShadowDimension() {
-	return !EndDimension() && !NetherDimension();
-}
-
-// How much cloud there is in one cell of the grid.
-//
-// The same field the sky march reads, sampled the same way: one fetch of the
-// noise texture, whose channels are the cloud masses and the break-up of their
-// edges.
-//
-// NOTE: THE EDGE IS THE CLEAR-WEATHER ONE, and that is a deliberate simplification
-// rather than an oversight. The layer moves its edge with `wetness`, and this
-// file cannot read that uniform: /environment/lighting/pbr.glsl declares it
-// inside `PBR_SURFACE && PBR_POROSITY_WETNESS`, and _check_uniform_dups.ps1
-// accepts two declarations of one name only when they carry the same marker - so
-// a second one here is reported at RISK 96 against the 79 baseline. A shadow is
-// a coarse thing read a cell at a time, and the difference between a clear and a
-// raining edge is a fraction of a cell, so the shadow keeps the clear edge while
-// the sky above it still fills in and clears out as it always did.
-float CloudShadowDensity(vec2 cell) {
-	vec2 texcoord = (cell + 0.5) / CLOUD_SHADOW_CELLS_PER_TILE;
-
-	float value = noise(vec3(0.75, 0.25, 0.0), texcoord);
-
-	float edge = CLOUD_SHADOW_EDGE_CLEAR;
-	edge += (0.5 - VOLUMETRIC_CLOUD_BLOCKY_COVERAGE) * CLOUD_SHADOW_COVERAGE_RANGE;
-
-	return smoothstep(edge, edge + CLOUD_SHADOW_EDGE_SOFTNESS, value);
-}
-
 // How strong the cloud layer's shadow on the ground is, where 0 is none at all.
 //
 // NOTE: The same option Bliss has (lib/settings.glsl, `CLOUD_SHADOW_AMOUNT`), with
@@ -194,11 +125,22 @@ float CloudShadowDensity(vec2 cell) {
 //
 // NOTE: It is NOT the same curve. Bliss reads ONE point of the layer and squares
 // what it finds (`exp((s*s) * -200.0)`), which is cheap and is why its shadow is
-// coarse. This pack's layer is twelve blocks thick and its cells are twenty-four
-// wide, so one point would usually land between cells and read nothing at all -
-// see the note on CloudShadowTransmittance. The march below is what makes the
-// reading land on the layer; the option is what makes it adjustable.
+// coarse. This pack's blocky layer is twelve blocks thick and its cells are
+// twenty-four wide, so one point would usually land between cells and read
+// nothing at all - see the note on CloudShadowTransmittance. The march below is
+// what makes the reading land on the layer; the option is what makes it
+// adjustable.
 #define CLOUD_SHADOW_AMOUNT 100 // [0 10 20 30 40 50 60 70 80 90 100]
+
+// How many samples the shadow's march takes towards the light.
+//
+// NOTE: FOUR, AND IT IS THE SAME NUMBER FOR ALL THREE STYLES. The blocky layer is
+// thin enough that four samples across it is already more than one per cell; the
+// noise styles are thousands of blocks deep, so four samples is coarse - but a
+// shadow is a coarse thing, and this is the number that keeps the cost of every
+// lit pixel in the pack bounded. The layer's own light march, which is what the
+// cloud looks like, uses the style's own count.
+#define CLOUD_SHADOW_SUN_STEPS 4
 
 // How much sunlight reaches `worldPos` without passing through the layer.
 //
@@ -222,17 +164,17 @@ float CloudShadowDensity(vec2 cell) {
 //
 // NOTE: WHY THIS IS A MARCH AND BLISS'S IS A POINT. Bliss reads one sample of its
 // layer and squares it, which is cheap and is what makes its shadow coarse. That
-// works there because its layers are hundreds of blocks thick. This pack's layer
-// is VOLUMETRIC_CLOUD_BLOCKY_THICKNESS (12) thick and its cells are
+// works there because its layers are hundreds of blocks thick. This pack's blocky
+// layer is VOLUMETRIC_CLOUD_BLOCKY_THICKNESS (12) thick and its cells are
 // VOLUMETRIC_CLOUD_BLOCKY_CELL_SIZE (24) wide, so a single sample would usually land
 // between cells and read nothing - the shadow would be a field of holes rather
 // than a shadow. The march is what makes the reading land on the layer at all.
 //
 // NOTE: AND WHY IT IS NOT BlockyCloudTransmittance. That function is the layer's
-// own lighting: it fades out at the horizon (smoothstep(-0.02, 0.02,
-// lightWorld.y)) because a cloud lit from below should not be lit. A shadow must
-// not fade there, or the whole ground brightens as the sun sets. So this is the
-// same march with the fade taken out, and with the option applied.
+// own lighting: it fades out at the horizon because a cloud lit from below should
+// not be lit. A shadow must not fade there, or the whole ground brightens as the
+// sun sets. So this is the same march with the fade taken out, and with the
+// option applied.
 //
 // NOTE: shadowLightPosition IS A DIRECTION ON SOME IRIS VERSIONS AND A POSITION ON
 // OTHERS, and batch 846 is the correction to batch 845, which assumed the second.
@@ -289,67 +231,56 @@ float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 		vec3 lightCrossing = vec3(
 			lightWorldDir.x, max(lightWorldDir.y, 0.02), lightWorldDir.z);
 
-		float tBottom = (CLOUD_SHADOW_LAYER_BOTTOM - worldPos.y) / lightCrossing.y;
-		float tTop = (CLOUD_SHADOW_LAYER_TOP - worldPos.y) / lightCrossing.y;
+		float layerBottom = CloudLayerBottom();
+		float layerTop = CloudLayerTop();
+
+		float tBottom = (layerBottom - worldPos.y) / lightCrossing.y;
+		float tTop = (layerTop - worldPos.y) / lightCrossing.y;
 		float tEnter = min(tBottom, tTop);
 		float tExit = max(tBottom, tTop);
 
 		// The ray does not reach the layer, or the layer is behind it.
-		if (tExit <= 0.0 || tEnter > CLOUD_SHADOW_FADE_END) {
+		if (tExit <= 0.0 || tEnter > CloudFadeEnd()) {
 			return 1.0;
 		}
 
 		tEnter = max(tEnter, 0.0);
 
-		// NOTE: THE MARCH STEPS ACROSS CELLS, NOT ALONG THE RAY (batch 839).
+		// NOTE: THE MARCH STEPS ACROSS THE LAYER, AND THE STEP IS A FIXED WORLD
+		// LENGTH (batches 839 and 842).
 		//
-		// This is the correction that makes the shadow visible at all, and the
-		// reason is the layer's shape. The layer is a SHEET: twelve blocks thick
-		// and its cells are twenty-four wide, so one cell is thicker than the
-		// whole layer. A march that walks the ray in even steps therefore lands
-		// every one of its samples in the SAME cell - at the sun's zenith the
-		// four samples span twelve blocks, which is half a cell - and the sum is
-		// just that one cell's density times a constant. The shadow came out as a
-		// two-valued thing that dimmed the ground by at most a quarter, which is
-		// why the author could not see it.
+		// Batch 839 found that the blocky layer is a SHEET - twelve blocks thick
+		// and its cells twenty-four wide - so a march that walks the ray in even
+		// steps lands every sample in the same cell, and the shadow came out as a
+		// two-valued thing that dimmed the ground by at most a quarter. The fix
+		// was to step across cells rather than along the ray.
 		//
-		// What the shadow needs is how much cloud the ray crosses, and on a sheet
-		// that is the number of CELLS it passes over, not the distance it travels.
+		// Batch 842 found that the step must not be derived from the light
+		// direction: batch 839 divided the cell size by the horizontal part of it,
+		// which made the step a function of the one thing here that moves when the
+		// view bobs. A fixed world-space step cannot do that - the samples are at
+		// the same world positions whatever the camera is doing.
 		//
-		// NOTE: AND THE STEP IS A FIXED WORLD-SPACE LENGTH, NOT ONE DERIVED FROM
-		// THE LIGHT DIRECTION (batch 842). Batch 839 divided the cell size by the
-		// horizontal part of the light direction, which made the step a function
-		// of that direction - and the direction is the one thing here that moves
-		// when the view bobs, however carefully it is converted. A step that
-		// depends on it slides every sample along the ray by a fraction of a cell
-		// at every step, and the shadow shivers. That is the third attempt at this
-		// shiver and the first one to look at the step rather than at the
-		// coordinates.
-		//
-		// A fixed step cannot do that: the samples are placed at the same world
-		// positions whatever the camera is doing. What it costs is that a shallow
-		// sun, whose crossing is long, is sampled coarsely - which is the same
-		// trade the layer's own march makes, and the same trade the loop bound
-		// below already accepted.
-		vec2 drift = vec2(0.0);
-
+		// NOTE: AND SINCE BATCH 853 THE STEP IS A FRACTION OF THE LAYER, because
+		// the layer's thickness is no longer a constant. A fixed 12-block step
+		// through a 3000-block realistic layer would put all four samples in the
+		// bottom half a percent of it and the shadow would be a thin sheet's
+		// worth of cloud. The fraction is chosen so that the blocky style's step
+		// comes out at the same twelve blocks it always was.
 		float segment = tExit - tEnter;
 		float stepDistance = max(segment / float(CLOUD_SHADOW_SUN_STEPS),
-			CLOUD_SHADOW_CELL_SIZE * 0.5);
+			CloudLayerThickness() * 0.004);
 
-		// How many cells one step crosses, for the sum below. It is the step
-		// measured in cells, so that tau counts cells rather than blocks.
-		float stepCells = stepDistance / CLOUD_SHADOW_CELL_SIZE;
+		// How much cloud one step crosses, in the units the extinction is per.
+		float stepLength = stepDistance;
 
 		float tau = 0.0;
 
 		for (int i = 0; i < CLOUD_SHADOW_SUN_STEPS; i++) {
 			vec3 samplePos = worldPos
 				+ lightCrossing * (tEnter + (float(i) + 0.5) * stepDistance);
-			vec2 cell = floor((samplePos.xz - drift) / CLOUD_SHADOW_CELL_SIZE);
 
-			// One cell's worth of cloud per sample, so the sum counts cells.
-			tau += CloudShadowDensity(cell) * stepCells;
+			tau += CloudDensityCoarse(samplePos) * stepLength;
 		}
 
 		// NOTE: THE CURVE IS NOT BLISS'S, and batch 838 is the correction. Bliss
@@ -376,7 +307,7 @@ float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 		// /environment/clouds/volumetric.glsl: exp(-tau * CLOUD_EXTINCTION). It is
 		// the same physical quantity - Beer-Lambert over the same field - so the
 		// shadow and the layer cannot disagree about how opaque a cloud is, which
-		// is the property worth having. CLOUD_EXTINCTION is 0.55 per block.
+		// is the property worth having.
 		//
 		// NOTE: And it is still far too dark on its own: tau = 17 gives exp(-9.35),
 		// which is 8.7e-5. A cloud shadow should be dark, but not that dark - the
@@ -386,7 +317,7 @@ float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 		// than making the shadow grey.
 		float amount = float(CLOUD_SHADOW_AMOUNT) / 100.0;
 
-		return exp(-tau * CLOUD_SHADOW_EXTINCTION * amount);
+		return exp(-tau * CloudExtinction() * amount);
 	#endif
 }
 
@@ -408,7 +339,7 @@ float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 //
 // NOTE: It multiplies the FINISHED COLOUR rather than the sun, which is not as
 // clean - it dims the emissive surfaces and the reflections along with the
-// sunlight. That is the price of covering terrain this pack does not shade, and
+// sunlight. That is the price of covering terrain this pack does not draw, and
 // it is why the surface path is preferred wherever it applies.
 vec4 CloudShadowPass(vec2 texcoord, float depth, vec3 cameraWorldPos, vec3 lightView) {
 	return vec4(CloudShadowTransmittance(cameraWorldPos, lightView));

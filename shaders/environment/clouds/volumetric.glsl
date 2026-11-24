@@ -16,9 +16,7 @@
 
 // Added 2026-09-13 by Remiiil1a for Firmament - v0.1 (edit of coderbot's Steadfast).
 
-// Blocky volumetric clouds: a layer of cube-shaped cloud cells that is marched
-// along the view ray, lit by the sun and by the sky, and drawn instead of
-// Minecraft's own cloud geometry.
+// The pack's own cloud layer, in three styles.
 //
 // Where this runs, and why there
 // ------------------------------
@@ -29,36 +27,32 @@
 // condition the cloud layer needs, and it is also what lets the terrain occlude
 // the layer rather than the other way round.
 //
-// How the shapes are built
-// ------------------------
-// The density field is quantised to a grid of CLOUD_CELL_SIZE block cells before
-// anything is sampled, so every point inside a cell has the same density and the
-// field is made of cubes rather than of a smooth blob. Cloud cells are therefore
-// real boxes: they have a top and a bottom, they cast shadows on each other, and
-// their edges are hard.
+// The three styles
+// ----------------
+// BLOCKY (1) is a deck of cube-shaped cells, marched by grid traversal. It is the
+// original and it is unchanged: the field is quantised to a grid before anything
+// is sampled, the march walks cell boundaries rather than the ray's length, and
+// once a cell is hit the rest of the layer is treated as a slab of that density.
+// See the notes on BlockyClouds.
 //
-// The march walks that grid rather than the ray's length. Each step moves to the
-// boundary of the next cell, which is the standard grid traversal ("DDA"), and
-// it stops at the first cell that has cloud in it. Empty sky is therefore cheap
-// - a single fetch per cell crossed - and the whole layer costs a bounded number
-// of fetches no matter how far away it is.
-//
-// Once a cell is hit, the rest of the layer is treated as a slab of that
-// density. That is the approximation that makes this cheap: instead of sampling
-// every cell along the rest of the ray, the optical depth is computed in closed
-// form from the density and the length of the ray through the layer, which is
-// what makes the layer thicken towards the horizon the way a real one does.
+// REALISTIC (2) and FANTASY (3) are noise-built: a continuous field sampled at
+// even steps along the ray, with a light march towards the sun at every step that
+// has cloud in it. They share one march (NoiseClouds) because they differ in what
+// the field looks like and what is done with the result, not in how the ray is
+// walked. The field itself is in /environment/clouds/cloud_density.glsl, which the
+// cloud shadow also reads - see the note there.
 //
 // Cost
 // ----
-// Per sky pixel: one noise fetch per cell crossed, up to VOLUMETRIC_CLOUD_BLOCKY_STEPS
-// of them, and none at all for rays that do not enter the layer. Per cloud the
-// march lands in: CLOUD_SUN_STEPS fetches more, for the light the layer lets
-// through to it. Both counts are options or constants deliberately kept small.
+// Per sky pixel: one noise fetch per cell crossed for BLOCKY, up to
+// VOLUMETRIC_CLOUD_BLOCKY_STEPS of them, and none at all for rays that do not
+// enter the layer. For the two noise styles it is one field evaluation per step,
+// up to VOLUMETRIC_CLOUD_REALISTIC_STEPS, and each of those is several fetches -
+// so the noise styles are several times the blocky one and their step count is
+// the first thing to lower.
 //
-// The layer costs nothing on terrain: an earlier version had it cast a shadow
-// from the clouds onto the ground, and that was taken back out - see
-// BlockyCloudTransmittance.
+// The layer costs nothing on terrain: the shadow it casts is a separate, cheaper
+// entry point in /environment/clouds/cloud_shadow.glsl.
 
 #ifndef VOLUMETRIC_CLOUDS_INCLUDED
 #define VOLUMETRIC_CLOUDS_INCLUDED
@@ -111,12 +105,10 @@
 	// shader mod is the only thing that can change it.
 #endif
 
-// The options this layer is tuned with. Every one of them is in the
-// "Atmosphere & clouds" page of the settings menu.
-
-// How many cells the view-ray march may cross before giving up. This is the
-// main cost control: it is paid by every sky pixel, whether or not it finds a
-// cloud, so lowering it is what to reach for first if the layer is expensive.
+// How many cells the blocky view-ray march may cross before giving up. This is
+// the main cost control for that style: it is paid by every sky pixel, whether or
+// not it finds a cloud, so lowering it is what to reach for first if the layer is
+// expensive.
 #define VOLUMETRIC_CLOUD_BLOCKY_STEPS 12 // [4 8 12 16 24 32]
 
 // NOTE: VOLUMETRIC_CLOUD_SPEED is NOT defined here any more (batch 852). It moved
@@ -153,67 +145,24 @@
 // going through cloud_shadow.glsl would silently take the cut branch.
 #if defined(CLOUD_MARCH_AVAILABLE)
 
-// 2D value noise, sampled from the shader mod's own noise texture. This is the
-// same noise the planar clouds use, and for the same reason: a texture fetch is
-// cheaper here than computing noise in the shader would be.
-#include "/lib/valueNoise.glsl"
+// The field, the clock, the drift and the dimension test - all of which the cloud
+// shadow reads from the same file, so that the layer and its shadow cannot
+// disagree about where the clouds are.
+#include "/environment/clouds/cloud_density.glsl"
 
-// EndDimension(), and the dimension and biome_category uniforms behind it.
-//
-// Included rather than assumed, because this file is reached from both the
-// deferred pass and the surface programs and only one of them pulls the sky in,
-// which is what otherwise brings this along. The include guard in that file
-// makes a second inclusion a no-op.
-#include "/environment/dimension.glsl"
+// The ordered dither the noise march offsets its first sample by. Already in the
+// pack, and already used by the sky for the same reason: a fixed step count shows
+// as bands, and a stable per-pixel offset is what removes them without shimmering.
+#include "/lib/bayer8.glsl"
 
-// One cell of the grid, in blocks. This is the size of the cloud cubes, and the
-// single number that decides how blocky the layer looks.
-const float CLOUD_CELL_SIZE = float(VOLUMETRIC_CLOUD_BLOCKY_CELL_SIZE);
+// How much light a block of full-density cloud takes away, for the selected
+// style. The blocky layer is twelve blocks thick and the realistic one is three
+// thousand, so this is not one number - see CloudExtinction in cloud_shape.glsl.
+#define CLOUD_EXTINCTION CloudExtinction()
 
-// How many cells it takes to cross the noise texture's full width, which is also
-// how far the cloud pattern travels before it repeats: 96 cells at 24 blocks
-// each is a little over two thousand blocks. The texture is 64 texels across, so
-// one cell advances it by a texel and a half - close enough for neighbouring
-// cells to differ, far enough for the clouds to keep their shape across them.
-const float CLOUD_CELLS_PER_TILE = 96.0;
-
-// Where the edge between sky and cloud sits in clear weather and in rain, as
-// values of the noise. A cell is cloud when its noise is above the edge, so a
-// higher number means less of the sky covered.
-//
-// Both are high enough that a clear sky has real holes in it rather than a thin
-// wash of cloud over everything, and far enough apart that weather is clearly
-// visible as more cloud rather than as a slight thickening.
-const float CLOUD_EDGE_CLEAR = 0.62;
-const float CLOUD_EDGE_RAIN = 0.30;
-
-// How wide the transition from empty sky to solid cloud is, in the same units.
-// This is what gives a cloud an edge rather than a cliff.
-const float CLOUD_EDGE_SOFTNESS = 0.22;
-
-// How far the coverage option can move the edge, at either extreme.
-const float CLOUD_COVERAGE_RANGE = 0.55;
-
-// The bottom and top of the layer, in world Y.
-//
-// Fixed to the world, not to the camera. A layer that rides along with the
-// camera keeps the same apparent distance, which is what makes it impossible to
-// climb above - that is how Mellow Shader's clouds work (100 blocks above the
-// camera at all times, get_clouds_blocky_volumetric) - but it also means the
-// whole layer slides up and down the sky as the player changes altitude, which
-// reads as the clouds moving with them. The layer stays where it is instead, and
-// being able to see it from above is solved where the layer is drawn.
-const float CLOUD_LAYER_BOTTOM = float(VOLUMETRIC_CLOUD_BLOCKY_HEIGHT);
-const float CLOUD_LAYER_TOP = CLOUD_LAYER_BOTTOM + float(VOLUMETRIC_CLOUD_BLOCKY_THICKNESS);
-
-// How much light a block of full-density cloud takes away. The layer being
-// twelve blocks thick, a value around this makes a solid cell read as a solid
-// cloud without turning the whole layer into a wall.
-const float CLOUD_EXTINCTION = 0.55;
-
-// How many places along the sun's ray the layer is read at, and so the number of
-// times the loop below runs whether or not the segment needs that many. The step
-// is a cell at most, so this is what bounds the cost of the light a cloud
+// How many places along the sun's ray the blocky layer is read at, and so the
+// number of times the loop below runs whether or not the segment needs that many.
+// The step is a cell at most, so this is what bounds the cost of the light a cloud
 // receives: four samples at 24 blocks each covers the length a sun ray crosses
 // inside a twelve block layer at any sun angle worth looking at.
 #define CLOUD_SUN_STEPS 4
@@ -237,15 +186,10 @@ const float CLOUD_EXTINCTION = 0.55;
 // value of the option meaning what it meant before. A player's saved settings
 // therefore still describe the speed they chose.
 //
-// 7.68 blocks/second = 0.384 blocks/tick. Measured in
-// _team_bfog/drift_units_822.py.
-const float CLOUD_DRIFT_SPEED = 0.384;
-
-// Where the layer starts fading out towards the horizon, and where it is gone.
-// Without this, a ray that only just clears the horizon would look through
-// thousands of blocks of cloud and the layer would end at a hard line.
-const float CLOUD_FADE_START = 3000.0;
-const float CLOUD_FADE_END = 7000.0;
+// ⚠️ AND SINCE BATCH 853 IT IS NOT HERE EITHER - it is in cloud_density.glsl,
+// because the shadow needs the same drift and this file is not on its include
+// chain. The value is unchanged: 7.68 blocks/second = 0.384 blocks/tick. Measured
+// in _team_bfog/drift_units_822.py.
 
 // Light that bounces inside a cloud instead of passing straight through it.
 //
@@ -302,7 +246,7 @@ float CloudMultipleScatter(float transmittance) {
 	return total / weightSum;
 }
 
-// What the layer's direct light is multiplied by, in place of the phase
+// What the blocky layer's direct light is multiplied by, in place of the phase
 // function above.
 //
 // The phase function makes a cloud brighter or darker according to the angle
@@ -317,6 +261,10 @@ float CloudMultipleScatter(float transmittance) {
 // This is a deliberate trade rather than a fix: the layer loses the way its lit
 // side used to stand out. It is one number, so it is also the dial for how
 // bright the direct light on the clouds is at all.
+//
+// NOTE: THE TWO NOISE STYLES DO NOT USE THIS (batch 853). They have a light march
+// that already varies with the sun's position, so a phase function adds to them
+// instead of fighting them - see CLOUD_PHASE_G in cloud_shape.glsl.
 #define CLOUD_PHASE_FLAT 1.00 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00 1.05 1.10 1.15 1.20 1.25 1.30 1.35 1.40 1.45 1.50 1.55 1.60 1.65 1.70 1.75 1.80 1.85 1.90 1.95 2.00]
 
 // How much light reaches the bottom of the layer, as a fraction of what reaches
@@ -328,8 +276,8 @@ float CloudMultipleScatter(float transmittance) {
 // 1.0 turns the falloff off and leaves the layer evenly lit.
 #define CLOUD_LAYER_FALLOFF_BASE 0.50 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
 
-// What the layer's direct light is multiplied by, in place of how much of it
-// survives the cloud between the cell being shaded and the light.
+// What the blocky layer's direct light is multiplied by, in place of how much of
+// it survives the cloud between the cell being shaded and the light.
 //
 // That fraction was the second thing that changed when the light handed over
 // from the sun to the moon, for the same reason as the phase: it is measured
@@ -376,101 +324,32 @@ uniform vec3 cloudLightDirect;
 	uniform float cloudFade;
 #endif
 
-// The wetness of the terrain, which the shader mod tracks from the weather with
-// a half-life of its own. This is the same value the material wetness feature
-// uses, and it is what makes a change of weather take a while to reach the
-// clouds rather than changing them the moment the rain starts or stops.
+// The light direction, read out of view space against the world's axes.
 //
-// Declared behind a guard because /environment/lighting/pbr.glsl declares it as
-// well when the material wetness feature is on, and a repeated declaration is an
-// error. That file defines the macro below for exactly this reason.
-#if !defined(WETNESS_DECLARED)
-	#define WETNESS_DECLARED
-	uniform float wetness;
-#endif
-
-// The time the layer is animated with, in GAME TICKS (batch 822).
+// The obvious alternative - the pack's own worldLightVector - is this same
+// direction put through the inverse of the camera's matrix, and that inverse
+// is not quite the inverse of it while the view is bobbing. The error is
+// small, but the light the layer lets through is read a distance away that is
+// the layer's height divided by the sine of the sun's elevation, so a
+// direction that is a degree or two out slides the whole reading by a block or
+// two, back and forth at the walking bob: enough, when this fed the shadow the
+// layer cast on the ground, to make it shiver with every step. That is the
+// same failure the End's star had before its angle was taken from a normalised
+// direction - see the note in /environment/sky/end.glsl.
 //
-// ⚠️ THE WORLD'S CLOCK, NOT THE SESSION'S. This used to be `frameTimeCounter`,
-// which is seconds since the game was launched - so the layer's position depended
-// on how long the session had been running rather than on anything in the world,
-// and a reload put it back where it started. `worldTime` is the tick within the
-// day and `worldDay` the day count, so the drift now advances with the world and
-// survives a reload. The same change was made to the nebula in batch 821, for the
-// same reason.
-//
-// ⚠️ `worldDay` is folded in so that the layer does not return to exactly the
-// same place at every dawn, which is visible on a long session.
-//
-// ⚠️ `worldDay` is NOT declared here: /environment/sky/bodies.glsl already
-// declares it, and a second declaration is a redefinition error at the driver.
-// `worldTime` is guarded the way the rest of the pack guards a shared uniform.
-#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(WORLD_TIME_DECLARED)
-	#define WORLD_TIME_DECLARED
-	uniform int worldTime;
-#endif
+// gbufferModelView is the matrix the geometry here was drawn with, so the
+// world's axes taken from it are the axes this fragment was placed in.
+// Dotting the view-space direction against them is that matrix's transpose,
+// which for a rotation is its inverse - and unlike the inverse the shader mod
+// hands out, it is exact for this pair by construction.
+vec3 CloudLightWorld(vec3 lightView) {
+	mat3 view = mat3(gbufferModelView);
+	vec3 lightDir = normalize(lightView);
 
-float CloudTime() {
-	#ifdef FREEZE_ANIMATION_TIMER
-		// Non-zero, as otherwise the drift term is cancelled out and the layer
-		// would not move at all when the animation is frozen.
-		return 500.0;
-	#else
-		return float(worldTime) + float(worldDay) * 24000.0;
-	#endif
-}
-
-// How far the layer has drifted from where it started, in blocks along X.
-vec2 CloudDrift() {
-	return vec2(CloudTime() * CLOUD_DRIFT_SPEED * VOLUMETRIC_CLOUD_SPEED, 0.0);
-}
-
-// Whether clouds belong in the dimension the player is in.
-//
-// The End has its own sky and its own look, which a layer of clouds would ruin,
-// and the Nether has no sky at all to put them in.
-//
-// The Nether is asked about through its biome category as well as through the
-// dimension itself, for the reason /environment/dimension.glsl gives about the
-// End: a shader mod that provides no dimension uniform leaves it at zero, which
-// reads as the overworld - and that is exactly how a cloud deck ends up hanging
-// over the Nether, drawn on the pixels past the end of the terrain, where the
-// depth buffer says there is nothing in front of the camera.
-bool CloudDimension() {
-	return dimension == 0
-		&& biome_category != NETHER_BIOME_CATEGORY
-		&& !EndDimension();
-}
-
-// How much cloud there is in one cell of the grid, where the cell is given by
-// its index rather than by a position - the quantisation has already happened by
-// the time this is called.
-//
-// One fetch per cell, and two of the noise texture's channels per fetch: the
-// first gives the cloud masses, the second breaks up their edges. Sampling the
-// texture is what keeps it to one fetch, since the hardware does the
-// interpolation value noise needs.
-float CloudCellDensity(vec2 cell) {
-	// One sample per cell, taken at the same point inside every cell, which is
-	// what makes the density constant across a cell rather than varying through
-	// it.
-	vec2 texcoord = (cell + 0.5) / CLOUD_CELLS_PER_TILE;
-
-	float value = noise(vec3(0.75, 0.25, 0.0), texcoord);
-
-	// Where the edge between sky and cloud sits right now.
-	//
-	// wetness rather than rain strength on purpose: it lags behind the weather,
-	// so the layer fills in and clears out over the course of a minute instead
-	// of changing the moment it starts or stops raining.
-	float edge = mix(CLOUD_EDGE_CLEAR, CLOUD_EDGE_RAIN, wetness);
-
-	// The coverage option moves the edge, and the softness spreads the
-	// transition out, so that one cell can be partly cloud and the layer has
-	// edges rather than holes cut out of a wall.
-	edge += (0.5 - VOLUMETRIC_CLOUD_BLOCKY_COVERAGE) * CLOUD_COVERAGE_RANGE;
-
-	return smoothstep(edge, edge + CLOUD_EDGE_SOFTNESS, value);
+	return vec3(
+		dot(lightDir, view * vec3(1.0, 0.0, 0.0)),
+		dot(lightDir, view * vec3(0.0, 1.0, 0.0)),
+		dot(lightDir, view * vec3(0.0, 0.0, 1.0)));
 }
 
 // How much sunlight reaches `worldPos` without passing through the layer, where
@@ -479,38 +358,26 @@ float CloudCellDensity(vec2 cell) {
 // The layer uses this on itself: a cell is lit by how much light reaches it from
 // the sun's side, which is what makes its top brighter than its underside and
 // what stops a thick cloud from being lit the same as a thin one. It is not used
-// to cast a shadow on the terrain - that was tried and taken back out, because
-// the shadow could only ever fall on terrain this pack draws, and not on the
-// level-of-detail terrain another mod draws.
+// to cast a shadow on the terrain - that is cloud_shadow.glsl, which is a separate
+// entry point over the same field.
+// ---------------------------------------------------------------------------
+// The blocky style's march.
+// ---------------------------------------------------------------------------
+
+// NOTE: THE WHOLE BLOCKY MARCH IS COMPILED OUT WHEN ANOTHER STYLE IS SELECTED
+// (batch 853). The dispatcher at the bottom of this file would be enough to make
+// the right one RUN, and it is not enough to make the other one FREE: a function
+// that is defined and never called is still compiled, and the blocky march is a
+// grid traversal with a light march inside it. The style macros are in
+// cloud_shape.glsl, next to the selector they are derived from.
+#if defined(CLOUD_STYLE_BLOCKY)
+
 float BlockyCloudTransmittance(vec3 worldPos, vec3 lightView) {
 	if (!CloudDimension()) {
 		return 1.0;
 	}
 
-	// The light direction, read out of view space against the world's axes.
-	//
-	// The obvious alternative - the pack's own worldLightVector - is this same
-	// direction put through the inverse of the camera's matrix, and that inverse
-	// is not quite the inverse of it while the view is bobbing. The error is
-	// small, but the light the layer lets through is read a distance away that is
-	// the layer's height divided by the sine of the sun's elevation, so a
-	// direction that is a degree or two out slides the whole reading by a block or
-	// two, back and forth at the walking bob: enough, when this fed the shadow the
-	// layer cast on the ground, to make it shiver with every step. That is the
-	// same failure the End's star had before its angle was taken from a normalised
-	// direction - see the note in /environment/sky/end.glsl.
-	//
-	// gbufferModelView is the matrix the geometry here was drawn with, so the
-	// world's axes taken from it are the axes this fragment was placed in.
-	// Dotting the view-space direction against them is that matrix's transpose,
-	// which for a rotation is its inverse - and unlike the inverse the shader mod
-	// hands out, it is exact for this pair by construction.
-	mat3 view = mat3(gbufferModelView);
-	vec3 lightDir = normalize(lightView);
-	vec3 lightWorld = vec3(
-		dot(lightDir, view * vec3(1.0, 0.0, 0.0)),
-		dot(lightDir, view * vec3(0.0, 1.0, 0.0)),
-		dot(lightDir, view * vec3(0.0, 0.0, 1.0)));
+	vec3 lightWorld = CloudLightWorld(lightView);
 
 	// A light below the layer cannot be blocked by it from above, and a ray from a
 	// point to a light that does not cross the layer is not blocked at all.
@@ -536,12 +403,12 @@ float BlockyCloudTransmittance(vec3 worldPos, vec3 lightView) {
 	vec3 lightCrossing = vec3(
 		lightWorld.x, max(lightWorld.y, 0.02), lightWorld.z);
 
-	float tBottom = (CLOUD_LAYER_BOTTOM - worldPos.y) / lightCrossing.y;
-	float tTop = (CLOUD_LAYER_TOP - worldPos.y) / lightCrossing.y;
+	float tBottom = (CloudLayerBottom() - worldPos.y) / lightCrossing.y;
+	float tTop = (CloudLayerTop() - worldPos.y) / lightCrossing.y;
 	float tEnter = min(tBottom, tTop);
 	float tExit = max(tBottom, tTop);
 
-	if (tExit <= 0.0 || tEnter > CLOUD_FADE_END) {
+	if (tExit <= 0.0 || tEnter > CloudFadeEnd()) {
 		return 1.0;
 	}
 
@@ -555,8 +422,7 @@ float BlockyCloudTransmittance(vec3 worldPos, vec3 lightView) {
 	// Named sampleStep rather than step, because step is a GLSL built-in and a
 	// variable of that name hides it for the whole function.
 	float segment = tExit - tEnter;
-	float sampleStep = min(CLOUD_CELL_SIZE, segment / float(CLOUD_SUN_STEPS));
-	vec2 drift = CloudDrift();
+	float sampleStep = min(CloudCellSize(), segment / float(CLOUD_SUN_STEPS));
 
 	// The optical depth of everything the sun's light crosses on its way in.
 	// Adding the cells up rather than keeping the densest one is what makes a
@@ -575,18 +441,17 @@ float BlockyCloudTransmittance(vec3 worldPos, vec3 lightView) {
 	for (int i = 0; i < CLOUD_SUN_STEPS; i++) {
 		vec3 samplePos = worldPos
 			+ lightCrossing * (tEnter + (float(i) + 0.5) * sampleStep);
-		vec2 cell = floor((samplePos.xz - drift) / CLOUD_CELL_SIZE);
 
-		tau += CloudCellDensity(cell) * sampleStep;
+		tau += CloudBlockyDensity(samplePos) * sampleStep;
 	}
 
 	// Faded in over the horizon rather than switched on at it - see above.
 	return mix(1.0, exp(-tau * CLOUD_EXTINCTION), lightAbove);
 }
 
-// The cloud layer as seen along a ray, ready to be composited over the sky: .rgb
-// is the colour the layer is lit to in that direction and .a is how much of the
-// sky it covers.
+// The blocky cloud layer as seen along a ray, ready to be composited over the sky:
+// .rgb is the colour the layer is lit to in that direction and .a is how much of
+// the sky it covers.
 //
 // `worldDir` is the direction of the ray and `cameraWorldPos` its origin, both
 // in world space, and `lightView` is the direction the sun or moon is in, in
@@ -599,16 +464,11 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 		return vec4(0.0);
 	}
 
-	// Turned into world axes for the reason given in BlockyCloudTransmittance
-	// above: the direction the shader mod hands out has been through the inverse
-	// of the camera's matrix, and that inverse is not quite the inverse of it
-	// while the view is bobbing.
-	mat3 view = mat3(gbufferModelView);
-	vec3 lightDir = normalize(lightView);
-	vec3 lightWorld = vec3(
-		dot(lightDir, view * vec3(1.0, 0.0, 0.0)),
-		dot(lightDir, view * vec3(0.0, 1.0, 0.0)),
-		dot(lightDir, view * vec3(0.0, 0.0, 1.0)));
+	// Turned into world axes for the reason given in CloudLightWorld above: the
+	// direction the shader mod hands out has been through the inverse of the
+	// camera's matrix, and that inverse is not quite the inverse of it while the
+	// view is bobbing.
+	vec3 lightWorld = CloudLightWorld(lightView);
 
 	// The layer is entered from below by a ray going up and from above by one
 	// going down, so both are marched - the entry and exit below already work
@@ -629,10 +489,13 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	// layer the entry is the camera itself, which is what the clamp to zero
 	// gives; when it is above the layer, looking down is what enters it and the
 	// two distances are simply the other way round.
-	float tBottom = (CLOUD_LAYER_BOTTOM - cameraWorldPos.y) / worldDir.y;
-	float tTop = (CLOUD_LAYER_TOP - cameraWorldPos.y) / worldDir.y;
+	float layerBottom = CloudLayerBottom();
+	float layerThickness = CloudLayerThickness();
+
+	float tBottom = (layerBottom - cameraWorldPos.y) / worldDir.y;
+	float tTop = (layerBottom + layerThickness - cameraWorldPos.y) / worldDir.y;
 	float tEnter = max(min(tBottom, tTop), 0.0);
-	float tExit = min(max(tBottom, tTop), CLOUD_FADE_END);
+	float tExit = min(max(tBottom, tTop), CloudFadeEnd());
 
 	if (tEnter >= tExit) {
 		return vec4(0.0);
@@ -640,10 +503,11 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 
 	// The march, in cell coordinates: one unit is one cell in the XZ plane, and
 	// the ray's own length is the parameter being stepped along.
+	float cellSize = CloudCellSize();
 	vec3 entry = cameraWorldPos + worldDir * tEnter;
 	vec2 drift = CloudDrift();
-	vec2 planeOrigin = (entry.xz - drift) / CLOUD_CELL_SIZE;
-	vec2 planeDir = worldDir.xz / CLOUD_CELL_SIZE;
+	vec2 planeOrigin = (entry.xz - drift) / cellSize;
+	vec2 planeDir = worldDir.xz / cellSize;
 
 	// A ray that is exactly axis-aligned has a zero component, and one divided
 	// by that would be an infinity to carry around. Keeping the component
@@ -703,17 +567,13 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	// underside seen when flying above the deck is given the same optical depth
 	// as a ray climbing the full height from below. The value used is thickness
 	// and not the entry/exit spans computed above.
-	float slabLength = float(VOLUMETRIC_CLOUD_BLOCKY_THICKNESS)
-		/ max(abs(worldDir.y), 1.0e-4);
+	float slabLength = layerThickness / max(abs(worldDir.y), 1.0e-4);
 
 	// Where on the sight line the layer was found, which decides how much of the
 	// sky this part of it sees: the top of the layer is lit by it, the underside
 	// is not.
 	vec3 hitPos = entry + worldDir * marchDistance;
-	float vertical = clamp(
-		(hitPos.y - CLOUD_LAYER_BOTTOM) / float(VOLUMETRIC_CLOUD_BLOCKY_THICKNESS),
-		0.0,
-		1.0);
+	float vertical = clamp((hitPos.y - layerBottom) / layerThickness, 0.0, 1.0);
 
 	// How much of the sun survives the cloud between this cell and the sun,
 	// which is what stops a thick cloud from being lit the same as a thin one.
@@ -758,8 +618,8 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 
 	float tau = density * slabLength * CLOUD_EXTINCTION;
 	float fade = 1.0 - smoothstep(
-		CLOUD_FADE_START,
-		CLOUD_FADE_END,
+		CloudFadeStart(),
+		CloudFadeEnd(),
 		tEnter + marchDistance);
 
 	// cloudFade is the pack's own cloud state: it is zero underwater, and it
@@ -768,6 +628,230 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	float alpha = (1.0 - exp(-tau)) * fade * cloudFade;
 
 	return vec4(lit, alpha);
+}
+
+#endif /* CLOUD_STYLE_BLOCKY */
+
+// ---------------------------------------------------------------------------
+// The noise-built styles: realistic and fantasy.
+// ---------------------------------------------------------------------------
+
+// NOTE: AND THE SAME CUT FOR THIS ONE. The two noise styles share this march, so
+// there is one copy of it rather than two - what differs between them is the
+// field (cloud_density.glsl) and the two style-specific touches inside the loop.
+#if defined(CLOUD_STYLE_NOISE)
+
+// Henyey-Greenstein, the phase function a cloud scatters with.
+//
+// NOTE: WHY A PHASE FUNCTION HERE AND NOT IN THE BLOCKY STYLE. The blocky layer's
+// direct light is a flat value because a phase function there made the light jump
+// by a factor of forty when the sun handed over to the moon - see the note on
+// CLOUD_PHASE_FLAT. That failure was not the phase function's fault: it was that
+// the blocky layer's light had no other dependence on the sun's position, so the
+// phase was the only thing that changed and it changed discontinuously. These two
+// styles march towards the light, so the sun's position is already in the answer
+// and the phase adds to it rather than being it.
+//
+// `cosTheta` is the cosine between the direction the light travels and the
+// direction it is being looked at from, so +1 is looking straight into the sun.
+float CloudPhase(float cosTheta, float g) {
+	float g2 = g * g;
+	float denominator = 1.0 + g2 - 2.0 * g * cosTheta;
+
+	// The guard is not decoration: at g = 1 and cosTheta = 1 the denominator is
+	// exactly zero, and the option's list includes 0.9.
+	return (1.0 - g2) / (12.566370614 * pow(max(denominator, 1.0e-4), 1.5));
+}
+
+// How much light reaches a point inside the layer from the sun, by marching
+// towards it.
+//
+// NOTE: THIS IS THE LIGHT MARCH, and it is what makes a noise-built cloud read as
+// a body rather than as a flat shape. A blocky cell is lit by a handful of samples
+// across a twelve-block layer; here the layer is three thousand blocks deep, so
+// the march has to be longer and the answer is a gradient - the top of a cloud is
+// bright, its underside is dark, and the transition is what the eye reads as
+// volume.
+//
+// NOTE: The step is a fraction of the layer's thickness rather than a fixed
+// distance, so that the option means the same thing whatever the layer's size is.
+float NoiseCloudLightTransmittance(vec3 worldPos, vec3 lightWorld, int steps) {
+	float thickness = CloudLayerThickness();
+	float stepLength = thickness * 0.06;
+
+	float tau = 0.0;
+
+	for (int i = 0; i < steps; i++) {
+		// The step grows with each sample, which is the standard trick: the
+		// samples near the point matter most and the ones far away only have to
+		// establish that the cloud continues.
+		float distance = stepLength * (float(i) + 0.5) * (1.0 + float(i) * 0.5);
+
+		vec3 samplePos = worldPos + lightWorld * distance;
+
+		tau += CloudDensityCoarse(samplePos) * stepLength * (1.0 + float(i) * 0.5);
+	}
+
+	return exp(-tau * CLOUD_EXTINCTION);
+}
+
+// The noise-built layer as seen along a ray.
+//
+// One march for both styles: they differ in the field (cloud_density.glsl) and in
+// what is done with the result, not in how the ray is walked.
+vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
+	if (!CloudDimension()) {
+		return vec4(0.0);
+	}
+
+	vec3 lightWorld = CloudLightWorld(lightView);
+
+	if (abs(worldDir.y) < 1.0e-6) {
+		return vec4(0.0);
+	}
+
+	float layerBottom = CloudLayerBottom();
+	float layerThickness = CloudLayerThickness();
+
+	float tBottom = (layerBottom - cameraWorldPos.y) / worldDir.y;
+	float tTop = (layerBottom + layerThickness - cameraWorldPos.y) / worldDir.y;
+	float tEnter = max(min(tBottom, tTop), 0.0);
+	float tExit = min(max(tBottom, tTop), CloudFadeEnd());
+
+	if (tEnter >= tExit) {
+		return vec4(0.0);
+	}
+
+	#if VOLUMETRIC_CLOUD_STYLE == 2
+		int steps = VOLUMETRIC_CLOUD_REALISTIC_STEPS;
+		int lightSteps = VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS;
+	#else
+		int steps = VOLUMETRIC_CLOUD_FANTASY_STEPS;
+		int lightSteps = VOLUMETRIC_CLOUD_FANTASY_LIGHT_STEPS;
+	#endif
+
+	// NOTE: THE STEP IS THE SEGMENT DIVIDED BY THE STEP COUNT, not a fixed
+	// distance. A fixed distance would make the cost depend on how far the ray
+	// travels through the layer, which for a shallow angle is thousands of blocks
+	// - so a ray near the horizon would cost hundreds of samples and the frame
+	// would stall whenever the player looked at the sky.
+	float segment = tExit - tEnter;
+	float stepLength = segment / float(steps);
+
+	// The dither, which is what stops the fixed step count from showing as bands.
+	//
+	// NOTE: It is a per-pixel offset of up to one step, and it is the reason the
+	// march can be as short as it is: without it, a sixteen-step march through a
+	// three-thousand-block layer puts every sample at the same heights in every
+	// pixel, and the layer reads as a stack of sheets. With it, neighbouring
+	// pixels sample different heights and the eye averages them.
+	//
+	// NOTE: Bayer8 rather than a hash, because it is already in the pack and
+	// because an ordered dither is stable from frame to frame - a random offset
+	// would shimmer, which is worse than the bands it removes.
+	float dither = Bayer8(gl_FragCoord.xy);
+
+	// The phase, computed once for the whole ray: the angle between the light and
+	// the view does not change along it.
+	float cosTheta = dot(lightWorld, -worldDir);
+	float phase = CloudPhase(cosTheta, CLOUD_PHASE_G);
+
+	float transmittance = 1.0;
+	vec3 scattered = vec3(0.0);
+
+	// The first sample is offset by the dither, and every one after it by a whole
+	// step.
+	float distance = tEnter + stepLength * dither;
+
+	for (int i = 0; i < steps; i++) {
+		vec3 samplePos = cameraWorldPos + worldDir * distance;
+
+		float density = CloudDensity(samplePos);
+
+		if (density > 0.0) {
+			// How much of the sun reaches this sample.
+			float sunTransmittance = NoiseCloudLightTransmittance(
+				samplePos, lightWorld, lightSteps);
+
+			// The light that bounced inside the cloud instead of passing
+			// through it, which is what keeps a thick cloud lit rather than
+			// black.
+			float multiple = CloudMultipleScatter(sunTransmittance);
+
+			// How far up the layer this sample is, which decides how much of the
+			// sky's light reaches it: the top of a cloud sees the sky, the
+			// underside does not.
+			float vertical = clamp(
+				(samplePos.y - layerBottom) / layerThickness, 0.0, 1.0);
+
+			float layerLight = CLOUD_LAYER_FALLOFF_BASE
+				+ (1.0 - CLOUD_LAYER_FALLOFF_BASE) * vertical;
+
+			vec3 lit = layerLight * (
+				cloudLightAmbient * mix(0.55, 1.0, vertical)
+				+ cloudLightDirect * phase
+					* mix(CLOUD_TRANSMITTANCE_FLAT, multiple, CLOUD_MULTIPLE_SCATTER));
+
+			// The fantasy style's outline: the shell of the cloud is darkened,
+			// which draws a line round the silhouette.
+			//
+			// NOTE: It is applied to the LIGHT rather than to the alpha, because
+			// an outline that changed the coverage would move the shape. What it
+			// darkens is the part of the cloud that is on its way in from
+			// nothing, which is exactly the boundary.
+			#if VOLUMETRIC_CLOUD_STYLE == 3
+				float shell = 1.0 - smoothstep(0.0, 0.45, density);
+				lit *= 1.0 - shell * VOLUMETRIC_CLOUD_FANTASY_OUTLINE;
+			#endif
+
+			// The standard front-to-back compositing: this step's contribution is
+			// what it absorbs, and what it does not absorb carries on.
+			float absorbed = 1.0 - exp(-density * stepLength * CLOUD_EXTINCTION);
+
+			scattered += lit * absorbed * transmittance;
+			transmittance *= 1.0 - absorbed;
+
+			// Nothing behind this can be seen, so there is nothing left to pay
+			// for.
+			if (transmittance < 0.01) {
+				break;
+			}
+		}
+
+		distance += stepLength;
+	}
+
+	float alpha = 1.0 - transmittance;
+
+	if (alpha <= 0.0) {
+		return vec4(0.0);
+	}
+
+	// The distance fade, applied to the coverage rather than to the colour, so
+	// that a distant cloud thins out instead of turning grey.
+	float fade = 1.0 - smoothstep(CloudFadeStart(), CloudFadeEnd(), tEnter);
+
+	alpha *= fade * cloudFade;
+
+	// The colour is the scattered light normalised by the coverage, because
+	// `scattered` is already premultiplied by how much was absorbed - and the
+	// caller mixes with `alpha`, so it wants the colour of the cloud itself.
+	vec3 colour = alpha > 0.0 ? scattered / max(1.0 - transmittance, 1.0e-4) : vec3(0.0);
+
+	return vec4(colour, alpha);
+}
+
+#endif /* CLOUD_STYLE_NOISE */
+
+// The layer, in whichever style is selected.
+//
+// This is the only entry point the deferred pass calls.
+vec4 VolumetricClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
+	#if defined(CLOUD_STYLE_NOISE)
+		return NoiseClouds(worldDir, cameraWorldPos, lightView);
+	#else
+		return BlockyClouds(worldDir, cameraWorldPos, lightView);
+	#endif
 }
 
 #endif /* CLOUD_MARCH_AVAILABLE */

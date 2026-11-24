@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 852]
+option.PBR_DEBUG=Material debug view [build 853]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -501,46 +501,102 @@ screen.CLOUD_SHADOW_SETTINGS=Cloud shadow
 
 option.VOLUMETRIC_CLOUD_REALISTIC_HEIGHT=Layer height
 option.VOLUMETRIC_CLOUD_REALISTIC_HEIGHT.comment=Where the realistic layer's \
-	bottom sits. It is far higher than the blocky layer's 192 blocks, because it has \
-	to read as real cumulus rather than as a sheet pinned to the sky.
+	bottom sits. 2000 blocks is the reference pack Sundial's value and the height \
+	this style was tuned at: a realistic cloud has to read as a cumulus, and a \
+	cumulus is a long way up.
 option.VOLUMETRIC_CLOUD_REALISTIC_THICKNESS=Layer thickness
-option.VOLUMETRIC_CLOUD_REALISTIC_THICKNESS.comment=How thick the realistic \
-	layer is. It needs the depth to grow shapes in, which is why this number is much \
-	larger than the blocky layer's.
+option.VOLUMETRIC_CLOUD_REALISTIC_THICKNESS.comment=How deep the realistic layer \
+	is. 3000 blocks is the reference pack's value. This decides how tall a cloud \
+	can grow: too thin and it is a sheet pinned to the sky, too thick and the \
+	whole sky fills with cloud.
 option.VOLUMETRIC_CLOUD_REALISTIC_COVERAGE=Coverage
 option.VOLUMETRIC_CLOUD_REALISTIC_COVERAGE.comment=How much of the sky the \
-	realistic layer covers.
-option.VOLUMETRIC_CLOUD_REALISTIC_STEPS=March steps
-option.VOLUMETRIC_CLOUD_REALISTIC_STEPS.comment=How many steps the realistic \
-	march may take. It is more expensive per step than the blocky layer, because \
-	each step samples several octaves of noise. This is the first thing to lower.
-option.VOLUMETRIC_CLOUD_REALISTIC_OCTAVES=Noise octaves
+	realistic style covers. 0.6 is the reference pack's value, which is roughly \
+	the scattered cumulus of a fair-weather day.
+option.VOLUMETRIC_CLOUD_REALISTIC_SCALE=Cloud size
+option.VOLUMETRIC_CLOUD_REALISTIC_SCALE.comment=The scale of the cloud masses. \
+	Larger is fewer, bigger clouds; smaller is more, finer ones. It scales the \
+	detail noise along with the shape noise, so a change of size changes how \
+	ragged the edges are as well.
+option.VOLUMETRIC_CLOUD_REALISTIC_OCTAVES=Base noise octaves
 option.VOLUMETRIC_CLOUD_REALISTIC_OCTAVES.comment=How many layers of noise the \
-	realistic cloud's shape is built from. More is more detailed and more expensive.
+	cloud masses are built from. This is the half that decides where there is \
+	cloud at all: more octaves is a more complicated outline, and more expensive. \
+	3 by default.
+option.VOLUMETRIC_CLOUD_REALISTIC_DETAIL=Detail noise octaves
+option.VOLUMETRIC_CLOUD_REALISTIC_DETAIL.comment=How many layers of noise carve \
+	detail into the cloud's edge. It is sampled much finer than the base noise and \
+	only ever removes cloud, never adds it, so it changes how ragged the edge is \
+	rather than where the cloud is. 2 by default; 0 turns it off.
 option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY=Density
-option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY.comment=A multiplier on the realistic \
-	cloud's density. Higher is more solid and less see-through; lower is thinner and \
-	more like haze.
+option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY.comment=How solid the cloud is - how \
+	much light one block of it takes away. Higher is thicker and less see-through; \
+	lower is thinner and more like fog. NOTE: this is not the same thing as the \
+	blocky style's coverage: this changes how dense the cloud is, not how much sky \
+	it occupies.
+option.VOLUMETRIC_CLOUD_REALISTIC_STEPS=March steps
+option.VOLUMETRIC_CLOUD_REALISTIC_STEPS.comment=How many samples the view ray \
+	takes through the layer. This is the realistic style's most expensive option \
+	and the first one to lower: every step is several noise fetches. Too low and \
+	the layer shows as horizontal bands, because the cloud's depth is cut into too \
+	few pieces.
+option.VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS=Light march steps
+option.VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS.comment=How many samples each \
+	cloudy point takes towards the sun, to work out how much cloud stands between \
+	it and the light. This is where a cloud's shading gradient comes from: too few \
+	and the whole cloud is one brightness, which reads as a grey slab.
 
 option.VOLUMETRIC_CLOUD_FANTASY_HEIGHT=Layer height
 option.VOLUMETRIC_CLOUD_FANTASY_HEIGHT.comment=Where the fantasy layer's bottom \
-	sits.
+	sits. 600 blocks, between the blocky and the realistic layers.
 option.VOLUMETRIC_CLOUD_FANTASY_THICKNESS=Layer thickness
-option.VOLUMETRIC_CLOUD_FANTASY_THICKNESS.comment=How thick the fantasy layer is.
+option.VOLUMETRIC_CLOUD_FANTASY_THICKNESS.comment=How thick the fantasy layer is. \
+	400 blocks. The style is after shapes rather than bodies, so it does not need \
+	the realistic style's depth.
 option.VOLUMETRIC_CLOUD_FANTASY_COVERAGE=Coverage
 option.VOLUMETRIC_CLOUD_FANTASY_COVERAGE.comment=How much of the sky the fantasy \
-	layer covers.
+	style covers.
+option.VOLUMETRIC_CLOUD_FANTASY_SCALE=Cloud size
+option.VOLUMETRIC_CLOUD_FANTASY_SCALE.comment=The scale of the cloud masses. \
+	Larger is fewer, bigger clouds; smaller is more, finer ones.
+option.VOLUMETRIC_CLOUD_FANTASY_OCTAVES=Base noise octaves
+option.VOLUMETRIC_CLOUD_FANTASY_OCTAVES.comment=How many layers of noise the \
+	cloud masses are built from. 2 by default, one fewer than the realistic style: \
+	a fantasy cloud is a silhouette that reads at a glance rather than a body with \
+	weather of its own.
+option.VOLUMETRIC_CLOUD_FANTASY_DETAIL=Detail noise octaves
+option.VOLUMETRIC_CLOUD_FANTASY_DETAIL.comment=How many layers of noise carve \
+	detail into the cloud's edge. 0 by default, which is off - a fantasy cloud's \
+	edge is drawn rather than weathered. Raising it makes the style look more like \
+	the realistic one.
+option.VOLUMETRIC_CLOUD_FANTASY_DENSITY=Density
+option.VOLUMETRIC_CLOUD_FANTASY_DENSITY.comment=How solid the cloud is. Higher is \
+	thicker and less see-through; lower is thinner and more like fog.
+option.VOLUMETRIC_CLOUD_FANTASY_HARDNESS=Edge hardness
+option.VOLUMETRIC_CLOUD_FANTASY_HARDNESS.comment=How hard the boundary between \
+	sky and cloud is. 0 is the realistic style's soft transition; 1 is a hard cut, \
+	so the cloud is a drawn shape rather than a body of gas. This is the first \
+	thing to reach for in the fantasy style.
+option.VOLUMETRIC_CLOUD_FANTASY_OUTLINE=Outline strength
+option.VOLUMETRIC_CLOUD_FANTASY_OUTLINE.comment=How much the thin part of the \
+	cloud is darkened, which draws a line round its silhouette. It acts on the \
+	light rather than on the coverage, so the outline does not move the shape. 0 \
+	turns it off.
 option.VOLUMETRIC_CLOUD_FANTASY_STEPS=March steps
-option.VOLUMETRIC_CLOUD_FANTASY_STEPS.comment=How many steps the fantasy march \
-	may take.
+option.VOLUMETRIC_CLOUD_FANTASY_STEPS.comment=How many samples the view ray \
+	takes through the layer. The fantasy style is cheaper than the realistic one \
+	because it has no detail noise by default, so the same step count gives a \
+	cleaner edge.
+option.VOLUMETRIC_CLOUD_FANTASY_LIGHT_STEPS=Light march steps
+option.VOLUMETRIC_CLOUD_FANTASY_LIGHT_STEPS.comment=How many samples each cloudy \
+	point takes towards the sun, to work out how much cloud stands between it and \
+	the light.
 
 option.VOLUMETRIC_CLOUD_STYLE=Volumetric cloud style
 option.VOLUMETRIC_CLOUD_STYLE.comment=Which kind of cloud the layer is made of. \
 	All three occupy the same layer of sky, so only one can be chosen - drawing \
-	two at once would draw them on top of each other, and each one's cost is paid \
-	per sky pixel. Off removes this pack's layer and the vanilla clouds with it, \
-	leaving an empty sky. Realistic and fantasy are not implemented yet; choosing \
-	them currently still draws the blocky layer.
+	two at once would stack them, and each one's cost is paid per sky pixel. Off \
+	removes this pack's layer and the vanilla clouds with it, leaving an empty sky.
 value.VOLUMETRIC_CLOUD_STYLE.0=Off
 value.VOLUMETRIC_CLOUD_STYLE.1=Blocky
 value.VOLUMETRIC_CLOUD_STYLE.2=Realistic
@@ -557,6 +613,13 @@ screen.DEV_TOOLS=Developer switches
 option.TAA=Temporal anti-aliasing
 option.CLOUD_DEBUG=Cloud lighting diagnostic [0 off | 1 direct | 2 transmittance | 3 phase]
 option.CLOUD_PHASE_FLAT=Cloud direct light (flat phase value)
+option.CLOUD_PHASE_G=Cloud forward scattering
+option.CLOUD_PHASE_G.comment=How much the realistic and fantasy clouds scatter \
+	light towards the sun. 0 is isotropic, which ignores direction; higher makes a \
+	cloud brighter when the sun is behind it - the silver lining. NOTE: the blocky \
+	style does not use this: its direct light is a flat value, because a phase \
+	function there made the brightness jump by a factor of forty when the sun \
+	handed over to the moon.
 option.CLOUD_TRANSMITTANCE_FLAT=Cloud direct light (flat transmittance)
 option.CLOUD_LAYER_FALLOFF_BASE=Light at the cloud layer's bottom
 value.PBR_DEBUG.PBR_DEBUG_NONE=Off

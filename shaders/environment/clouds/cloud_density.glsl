@@ -1,0 +1,547 @@
+// Firmament: the cloud layer's density field, as one interface for every style.
+//
+// Copyright (C) 2026 Remiiil1a. Part of Firmament, an edit of coderbot's
+// Steadfast; see NOTICE.md for the licence this is distributed under.
+
+// WHY THIS FILE EXISTS (batch 853). Before it, the layer's field lived inside
+// /environment/clouds/volumetric.glsl and the shadow carried a second copy of it
+// (cloud_shadow.glsl, "the numbers are copied from the layer with a note saying
+// so"). That copy was tolerable while there was one style: four numbers and one
+// function. It is not tolerable with three, because the shadow would have to
+// carry three fields and keep all of them in step with the layer.
+//
+// So the field moved here, and the rule is now: THE LAYER AND THE SHADOW ASK THE
+// SAME FUNCTION. A cloud that looks opaque from above and casts a thin shadow is
+// a cloud that does not agree with itself, and the only way to be sure it cannot
+// happen is for there to be one function.
+//
+// WHAT IS IN HERE AND WHAT IS NOT. This file has the field - the clock, the
+// drift, the dimension test, and one density function per style behind a
+// dispatcher. It has NO uniforms of its own beyond the clock, and it draws
+// nothing: the march, the lighting and the compositing stay in volumetric.glsl,
+// which is the only program that pays for them.
+//
+// ⚠️ IT IS INCLUDED BY SURFACE PROGRAMS, through cloud_shadow.glsl, so anything
+// added here is compiled into every lit program in the pack. That is why the
+// density functions are the only thing here that costs anything, and why the
+// shadow asks for the cheap one.
+#ifndef CLOUD_DENSITY_INCLUDED
+#define CLOUD_DENSITY_INCLUDED
+
+// The layer's shape and coverage, and the accessors that say where the layer is
+// for whichever style is selected.
+#include "/environment/clouds/cloud_shape.glsl"
+
+// 2D and 3D value noise, from the shader mod's own noise texture.
+#include "/lib/valueNoise.glsl"
+
+// EndDimension(), NetherDimension() and the uniforms behind them.
+//
+// NOTE: Included rather than assumed, because this file is reached from both the
+// deferred pass and the surface programs and only one of them pulls the sky in,
+// which is what otherwise brings this along. The include guard in that file makes
+// a second inclusion a no-op.
+#include "/environment/dimension.glsl"
+
+// The wetness of the terrain, which the shader mod tracks from the weather with a
+// half-life of its own. This is the same value the material wetness feature uses,
+// and it is what makes a change of weather take a while to reach the clouds rather
+// than changing them the moment the rain starts or stops.
+//
+// ⚠️ THIS FILE DOES NOT DECLARE IT, AND THAT IS THE WHOLE OF BATCH 853's UNIFORM
+// PROBLEM. The obvious spelling is a guarded declaration here, the way
+// volumetric.glsl used to do it:
+//
+//     #if !defined(WETNESS_DECLARED)
+//         #define WETNESS_DECLARED
+//         uniform float wetness;
+//     #endif
+//
+// and it does not work, because /environment/lighting/pbr.glsl declares the same
+// uniform with NO GUARD AT ALL (line 1172, inside `PBR_SURFACE &&
+// PBR_POROSITY_WETNESS`). A marker only helps when BOTH sides carry it, and that
+// side does not - so the two declarations are both live in every lit program and
+// _check_uniform_dups.ps1 reports it. Measured: RISK 79 -> 96, seventeen programs,
+// which is exactly the count of lit programs that reach both files.
+//
+// ⚠️ AND THE ANSWER IS NOT TO LEAVE THE DECLARATION OUT. The first version of this
+// batch did exactly that, on the reasoning that every program reaching this file
+// also reaches pbr.glsl, which declares the uniform. It does - but only when
+// PBR_POROSITY_WETNESS is on, and the front end compiles the shipped configuration
+// with it off. Seven programs then failed with `'wetness' : undeclared identifier`,
+// which is the same shape of mistake as the one above: a name that is declared
+// SOMETIMES and used ALWAYS.
+//
+// ⚠️ So both sides carry the marker now. pbr.glsl's declaration is inside its
+// feature guard and inside `#if !defined(WETNESS_DECLARED)`; this one is the
+// fallback for every build where that guard is closed. Whichever arrives first
+// declares it, the other is skipped, and there is no build in which neither does.
+//
+// ⚠️ THE ONE EXCEPTION IS THE VOXY PROGRAMS, and they are handled by the same
+// guard the rest of the pack uses: EXTERNALLY_DEFINED_UNIFORMS means the mod
+// supplies the uniforms, and voxy.json does not list `wetness` - so the weather
+// term is a constant there. That is correct rather than a compromise: Voxy's
+// terrain does not draw the layer, and the shadow it reads is a coarse thing that
+// does not need to know how wet the ground is.
+//
+// NOTE: The consequence for the shadow is worth stating, because it is a change
+// from batch 836. That batch's note says the shadow keeps the CLEAR-WEATHER edge
+// because it could not read this uniform. It can now, in every program that has
+// it, so the shadow and the layer thicken and clear together - which is the
+// property that note was apologising for not having.
+#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+	#define CLOUD_WETNESS 0.0
+#else
+	#if !defined(WETNESS_DECLARED)
+		#define WETNESS_DECLARED
+		uniform float wetness;
+	#endif
+	#define CLOUD_WETNESS wetness
+#endif
+
+// The time the layer is animated with, in GAME TICKS (batch 822).
+//
+// ⚠️ THE WORLD'S CLOCK, NOT THE SESSION'S. This used to be `frameTimeCounter`,
+// which is seconds since the game was launched - so the layer's position depended
+// on how long the session had been running rather than on anything in the world,
+// and a reload put it back where it started. `worldTime` is the tick within the
+// day and `worldDay` the day count, so the drift now advances with the world and
+// survives a reload. The same change was made to the nebula in batch 821, for the
+// same reason.
+//
+// ⚠️ `worldDay` is folded in so that the layer does not return to exactly the
+// same place at every dawn, which is visible on a long session.
+//
+// ⚠️ NEITHER IS DECLARED HERE. /environment/sky/bodies.glsl declares `worldDay`
+// (it picks the moon's phase) and /environment/sky/nebula.glsl declares
+// `worldTime`; both carry markers, and a second declaration is a redefinition
+// error at the driver. This file is reached from programs that include neither,
+// so the two markers are what keeps it honest: whichever file arrives first
+// declares them, and the other is skipped.
+//
+// ⚠️ AND THE VOXY PROGRAMS GET NEITHER. They are handed a fixed set of uniforms
+// by the mod and `worldTime` is not in it - voxy.json lists `worldDay` but not
+// `worldTime`. So the clock is a constant there, which is correct: Voxy's terrain
+// does not draw the layer, and the shadow it reads is a coarse thing that does not
+// need to move within a frame.
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(WORLD_TIME_DECLARED)
+	#define WORLD_TIME_DECLARED
+	uniform int worldTime;
+#endif
+
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(WORLD_DAY_DECLARED)
+	#define WORLD_DAY_DECLARED
+	uniform int worldDay;
+#endif
+
+float CloudTime() {
+	#ifdef FREEZE_ANIMATION_TIMER
+		// Non-zero, as otherwise the drift term is cancelled out and the layer
+		// would not move at all when the animation is frozen.
+		return 500.0;
+	#else
+		#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+			// Voxy: worldDay is supplied, worldTime is not. See above.
+			return float(worldDay) * 24000.0;
+		#else
+			return float(worldTime) + float(worldDay) * 24000.0;
+		#endif
+	#endif
+}
+
+// How far the layer has drifted from where it started, in blocks along X.
+//
+// NOTE: The speed is in blocks per GAME TICK, and the number was divided by twenty
+// when the clock changed from seconds to ticks - see the note on CLOUD_DRIFT_SPEED
+// in volumetric.glsl. The division lives there rather than in the option so that
+// every value of the option still means what it meant before.
+vec2 CloudDrift() {
+	return vec2(CloudTime() * 0.384 * VOLUMETRIC_CLOUD_SPEED, 0.0);
+}
+
+// Whether clouds belong in the dimension the player is in.
+//
+// The End has its own sky and its own look, which a layer of clouds would ruin,
+// and the Nether has no sky at all to put them in.
+//
+// The Nether is asked about through its biome category as well as through the
+// dimension itself, for the reason /environment/dimension.glsl gives about the
+// End: a shader mod that provides no dimension uniform leaves it at zero, which
+// reads as the overworld - and that is exactly how a cloud deck ends up hanging
+// over the Nether, drawn on the pixels past the end of the terrain, where the
+// depth buffer says there is nothing in front of the camera.
+//
+// ⚠️ THIS IS THE LAYER'S TEST, AND IT IS NOT THE SHADOW'S (batch 853). It asks
+// `dimension == 0`, which means "the Overworld and nothing else" - so a modded
+// dimension gets no clouds, which is what this pack has always done and is the
+// conservative answer for a dimension it knows nothing about.
+//
+// The shadow asks CloudShadowDimension below instead, and the two differ on
+// purpose. The shadow's test cannot use the raw `dimension` uniform because the
+// Voxy programs are handed a fixed set of uniforms and `dimension` is not one of
+// them - /environment/dimension.glsl declares it as `const int dimension = 0`
+// there, and carries the real answer in `voxyDimension`. Testing the raw uniform
+// would therefore have said "Overworld" in every dimension for Voxy terrain, and
+// the cloud shadow would have been cast in the Nether and the End (batch 848).
+//
+// ⚠️ The consequence is a known inconsistency: in a modded dimension the shadow
+// is cast and the layer is not drawn. It is recorded rather than fixed, because
+// fixing it means deciding what this pack should do in dimensions it has never
+// been tested in, and that is the author's call rather than this batch's.
+bool CloudDimension() {
+	return dimension == 0
+		&& biome_category != NETHER_BIOME_CATEGORY
+		&& !EndDimension();
+}
+
+// Whether the cloud shadow belongs in the dimension the player is in.
+//
+// NOTE: ASKED THROUGH THE PACK'S OWN PREDICATES, NOT THROUGH `dimension` (batch
+// 848). See the note on CloudDimension above for why the two tests are not the
+// same one.
+bool CloudShadowDimension() {
+	return !EndDimension() && !NetherDimension();
+}
+
+// ---------------------------------------------------------------------------
+// The blocky field: a grid of cube-shaped cells.
+// ---------------------------------------------------------------------------
+
+// How many cells it takes to cross the noise texture's full width, which is also
+// how far the cloud pattern travels before it repeats: 96 cells at 24 blocks
+// each is a little over two thousand blocks. The texture is 64 texels across, so
+// one cell advances it by a texel and a half - close enough for neighbouring
+// cells to differ, far enough for the clouds to keep their shape across them.
+const float CLOUD_CELLS_PER_TILE = 96.0;
+
+// Where the edge between sky and cloud sits in clear weather and in rain, as
+// values of the noise. A cell is cloud when its noise is above the edge, so a
+// higher number means less of the sky covered.
+//
+// Both are high enough that a clear sky has real holes in it rather than a thin
+// wash of cloud over everything, and far enough apart that weather is clearly
+// visible as more cloud rather than as a slight thickening.
+const float CLOUD_EDGE_CLEAR = 0.62;
+const float CLOUD_EDGE_RAIN = 0.30;
+
+// How wide the transition from empty sky to solid cloud is, in the same units.
+// This is what gives a cloud an edge rather than a cliff.
+const float CLOUD_EDGE_SOFTNESS = 0.22;
+
+// How far the coverage option can move the edge, at either extreme.
+const float CLOUD_COVERAGE_RANGE = 0.55;
+
+// How much cloud there is in one cell of the grid, where the cell is given by
+// its index rather than by a position - the quantisation has already happened by
+// the time this is called.
+//
+// One fetch per cell, and two of the noise texture's channels per fetch: the
+// first gives the cloud masses, the second breaks up their edges. Sampling the
+// texture is what keeps it to one fetch, since the hardware does the
+// interpolation value noise needs.
+float CloudCellDensity(vec2 cell) {
+	// One sample per cell, taken at the same point inside every cell, which is
+	// what makes the density constant across a cell rather than varying through
+	// it.
+	vec2 texcoord = (cell + 0.5) / CLOUD_CELLS_PER_TILE;
+
+	float value = noise(vec3(0.75, 0.25, 0.0), texcoord);
+
+	// Where the edge between sky and cloud sits right now.
+	//
+	// wetness rather than rain strength on purpose: it lags behind the weather,
+	// so the layer fills in and clears out over the course of a minute instead
+	// of changing the moment it starts or stops raining.
+	float edge = mix(CLOUD_EDGE_CLEAR, CLOUD_EDGE_RAIN, CLOUD_WETNESS);
+
+	// The coverage option moves the edge, and the softness spreads the
+	// transition out, so that one cell can be partly cloud and the layer has
+	// edges rather than holes cut out of a wall.
+	edge += (0.5 - VOLUMETRIC_CLOUD_BLOCKY_COVERAGE) * CLOUD_COVERAGE_RANGE;
+
+	return smoothstep(edge, edge + CLOUD_EDGE_SOFTNESS, value);
+}
+
+// The blocky field at a world position, quantised to the cell grid.
+float CloudBlockyDensity(vec3 worldPos) {
+	vec2 drift = CloudDrift();
+	vec2 cell = floor((worldPos.xz - drift) / CloudCellSize());
+
+	return CloudCellDensity(cell);
+}
+
+// ---------------------------------------------------------------------------
+// The noise-built fields: realistic and fantasy.
+// ---------------------------------------------------------------------------
+
+// The frequency the base octaves are sampled at, in cycles per block.
+//
+// ⚠️ THE 64 IS NOT DECORATION, and getting it wrong is what makes a cloud the size
+// of a continent. Sundial writes `cloudPos.xz * 0.00001` and then multiplies by 64
+// INSIDE its noise function (libs/Cloud.glsl:122, `coord = coord * 64.0`), so the
+// effective frequency there is 0.00064 - one cloud per 1562 blocks. This pack's
+// smoothNoise2D already takes CELL units, so the 64 has to be folded in here
+// instead. Without it the base octave is one cell per hundred thousand blocks,
+// which is a single cloud over the whole render distance and reads as a flat
+// wash rather than as cumulus.
+//
+// Measured in _team_bfog/cloud_field_853.py, which is what caught it.
+const float CLOUD_NOISE_FREQUENCY = 0.00064;
+
+// How much smaller each octave is than the one before it, and how much less it
+// contributes.
+//
+// NOTE: 2.8 rather than 2.0, and that is not a detail. At 2.0 the octaves line up
+// on the same lattice and the field reads as a fractal - correct, and visibly
+// mathematical. At 2.8 the octaves are far enough apart that the eye reads them as
+// separate scales of structure, which is what a cloud looks like.
+const float CLOUD_OCTAVE_SCALE = 2.8;
+const float CLOUD_OCTAVE_FADE = 0.45;
+
+// The vertical profile of the layer: how much of the field's density survives at a
+// given height, as a fraction of the layer's own thickness.
+//
+// NOTE: THIS IS WHAT MAKES A CLOUD A BODY RATHER THAN A SLAB, and it is the one
+// piece of the realistic style that has no counterpart in the blocky one. A
+// blocky cell is a cube: it is equally dense from its top to its bottom, which is
+// the look. A realistic cloud has to round off at both ends - flat at the bottom
+// where it condenses, billowing at the top - or the layer reads as a sheet of fog
+// with a hard top and bottom edge.
+//
+// The two halves are separate on purpose. The bottom is a fast rise over the first
+// few percent of the layer, because the base of a cumulus is flat and sharp; the
+// top is a long fall over the upper third, because the top is where the billows
+// are. Sundial does the same thing with two different curves
+// (libs/Cloud.glsl:99-104).
+float CloudHeightProfile(float heightFraction) {
+	// The bottom: 0 at the layer's floor, 1 a little way up.
+	float bottom = clamp(heightFraction / 0.08, 0.0, 1.0);
+	bottom = 1.0 - pow(1.0 - bottom, 5.0);
+
+	// The top: 1 until the upper third, then falling to 0 at the ceiling.
+	float top = clamp((1.0 - heightFraction) / 0.35, 0.0, 1.0);
+	top = min(exp(-0.5 * (1.0 - top)), 1.0 - pow(1.0 - top, 5.0));
+
+	return bottom * top;
+}
+
+// The base field: where the cloud masses are.
+//
+// NOTE: THE FIRST OCTAVE IS TWO-DIMENSIONAL AND THE REST ARE THREE-DIMENSIONAL,
+// which is Sundial's construction and is worth understanding rather than copying.
+// A cloud's horizontal extent is decided by a 2D field - that is what makes a
+// cloud a shape seen from below - and the 3D octaves on top of it are what give
+// that shape a body. Starting from 3D everywhere gives a field that is equally
+// lumpy in every direction, which reads as a rock rather than as a cloud.
+//
+// NOTE: The coordinate is negated and scaled between octaves rather than simply
+// scaled, so that each octave samples a different part of the texture and the
+// octaves do not share a lattice.
+float CloudBaseField(vec3 worldPos, int octaves, float scale) {
+	vec3 drift = vec3(CloudDrift().x, 0.0, 0.0);
+
+	// The 2D mass field, at the layer's own scale.
+	vec3 p = worldPos + drift;
+	float density = smoothNoise2D(p.xz * CLOUD_NOISE_FREQUENCY / scale);
+
+	// The 3D octaves, each smaller and fainter than the last.
+	float weight = 1.0;
+	float weightSum = 1.0;
+
+	for (int i = 0; i < octaves; i++) {
+		p = -p * CLOUD_OCTAVE_SCALE;
+		weight *= CLOUD_OCTAVE_FADE;
+
+		density += smoothNoise3D(p * CLOUD_NOISE_FREQUENCY * 1.5 / scale) * weight;
+		weightSum += weight;
+	}
+
+	return density / weightSum;
+}
+
+// The detail field: what carves an edge into a cloud.
+//
+// NOTE: IT IS SAMPLED SEVERAL TIMES FINER THAN THE BASE FIELD AND ONLY EVER
+// SUBTRACTS. That is the whole of the difference between a cloud with ragged edges
+// and a cloud made of fog: the base field decides where there is cloud, and this
+// one decides how far in from that boundary the cloud actually reaches. Adding it
+// instead would move the masses, which is not what detail is for.
+//
+// NOTE: The frequency is multiplied by the layer's own scale so that turning the
+// SCALE option up makes the detail coarser along with the masses - otherwise a
+// large cloud would have the same fine edge as a small one, which reads as noise
+// rather than as structure.
+float CloudDetailField(vec3 worldPos, int octaves, float scale) {
+	vec3 p = worldPos + vec3(CloudDrift().x, 0.0, 0.0);
+
+	// The offset is what keeps the detail from lining up with the base field.
+	p += vec3(31.7, 17.3, 43.1);
+
+	float detail = 0.0;
+	float weight = 1.0;
+	float weightSum = 0.0;
+
+	for (int i = 0; i < octaves; i++) {
+		detail += smoothNoise3D(p * CLOUD_NOISE_FREQUENCY * 24.0 / scale) * weight;
+		weightSum += weight;
+
+		p = -p * CLOUD_OCTAVE_SCALE;
+		weight *= CLOUD_OCTAVE_FADE;
+	}
+
+	return weightSum > 0.0 ? detail / weightSum : 0.0;
+}
+
+// The coverage edge, as a threshold on the base field.
+//
+// NOTE: The weather moves it, the same way it moves the blocky style's edge, and
+// through the same `wetness` - so the two styles thicken and clear at the same
+// rate when the weather changes.
+float CloudCoverageEdge(float coverage) {
+	// Clear weather puts the edge high, rain puts it low.
+	float edge = mix(0.62, 0.30, CLOUD_WETNESS);
+
+	// The coverage option moves it, over a range wide enough that the two ends
+	// are an empty sky and an overcast one.
+	edge += (0.5 - coverage) * 0.55;
+
+	return edge;
+}
+
+// The realistic field at a world position.
+//
+// Returns 0 outside the layer and a density in [0, 1] inside it.
+//
+// `detailed` is false for the shadow, which does not need the detail octaves -
+// see CloudDensityCoarse.
+float CloudRealisticDensity(vec3 worldPos, bool detailed) {
+	float bottom = CloudLayerBottom();
+	float thickness = CloudLayerThickness();
+
+	float heightFraction = (worldPos.y - bottom) / thickness;
+
+	// Outside the layer there is no cloud, and the profile below would divide by
+	// a negative thickness if it were asked.
+	if (heightFraction <= 0.0 || heightFraction >= 1.0) {
+		return 0.0;
+	}
+
+	float scale = VOLUMETRIC_CLOUD_REALISTIC_SCALE;
+
+	float base = CloudBaseField(worldPos, VOLUMETRIC_CLOUD_REALISTIC_OCTAVES, scale);
+
+	// The vertical profile, which is what gives the layer a floor and a ceiling
+	// rather than two hard cuts.
+	float profile = CloudHeightProfile(heightFraction);
+
+	// The edge, and how far past it this sample is.
+	float edge = CloudCoverageEdge(VOLUMETRIC_CLOUD_REALISTIC_COVERAGE);
+
+	// NOTE: THE PROFILE IS SUBTRACTED FROM THE FIELD RATHER THAN MULTIPLIED INTO
+	// IT, and that is the difference between a cloud with a flat base and a cloud
+	// that fades out at the bottom. Multiplying gives a density that goes to zero
+	// smoothly at both ends, which is a fog bank. Subtracting gives a field whose
+	// threshold RISES towards the ends, so the cloud keeps a hard boundary and
+	// simply has less of it there - which is what a cumulus does.
+	float density = base - edge - (1.0 - profile) * 0.5;
+
+	// The detail, which only ever takes cloud away.
+	if (detailed && VOLUMETRIC_CLOUD_REALISTIC_DETAIL > 0 && density > 0.0) {
+		float detail = CloudDetailField(
+			worldPos, VOLUMETRIC_CLOUD_REALISTIC_DETAIL, scale);
+
+		density -= detail * 0.35 * density;
+	}
+
+	return clamp(density * 4.0, 0.0, 1.0);
+}
+
+// The fantasy field at a world position.
+//
+// NOTE: THE SAME CONSTRUCTION AS THE REALISTIC ONE, and deliberately so - the two
+// styles differ in what is done with the field, not in how it is built. What makes
+// this one fantasy is the hard edge and the outline, which are applied by the
+// caller because they are properties of the picture rather than of the field.
+//
+// NOTE: The profile is much flatter here. A realistic cloud is a body with a
+// rounded top; a fantasy one is a shape, and a shape that fades out at its edges
+// is not a shape.
+float CloudFantasyDensity(vec3 worldPos, bool detailed) {
+	float bottom = CloudLayerBottom();
+	float thickness = CloudLayerThickness();
+
+	float heightFraction = (worldPos.y - bottom) / thickness;
+
+	if (heightFraction <= 0.0 || heightFraction >= 1.0) {
+		return 0.0;
+	}
+
+	float scale = VOLUMETRIC_CLOUD_FANTASY_SCALE;
+
+	float base = CloudBaseField(worldPos, VOLUMETRIC_CLOUD_FANTASY_OCTAVES, scale);
+
+	// A much gentler profile: the layer is a slab with slightly soft ends rather
+	// than a body.
+	float profile = mix(0.75, 1.0, CloudHeightProfile(heightFraction));
+
+	float edge = CloudCoverageEdge(VOLUMETRIC_CLOUD_FANTASY_COVERAGE);
+
+	float density = base - edge - (1.0 - profile) * 0.5;
+
+	if (detailed && VOLUMETRIC_CLOUD_FANTASY_DETAIL > 0 && density > 0.0) {
+		float detail = CloudDetailField(
+			worldPos, VOLUMETRIC_CLOUD_FANTASY_DETAIL, scale);
+
+		density -= detail * 0.35 * density;
+	}
+
+	// NOTE: THE HARDNESS IS APPLIED HERE RATHER THAN IN THE MARCH, because it is a
+	// property of the field: a hard edge is a field that goes from 0 to 1 over a
+	// short distance, and that is what this is. At 0.0 the ramp is the realistic
+	// style's; at 1.0 it is a step.
+	float ramp = mix(0.25, 0.01, VOLUMETRIC_CLOUD_FANTASY_HARDNESS);
+
+	return clamp(density / ramp, 0.0, 1.0);
+}
+
+// ---------------------------------------------------------------------------
+// The dispatcher.
+// ---------------------------------------------------------------------------
+
+// How much cloud there is at a world position, for whichever style is selected.
+//
+// This is the interface the march, the light march and the shadow all use. It is
+// the only place that knows there is more than one style.
+float CloudDensity(vec3 worldPos) {
+	#if VOLUMETRIC_CLOUD_STYLE == 2
+		return CloudRealisticDensity(worldPos, true);
+	#elif VOLUMETRIC_CLOUD_STYLE == 3
+		return CloudFantasyDensity(worldPos, true);
+	#else
+		return CloudBlockyDensity(worldPos);
+	#endif
+}
+
+// The same field, sampled more cheaply, for the shadow.
+//
+// NOTE: WHY THE SHADOW GETS ITS OWN ENTRY POINT. The shadow is read once per lit
+// pixel and it is a coarse thing - a cloud's shadow on the ground is a soft patch
+// tens of blocks across - so it does not need the detail octaves, and paying for
+// them in every surface program in the pack is exactly the cost batch 26 removed
+// this include to avoid. The base field alone is what decides where the shadow
+// falls; the detail only softens its edge, which the march already does.
+//
+// NOTE: The blocky style has no detail octaves at all, so its two entries are the
+// same function. That is not an oversight: a cell is either cloud or not, and
+// there is nothing in between to sample more cheaply.
+float CloudDensityCoarse(vec3 worldPos) {
+	#if VOLUMETRIC_CLOUD_STYLE == 2
+		return CloudRealisticDensity(worldPos, false);
+	#elif VOLUMETRIC_CLOUD_STYLE == 3
+		return CloudFantasyDensity(worldPos, false);
+	#else
+		return CloudBlockyDensity(worldPos);
+	#endif
+}
+
+#endif // CLOUD_DENSITY_INCLUDED

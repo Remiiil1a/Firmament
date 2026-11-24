@@ -160,4 +160,56 @@ float smoothNoise2D(vec3 noiseChannel, vec2 at) {
 	return dot(smoothNoise2Dx3(at), noiseChannel);
 }
 
+// Three-dimensional value noise, from the same two-dimensional texture.
+//
+// NOTE: WHY THIS IS POSSIBLE AT ALL, and it is the whole trick. The texture is
+// 2D, so a third axis has to come from somewhere - and it comes from the
+// texture's own channels. Two of them are read at a coordinate that is offset by
+// the third axis, and the two are mixed by that axis' fraction. The result is a
+// field that is continuous in all three directions and costs ONE fetch, which is
+// what makes a volumetric cloud affordable: a real 3D noise texture would be a
+// second sampler and a second cache miss per sample.
+//
+// NOTE: The construction is Sundial's (libs/Common.glsl, smooth3DNoise), and the
+// constants are its constants. The 17/64 offset per slice is what stops
+// neighbouring slices from reading the same texels - without it the field would
+// be a stack of identical 2D sheets and a cloud would have vertical stripes.
+//
+// NOTE: The fade curve is scaled by the texel size on x and y and not on z, and
+// that asymmetry is deliberate rather than a mistake. On x and y the hardware's
+// bilinear filter has already interpolated one texel, so the fade only has to
+// cover the remaining fraction of a texel; on z there is no hardware filtering at
+// all, so the fade has to be the full smoothstep.
+//
+// Input: coordinates in cell units, as smoothNoise2Dx3 takes them.
+// Output: one coherent value in [0, 1].
+float smoothNoise3D(vec3 at) {
+	at *= float(noiseTextureResolution);
+
+	vec3 corner = floor(at);
+	vec3 offset = at - corner;
+
+	// The fade, per axis, for the reason above.
+	offset *= offset * (vec3(3.0 * noisePixel, 3.0 * noisePixel, 3.0)
+		- vec3(2.0 * noisePixel, 2.0 * noisePixel, 2.0) * offset);
+
+	// The two slices this sample sits between, and the coordinate that reads
+	// them. 17 texels of offset per slice is coprime with the 64-texel width, so
+	// consecutive slices do not line up.
+	//
+	// NOTE: textureLod rather than texture, and it is not a micro-optimisation.
+	// This function is called from inside a march loop, where the control flow is
+	// not uniform across the quad - and an implicit derivative taken there is
+	// undefined, which on some drivers means a level of detail picked from a
+	// neighbouring pixel's coordinates. Level zero is what is wanted anyway: the
+	// texture is small enough to stay in cache, which is the whole reason the
+	// pack samples it instead of computing noise.
+	vec2 coord = vec2(17.0 * noisePixel * corner.z + 0.5 * noisePixel, 0.0)
+		+ corner.xy * noisePixel + offset.xy;
+
+	vec2 slices = textureLod(noisetex, coord, 0.0).yz;
+
+	return mix(slices.x, slices.y, offset.z);
+}
+
 #endif /* VALUE_NOISE_INCLUDED */
