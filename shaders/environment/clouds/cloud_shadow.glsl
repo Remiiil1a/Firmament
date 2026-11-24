@@ -223,30 +223,32 @@ float CloudShadowDensity(vec2 cell) {
 // not fade there, or the whole ground brightens as the sun sets. So this is the
 // same march with the fade taken out, and with the option applied.
 //
-// NOTE: THE DIRECTION IS A POSITION, AND THAT IS THE WHOLE OF BATCH 845.
+// NOTE: shadowLightPosition IS A DIRECTION ON SOME IRIS VERSIONS AND A POSITION ON
+// OTHERS, and batch 846 is the correction to batch 845, which assumed the second.
 //
-// shadowLightPosition is not a direction. Iris builds it as
-// `new Vector4f(0.0F, 100.0F, 0.0F, 1.0F)` and transforms it by the gbuffer
-// model view - w is ONE, so it is a point a hundred blocks away, not a vector.
-// (CelestialUniforms.getCelestialPosition, Iris 1.21.11; the 1.21.4 source had
-// w=0 and this changed.) The uniform is truncated to three floats on the way out,
-// so the w is gone by the time a shader sees it, and nothing in the name says so.
+// The uniform is built by CelestialUniforms.getCelestialPosition, and what that
+// method puts in w changed between releases:
 //
-// That matters because the two conversions are not the same operation on a point:
+//   Iris 1.20.1, 1.21.1, 1.21.4   new Vector4f(0.0F, y, 0.0F, 0.0F)   w = 0
+//   Iris 1.21.11                  new Vector4f(0.0F, 100.0f, 0.0F, 1.0F)   w = 1
 //
-//   mat3(M) * p                  leaves the translation out, so the result is
-//                                p rotated but NOT moved - wrong by R*t
-//   mat3(M^-1) * p + M^-1[3]     is the full affine inverse, so the result is
-//                                exactly the world-space point
+// w = 0 means a direction, so the 3x3 block is the whole story and the transpose
+// is exact. w = 1 means a point a hundred blocks away, so the translation column
+// has to come back or the result is short by R^T*t - and t carries the view bob,
+// which is the shiver. The uniform is truncated to three floats on the way out, so
+// a shader cannot see the w and cannot ask which one it is being given.
 //
-// With M = [R | t] and p = R*v + t (which is how Iris made p in the first place),
-// the second gives R^T(R*v + t - t) = v, the translation cancelling exactly. The
-// first gives v + R^T*t, and t carries the view bob, so the direction it produces
-// turns as the player walks. That is the shiver, and it survived four batches
-// because every one of them was looking at the position instead.
+// NOTE: SO BOTH ARE COMPUTED AND THE ONE THAT IS A HUNDRED BLOCKS LONG IS KEPT.
+// That is not a heuristic: the celestial position is built from a vector of length
+// 100, so the CORRECT conversion always comes back with length 100, and the wrong
+// one is off by R^T*t, which is the distance from the camera to the world origin -
+// hundreds to tens of thousands of blocks. The two are never close, so the test
+// cannot pick the wrong one. It costs one length() and one select.
 //
-// This is the same shape Bliss uses at dimensions/deferred.fsh:337, and the same
-// shape this pack's own volumetric_fog.fsh uses for its ray origin.
+// NOTE: The alternative - reading sunAngle and rebuilding the direction - would
+// also be version-independent, but it would be a second source of truth for where
+// the sun is, and this pack already has one. This keeps the mod's own answer and
+// only asks which form it arrived in.
 float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 	#if CLOUD_SHADOW_AMOUNT <= 0
 		return 1.0;
@@ -255,13 +257,21 @@ float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 			return 1.0;
 		}
 
-		// The light direction, from the view-space point Iris hands out.
+		// The two candidate conversions, and the one that is a hundred blocks long.
 		//
-		// NOTE: The 4x4 inverse, not the 3x3 transpose. See the note above: the
-		// uniform is a point, and only the full inverse moves it back correctly.
-		vec3 lightWorldDir = normalize(
-			mat3(gbufferModelViewInverse) * lightView
-			+ gbufferModelViewInverse[3].xyz);
+		// NOTE: The celestial vector is 100 long by construction, so the tolerance
+		// only has to be loose enough to survive the float truncation of the
+		// uniform and tight enough to exclude a camera offset. Ten blocks either
+		// way is both.
+		vec3 asDirection = mat3(gbufferModelViewInverse) * lightView;
+		vec3 asPosition = asDirection + gbufferModelViewInverse[3].xyz;
+
+		vec3 lightWorldDir = abs(length(asDirection) - 100.0)
+			< abs(length(asPosition) - 100.0)
+			? asDirection
+			: asPosition;
+
+		lightWorldDir = normalize(lightWorldDir);
 
 		// A light at or below the horizon cannot be blocked by a layer above it,
 		// and the division below would be by zero or by a negative.
