@@ -31,7 +31,7 @@
 // NOTE: REALISTIC and FANTASY are not implemented yet. They currently fall
 // through to the blocky path, which is deliberate: the menu can be checked
 // against a picture that must not change, and the styles land one at a time.
-#define VOLUMETRIC_CLOUD_STYLE BLOCKY // [BLOCKY REALISTIC FANTASY]
+#define VOLUMETRIC_CLOUD_STYLE 1 // [0 1 2 3]
 
 // How big one cloud is, in blocks: the size of a cell, and the size the noise
 // pattern is stretched to, so it moves both how chunky the cubes are and how

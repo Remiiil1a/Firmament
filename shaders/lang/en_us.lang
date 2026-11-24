@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 850]
+option.PBR_DEBUG=Material debug view [build 851]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -501,8 +501,13 @@ option.VOLUMETRIC_CLOUD_STYLE=Volumetric cloud style
 option.VOLUMETRIC_CLOUD_STYLE.comment=Which kind of cloud the layer is made of. \
 	All three occupy the same layer of sky, so only one can be chosen - drawing \
 	two at once would draw them on top of each other, and each one's cost is paid \
-	per sky pixel. Realistic and fantasy are not implemented yet; choosing them \
-	currently still draws the blocky layer.
+	per sky pixel. Off removes this pack's layer and the vanilla clouds with it, \
+	leaving an empty sky. Realistic and fantasy are not implemented yet; choosing \
+	them currently still draws the blocky layer.
+value.VOLUMETRIC_CLOUD_STYLE.0=Off
+value.VOLUMETRIC_CLOUD_STYLE.1=Blocky
+value.VOLUMETRIC_CLOUD_STYLE.2=Realistic
+value.VOLUMETRIC_CLOUD_STYLE.3=Fantasy
 screen.WATER_SHAPE_SETTINGS=Surface shape
 screen.WATER_OPTICS_SETTINGS=Reflections and refraction
 screen.WATER_COLOUR_SETTINGS=Colour and absorption

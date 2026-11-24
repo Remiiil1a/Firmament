@@ -63,11 +63,48 @@
 #ifndef VOLUMETRIC_CLOUDS_INCLUDED
 #define VOLUMETRIC_CLOUDS_INCLUDED
 
+// The layer's shape and coverage, which the cloud shadow needs too.
+//
+// NOTE: They are in a file of their own because this one cannot be included by
+// the shadow - see the note there. Batch 844 moved the three shape options out
+// as well, after finding the shadow still reading a hard-coded 192 for the
+// layer's height while the layer itself read the option.
+//
+// NOTE: AND IT COMES FIRST, BEFORE THE TEST BELOW (batch 851). The style selector
+// lives in that file, and the test reads its value - so including it after the
+// test would have the test see an undefined name and take the "not OFF" branch
+// every time, which is an OFF position that does nothing.
+#include "/environment/clouds/cloud_shape.glsl"
+
 // Whether to draw this pack's cloud layer instead of Minecraft's.
 //
 // The vanilla cloud geometry is switched off in shaders.properties while this is
 // on, so that the two do not end up drawn on top of each other.
-#define VOLUMETRIC_CLOUDS
+//
+// NOTE: AND IT IS OFF WHEN THE STYLE IS OFF (batch 851). The style selector has
+// an OFF position, and choosing it has to mean "no clouds at all" rather than
+// "this pack's clouds, drawn by the blocky path" - so this macro is what the
+// selector turns off, and shaders.properties stops writing `clouds=off` with it.
+// That is why the test is here rather than at every use: the two things that
+// depend on it - the layer itself and the vanilla cloud removal - have to agree,
+// and one definition is what makes them.
+//
+// NOTE: The comparison is on the macro's VALUE, which is why the option is a
+// number list rather than a switch.
+//
+// NOTE: NUMBERS, NOT WORDS (batch 851). The first version used
+// `[OFF BLOCKY REALISTIC FANTASY]` and the menu showed the raw word `BLOCKY`
+// instead of a translated label - Iris's option list is a list of NUMBERS, and a
+// word list is not one. Sundial does the same thing for the same reason:
+// `#define CLOUD_TYPE 2 // [0 1 2]` with `value.CLOUD_TYPE.0=None`.
+//
+// NOTE: AN UNDEFINED STYLE MEANS OFF, NOT ON. The option is defined in
+// cloud_shape.glsl, which is included immediately above, so an undefined name
+// here means the option was turned off - Iris comments the `#define` out when the
+// player picks a different value - and the layer must go with it.
+#if defined(VOLUMETRIC_CLOUD_STYLE) && VOLUMETRIC_CLOUD_STYLE != 0
+	#define VOLUMETRIC_CLOUDS
+#endif
 #ifdef VOLUMETRIC_CLOUDS
 	// The actual removal of the vanilla clouds is in shaders.properties, as
 	// `clouds=off`: that is a game setting rather than a shader one, and the
@@ -76,14 +113,6 @@
 
 // The options this layer is tuned with. Every one of them is in the
 // "Atmosphere & clouds" page of the settings menu.
-
-// The layer's shape and coverage, which the cloud shadow needs too.
-//
-// NOTE: They are in a file of their own because this one cannot be included by
-// the shadow - see the note there. Batch 844 moved the three shape options out
-// as well, after finding the shadow still reading a hard-coded 192 for the
-// layer's height while the layer itself read the option.
-#include "/environment/clouds/cloud_shape.glsl"
 
 // How many cells the view-ray march may cross before giving up. This is the
 // main cost control: it is paid by every sky pixel, whether or not it finds a
