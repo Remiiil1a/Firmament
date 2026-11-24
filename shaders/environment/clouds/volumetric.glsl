@@ -77,29 +77,18 @@
 // The options this layer is tuned with. Every one of them is in the
 // "Atmosphere & clouds" page of the settings menu.
 
-// How big one cloud is, in blocks: the size of a cell, and the size the noise
-// pattern is stretched to, so it moves both how chunky the cubes are and how
-// large the masses they form are.
-#define VOLUMETRIC_CLOUD_CELL_SIZE 24 // [8 12 16 20 24 32 48]
-
-// The layer is CLOUD thickness blocks tall, and its bottom sits at the same
-// height Minecraft's own clouds do in 1.18 and up, so that turning the vanilla
-// clouds back on puts them in the same place.
-#define VOLUMETRIC_CLOUD_THICKNESS 12 // [4 6 8 12 16 20 24]
-#define VOLUMETRIC_CLOUD_HEIGHT 192 // [128 160 192 224 256]
+// The layer's shape and coverage, which the cloud shadow needs too.
+//
+// NOTE: They are in a file of their own because this one cannot be included by
+// the shadow - see the note there. Batch 844 moved the three shape options out
+// as well, after finding the shadow still reading a hard-coded 192 for the
+// layer's height while the layer itself read the option.
+#include "/environment/clouds/cloud_shape.glsl"
 
 // How many cells the view-ray march may cross before giving up. This is the
 // main cost control: it is paid by every sky pixel, whether or not it finds a
 // cloud, so lowering it is what to reach for first if the layer is expensive.
 #define VOLUMETRIC_CLOUD_STEPS 12 // [4 8 12 16 24 32]
-
-// How cloudy the sky is, from a nearly empty sky at the bottom to an overcast
-// one at the top. 0.5 is where the layer was tuned.
-//
-// NOTE: The option itself is in /environment/clouds/cloud_coverage.glsl, because
-// the cloud shadow needs the same number and cannot include this file. See the
-// note there.
-#include "/environment/clouds/cloud_coverage.glsl"
 
 // How fast the layer drifts, as a multiplier on the same wind the planar clouds
 // move with, so that the two agree if both are on.
