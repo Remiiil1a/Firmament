@@ -130,8 +130,16 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 	// the translucent branch below already used. The reconstruction is the one
 	// batch 841 established: the ray through the 3x3, the origin from the fourth
 	// column, cameraPosition on top.
+	//
+	// NOTE: vxProjInv BY NAME, NOT inverseProjectionMatrix (batch 849). That macro
+	// is only defined inside `#if defined(TRANSLUCENT)` further up, so using it
+	// here made the OPAQUE program fail to compile - and a Voxy program that fails
+	// to compile is not a shader with one wrong pixel, it is Voxy falling back to
+	// its own unpatched pipeline, which is the washed-out distant terrain in the
+	// author's screenshot. vxProjInv is in voxy.json for both programs, so naming
+	// it directly works in both.
 	vec3 ndcPos = gl_FragCoord.xyz * vec3(windowToNdc, 2.0) - 1.0;
-	vec4 viewPosH = inverseProjectionMatrix * vec4(ndcPos, 1.0);
+	vec4 viewPosH = vxProjInv * vec4(ndcPos, 1.0);
 	vec3 viewPos = viewPosH.xyz / viewPosH.w;
 	vec3 cameraRelativePos =
 		(gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
