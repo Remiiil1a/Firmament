@@ -1240,9 +1240,14 @@ float DirectLighting(
 	// programs declare NEVER_RECEIVES_SHADOWS (dh_terrain.vsh:18) and never
 	// arrive here at all; covering them is the screen-space half's job, see
 	// CloudShadowPass in /environment/clouds/cloud_shadow.glsl.
+	// NOTE: The direction is shadowLightPosition, in VIEW space, and not the
+	// pack's worldLightVector - see the note on CloudShadowTransmittance. The
+	// world vector is this one put through the inverse of the camera's matrix,
+	// and that inverse is not quite its inverse while the view is bobbing, which
+	// made the shadow shiver with every step (batch 840).
 	directLightStrength *= CloudShadowTransmittance(
 		fragment.fieldWorldPos + cameraPosition,
-		worldLightVector);
+		shadowLightPosition);
 
 	return directLightStrength;
 }

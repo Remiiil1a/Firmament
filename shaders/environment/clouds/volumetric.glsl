@@ -96,11 +96,10 @@
 // How cloudy the sky is, from a nearly empty sky at the bottom to an overcast
 // one at the top. 0.5 is where the layer was tuned.
 //
-// The weather thickens the layer on its own whatever this is set to, but it
-// does so slowly - see the note on wetness below - so a change of weather takes
-// a while to show up in the clouds, which is what makes it read as weather
-// rather than as a switch being flipped.
-#define VOLUMETRIC_CLOUD_COVERAGE 0.5 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
+// NOTE: The option itself is in /environment/clouds/cloud_coverage.glsl, because
+// the cloud shadow needs the same number and cannot include this file. See the
+// note there.
+#include "/environment/clouds/cloud_coverage.glsl"
 
 // How fast the layer drifts, as a multiplier on the same wind the planar clouds
 // move with, so that the two agree if both are on.

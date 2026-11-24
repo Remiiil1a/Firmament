@@ -80,6 +80,25 @@
 // against a whole file's uniforms.
 #include "/lib/valueNoise.glsl"
 
+// The coverage option, which the layer and this shadow must agree about.
+//
+// NOTE: It is a file of its own rather than a copy of the value here, and batch
+// 840 is why: a copy meant the sky filled in when the slider moved and the shadow
+// did not. See the note in that file.
+#include "/environment/clouds/cloud_coverage.glsl"
+
+// The direction towards the sun or moon, in view space.
+//
+// NOTE: Declared here because the surface programs do not otherwise have it -
+// only the two post programs that draw the layer declare it themselves. It is
+// the same uniform, so a program that has it from elsewhere would collide; the
+// marker is what keeps that from happening, and _check_uniform_dups.ps1 accepts
+// two declarations of one name only when they carry the same marker.
+#if !defined(SHADOW_LIGHT_POSITION_DECLARED)
+	#define SHADOW_LIGHT_POSITION_DECLARED
+	uniform vec3 shadowLightPosition;
+#endif
+
 // The layer's shape, copied from /environment/clouds/volumetric.glsl so that the
 // shadow reads the same field the sky does. NOTE: If one of these moves there, move
 // it here too.
@@ -92,20 +111,6 @@
 #define CLOUD_SHADOW_EDGE_CLEAR 0.62
 #define CLOUD_SHADOW_EDGE_SOFTNESS 0.22
 #define CLOUD_SHADOW_COVERAGE_RANGE 0.55
-
-// NOTE: The coverage the shadow assumes, and it is a COPY rather than the
-// option itself (batch 839). VOLUMETRIC_CLOUD_COVERAGE is declared in
-// /environment/clouds/volumetric.glsl, which this file cannot include - see the
-// note above on why including it collides with `wetness`. So the shadow reads
-// the option's DEFAULT and does not follow the slider.
-//
-// NOTE: That is a real limitation and it is worth stating plainly: a player who
-// moves the coverage slider gets a sky that fills in or clears out and a shadow
-// that does not. The shadow is a coarse thing read a cell at a time, so the
-// disagreement is a fraction of a cell at the shipped settings - but it is a
-// disagreement, and the fix is to move the option out of that file rather than
-// to keep a second copy of its value here.
-#define CLOUD_SHADOW_COVERAGE 0.5
 
 // How much light one block of cloud takes out, per block crossed.
 //
@@ -147,7 +152,7 @@ float CloudShadowDensity(vec2 cell) {
 	float value = noise(vec3(0.75, 0.25, 0.0), texcoord);
 
 	float edge = CLOUD_SHADOW_EDGE_CLEAR;
-	edge += (0.5 - CLOUD_SHADOW_COVERAGE) * CLOUD_SHADOW_COVERAGE_RANGE;
+	edge += (0.5 - VOLUMETRIC_CLOUD_COVERAGE) * CLOUD_SHADOW_COVERAGE_RANGE;
 
 	return smoothstep(edge, edge + CLOUD_SHADOW_EDGE_SOFTNESS, value);
 }
@@ -169,14 +174,29 @@ float CloudShadowDensity(vec2 cell) {
 
 // How much sunlight reaches `worldPos` without passing through the layer.
 //
-// 1.0 is unobstructed and 0.0 is right behind a cloud. `lightWorldDir` points
-// from the surface towards the light, in world axes.
+// 1.0 is unobstructed and 0.0 is right behind a cloud. `lightView` is the
+// direction towards the light in VIEW space - shadowLightPosition, which is what
+// the cloud layer itself is handed.
+//
+// NOTE: WHY VIEW SPACE AND NOT worldLightVector (batch 840). The author reported
+// the shadow shivering with the view bobbing, and this is the cause. The pack's
+// worldLightVector is shadowLightPosition put through the inverse of the camera's
+// matrix, and that inverse is not quite the inverse of it while the view is
+// bobbing. The error is small - a degree or two - but the shadow is read a
+// distance away that is the layer's height divided by the sine of the sun's
+// elevation, so a direction that far out slides the whole reading by a block or
+// two, back and forth at the walking bob.
+//
+// NOTE: This is the same failure, and the same fix, that
+// BlockyCloudTransmittance in /environment/clouds/volumetric.glsl already
+// carries - see the long note there. That function takes lightView for exactly
+// this reason, and this one now does too.
 //
 // NOTE: WHY THIS IS A MARCH AND BLISS'S IS A POINT. Bliss reads one sample of its
 // layer and squares it, which is cheap and is what makes its shadow coarse. That
 // works there because its layers are hundreds of blocks thick. This pack's layer
 // is VOLUMETRIC_CLOUD_THICKNESS (12) thick and its cells are
-// VOLUMETRIC_CLOUD_SHADOW_CELL_SIZE (24) wide, so a single sample would usually land
+// VOLUMETRIC_CLOUD_CELL_SIZE (24) wide, so a single sample would usually land
 // between cells and read nothing - the shadow would be a field of holes rather
 // than a shadow. The march is what makes the reading land on the layer at all.
 //
@@ -185,13 +205,25 @@ float CloudShadowDensity(vec2 cell) {
 // lightWorld.y)) because a cloud lit from below should not be lit. A shadow must
 // not fade there, or the whole ground brightens as the sun sets. So this is the
 // same march with the fade taken out, and with the option applied.
-float CloudShadowTransmittance(vec3 worldPos, vec3 lightWorldDir) {
+float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 	#if CLOUD_SHADOW_AMOUNT <= 0
 		return 1.0;
 	#else
 		if (!CloudShadowDimension()) {
 			return 1.0;
 		}
+
+		// The light direction, read out of view space against the world's axes.
+		//
+		// NOTE: This is the transpose of gbufferModelView, which for a rotation is
+		// its inverse - and unlike the inverse the shader mod hands out, it is
+		// exact for this pair by construction. See the note on the signature.
+		mat3 view = mat3(gbufferModelView);
+		vec3 lightDir = normalize(lightView);
+		vec3 lightWorldDir = vec3(
+			dot(lightDir, view * vec3(1.0, 0.0, 0.0)),
+			dot(lightDir, view * vec3(0.0, 1.0, 0.0)),
+			dot(lightDir, view * vec3(0.0, 0.0, 1.0)));
 
 		// A light at or below the horizon cannot be blocked by a layer above it,
 		// and the division below would be by zero or by a negative.
@@ -327,8 +359,8 @@ float CloudShadowTransmittance(vec3 worldPos, vec3 lightWorldDir) {
 // clean - it dims the emissive surfaces and the reflections along with the
 // sunlight. That is the price of covering terrain this pack does not shade, and
 // it is why the surface path is preferred wherever it applies.
-vec4 CloudShadowPass(vec2 texcoord, float depth, vec3 cameraWorldPos, vec3 lightWorldDir) {
-	return vec4(CloudShadowTransmittance(cameraWorldPos, lightWorldDir));
+vec4 CloudShadowPass(vec2 texcoord, float depth, vec3 cameraWorldPos, vec3 lightView) {
+	return vec4(CloudShadowTransmittance(cameraWorldPos, lightView));
 }
 
 // The lighting pass's side of the screen-space half: one fetch, no march.

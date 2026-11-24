@@ -71,11 +71,12 @@ void main() {
 	vec3 cameraRelativePos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
 	vec3 worldPos = cameraRelativePos + cameraPosition;
 
-	// The light direction in world axes, read out of view space against the
-	// world's axes - the same conversion the cloud layer itself makes, so that
-	// the two cannot disagree about where the sun is.
-	mat3 view = mat3(gbufferModelViewInverse);
-	vec3 lightWorld = normalize(view * shadowLightPosition);
-
-	gl_FragData[0] = CloudShadowPass(screenCoord, depth, worldPos, lightWorld);
+	// NOTE: shadowLightPosition goes straight through, in view space, and is not
+	// turned into world axes here (batch 840). CloudShadowTransmittance makes that
+	// conversion itself, against gbufferModelView, for the reason given in
+	// /environment/clouds/volumetric.glsl: the inverse of the camera's matrix is
+	// not quite its inverse while the view is bobbing, and a direction a degree or
+	// two out slides a cloud shadow by a block or two. Converting here with
+	// gbufferModelViewInverse would put the error back.
+	gl_FragData[0] = CloudShadowPass(screenCoord, depth, worldPos, shadowLightPosition);
 }
