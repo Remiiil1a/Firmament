@@ -64,9 +64,25 @@
 // no switch to turn it on.
 //
 // The same rule and the same trick are in environment/clouds/volumetric.glsl.
-// The two options below live inside the branch because they only mean anything
-// while SMAA is on.
-#ifdef SMAA
+//
+// ⚠️ THE TWO OPTIONS BELOW ARE NOT INSIDE THE BRANCH, and batch 837 is why. They
+// used to be, on the reasoning that they only mean anything while SMAA is on -
+// and that reasoning is right about the MENU and wrong about the COMPILER.
+// shaders.properties writes `!SMAA SMAA_THRESHOLD:0.30 SMAA_SEARCH_DISTANCE:16`,
+// so Iris hands both values over whether the switch is on or off; composite4.fsh
+// reads SMAA_THRESHOLD outside any #ifdef; and with the switch off the
+// declaration was gone while the use was not. The driver then refuses the
+// program:
+//
+//   composite4.fsh: 0(155) : error C1503: undefined variable "SMAA_THRESHOLD"
+//
+// ⚠️ This is BATCH_LOG.md b512's third lesson coming back: an option's
+// declaration must not live inside another option's guard. Either declare it
+// unconditionally or do not list it in the menu - and it IS listed, in
+// screen.EFFECTS_AA_SETTINGS and in sliders=, so it has to be declared.
+//
+// The branch below still exists and still does the job the note above describes:
+// it is what makes Iris offer SMAA itself as a switch.
 
 // How far apart two neighbouring pixels have to be before the edge between them
 // is treated as one worth smoothing.
@@ -128,8 +144,13 @@
 // It is under the development menu with the other views of this kind rather than
 // on the anti-aliasing page: it is not a setting, and the pages that hold
 // settings are for settings. See screen.DEBUG_VIEWS in shaders.properties.
+//
+// ⚠️ This one IS inside the branch, unlike the two options above, and the
+// difference is that nothing reads it outside one: it is a debug view, it is not
+// in sliders= or in any screen.* list, and the passes that would draw it are the
+// ones the branch already switches off.
+#ifdef SMAA
 //#define SMAA_DEBUG
-
 #endif // SMAA
 
 #if !defined(SMAA_DECLARATIONS)
