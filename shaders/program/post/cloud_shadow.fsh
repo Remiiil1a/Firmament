@@ -62,21 +62,40 @@ void main() {
 		return;
 	}
 
-	// The pixel's position in world space, rebuilt from its depth. This is the
-	// same reconstruction the other screen-space passes do, and it is why this
-	// pass needs the projection inverse.
+	// The pixel's position in world space, rebuilt from its depth.
+	//
+	// NOTE: THE ORIGIN IS THE MISSING TERM, and batch 841 is the third time this
+	// pack has had to learn it. The obvious spelling - pushing the view position
+	// through the whole 4x4 - is wrong, and wrong in a way that looks like a
+	// direction problem: it applies the rotation twice, once to the ray and once
+	// to the offset, so the position it produces swings with the view bob. The
+	// shadow then moves with the camera, which is what the author reported after
+	// batch 840.
+	//
+	// The pack already has this written down, in
+	// /program/post/volumetric_fog.fsh: a DIRECTION needs the 3x3 block and
+	// nothing else, and a POSITION needs the fourth column, which no
+	// rearrangement of the 3x3 can supply. Batch 596 there changed the ray from
+	// one spelling of the rotation to the other and expected the sway to stop; it
+	// could not have, because the two spellings are identical. The error was
+	// never in the ray's direction.
+	//
+	// So: the ray through the 3x3, the origin from the fourth column, and the
+	// camera's own position added on top - which is the same shape Bliss uses
+	// (lib/overworld_fog.glsl:290) and the same shape the fog here uses.
 	vec3 ndcPos = vec3(screenCoord, depth) * 2.0 - 1.0;
 	vec4 viewPosH = gbufferProjectionInverse * vec4(ndcPos, 1.0);
 	vec3 viewPos = viewPosH.xyz / viewPosH.w;
-	vec3 cameraRelativePos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
-	vec3 worldPos = cameraRelativePos + cameraPosition;
+
+	mat3 viewRotation = mat3(gbufferModelViewInverse);
+	vec3 worldOffset = viewRotation * viewPos;
+	vec3 worldPos = gbufferModelViewInverse[3].xyz + cameraPosition + worldOffset;
 
 	// NOTE: shadowLightPosition goes straight through, in view space, and is not
 	// turned into world axes here (batch 840). CloudShadowTransmittance makes that
 	// conversion itself, against gbufferModelView, for the reason given in
 	// /environment/clouds/volumetric.glsl: the inverse of the camera's matrix is
 	// not quite its inverse while the view is bobbing, and a direction a degree or
-	// two out slides a cloud shadow by a block or two. Converting here with
-	// gbufferModelViewInverse would put the error back.
+	// two out slides a cloud shadow by a block or two.
 	gl_FragData[0] = CloudShadowPass(screenCoord, depth, worldPos, shadowLightPosition);
 }
