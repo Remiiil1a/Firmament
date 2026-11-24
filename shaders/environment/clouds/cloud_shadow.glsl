@@ -92,6 +92,19 @@
 #define CLOUD_SHADOW_EDGE_CLEAR 0.62
 #define CLOUD_SHADOW_EDGE_SOFTNESS 0.22
 #define CLOUD_SHADOW_COVERAGE_RANGE 0.55
+
+// NOTE: The coverage the shadow assumes, and it is a COPY rather than the
+// option itself (batch 839). VOLUMETRIC_CLOUD_COVERAGE is declared in
+// /environment/clouds/volumetric.glsl, which this file cannot include - see the
+// note above on why including it collides with `wetness`. So the shadow reads
+// the option's DEFAULT and does not follow the slider.
+//
+// NOTE: That is a real limitation and it is worth stating plainly: a player who
+// moves the coverage slider gets a sky that fills in or clears out and a shadow
+// that does not. The shadow is a coarse thing read a cell at a time, so the
+// disagreement is a fraction of a cell at the shipped settings - but it is a
+// disagreement, and the fix is to move the option out of that file rather than
+// to keep a second copy of its value here.
 #define CLOUD_SHADOW_COVERAGE 0.5
 
 // How much light one block of cloud takes out, per block crossed.
@@ -197,38 +210,63 @@ float CloudShadowTransmittance(vec3 worldPos, vec3 lightWorldDir) {
 
 		tEnter = max(tEnter, 0.0);
 
-		// The same fixed-count march the layer uses on itself, so that the cost
-		// of this is predictable and the two cannot disagree about where the
-		// cells are.
-		float segment = tExit - tEnter;
-		float sampleStep = min(CLOUD_SHADOW_CELL_SIZE, segment / float(CLOUD_SHADOW_SUN_STEPS));
+		// NOTE: THE MARCH STEPS ACROSS CELLS, NOT ALONG THE RAY (batch 839).
+		//
+		// This is the correction that makes the shadow visible at all, and the
+		// reason is the layer's shape. The layer is a SHEET: twelve blocks thick
+		// and its cells are twenty-four wide, so one cell is thicker than the
+		// whole layer. A march that walks the ray in even steps therefore lands
+		// every one of its samples in the SAME cell - at the sun's zenith the
+		// four samples span twelve blocks, which is half a cell - and the sum is
+		// just that one cell's density times a constant. The shadow came out as a
+		// two-valued thing that dimmed the ground by at most a quarter, which is
+		// why the author could not see it.
+		//
+		// What the shadow needs is how much cloud the ray crosses, and on a sheet
+		// that is the number of CELLS it passes over, not the distance it travels.
+		// So the step is one cell in the XZ plane, converted back into a distance
+		// along the ray, and the loop runs a fixed number of times.
+		//
+		// NOTE: The step is measured in the plane because that is where the cells
+		// are. A ray at a shallow angle crosses many cells for the same vertical
+		// distance, which is the long shadow a low sun should cast - and it does
+		// that here without any special case for the angle.
 		vec2 drift = vec2(0.0);
 
-		// NOTE: COUNTED IN CELLS, NOT IN BLOCKS (batch 838). This is the second half
-		// of the black-screen correction, and it is the half that is easy to miss
-		// because the first version looked right.
+		// How far along the ray one cell of horizontal travel is.
 		//
-		// The march adds `density * sampleStep`, and sampleStep is a distance in
-		// blocks. With a fixed step count that product is `density * segment`, and
-		// segment is the layer's thickness divided by the sine of the sun's
-		// elevation - so a LOW sun made tau LARGER and the shadow BLACKER. That is
-		// backwards: a low sun should make the shadow LONGER, not darker. The
-		// shadow's darkness is how much cloud the ray crosses, and that is a
-		// property of the layer, not of the angle.
-		//
-		// Dividing by the cell size turns the sum into "how many cells of cloud
-		// this ray crossed", which is the quantity the layer's own extinction is
-		// per unit of. A ray straight up through a solid layer crosses
-		// thickness/cellSize cells - half a cell at the shipped settings - and a
-		// shallow ray crosses more of them, which is the longer shadow.
+		// NOTE: The horizontal part of the direction is what moves across the
+		// grid, and it goes to zero as the sun reaches the zenith - where the ray
+		// crosses no cells at all and the division would be by zero. The floor
+		// below is what keeps that finite, and it is a floor on the HORIZONTAL
+		// COMPONENT rather than on the result: at the zenith the ray crosses one
+		// cell's worth of cloud and no more, so the step is the whole crossing.
+		float horizontal = max(length(lightCrossing.xz), 0.05);
+		float stepAlongRay = CLOUD_SHADOW_CELL_SIZE / horizontal;
+
+		// The whole crossing, in cells. A ray that only crosses a fraction of a
+		// cell still has to read that cell, so this is at least one.
+		float cellsCrossed = (tExit - tEnter) / stepAlongRay;
+
+		// NOTE: The loop is bounded rather than running to the crossing, because
+		// the crossing is unbounded as the sun approaches the horizon - at the
+		// clamp it is six hundred blocks, which is twenty-five cells. Twenty-five
+		// fetches per lit pixel is not affordable, so the march takes a fixed
+		// number and spaces them across whatever it has to cross. A very shallow
+		// sun therefore samples the far end of its shadow coarsely rather than
+		// exactly, which is the same trade the layer's own march makes.
+		float stepCells = max(cellsCrossed / float(CLOUD_SHADOW_SUN_STEPS), 1.0);
+		float stepDistance = stepCells * stepAlongRay;
+
 		float tau = 0.0;
 
 		for (int i = 0; i < CLOUD_SHADOW_SUN_STEPS; i++) {
 			vec3 samplePos = worldPos
-				+ lightCrossing * (tEnter + (float(i) + 0.5) * sampleStep);
+				+ lightCrossing * (tEnter + (float(i) + 0.5) * stepDistance);
 			vec2 cell = floor((samplePos.xz - drift) / CLOUD_SHADOW_CELL_SIZE);
 
-			tau += CloudShadowDensity(cell) * sampleStep / CLOUD_SHADOW_CELL_SIZE;
+			// One cell's worth of cloud per sample, so the sum counts cells.
+			tau += CloudShadowDensity(cell) * stepCells;
 		}
 
 		// NOTE: THE CURVE IS NOT BLISS'S, and batch 838 is the correction. Bliss

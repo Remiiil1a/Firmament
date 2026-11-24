@@ -1223,16 +1223,25 @@ float DirectLighting(
 	// emissive surfaces, the reflections and the sky along with it, which is not
 	// what a cloud does.
 	//
-	// ⚠️ Batch 833 is the skeleton: CloudShadowTransmittance returns 1.0, which
-	// is the identity for this multiply, so the picture is exactly what it was.
-	// The march behind it is the next batch's work.
+	// NOTE: THE POSITION IS REBUILT INTO WORLD SPACE HERE, and batch 839 is why.
+	// `fragment.fieldWorldPos` is cameraRelativePos - see lit.vsh:841, where it is
+	// written - so its y is a height above the camera's feet, not above the
+	// world's floor. The cloud layer is at y 192 to 204 in WORLD space, and the
+	// shadow march compares the two directly, so passing the relative position
+	// made the layer appear to be wherever the camera happened to be standing:
+	// the march still ran, still found cells, and read a field that had nothing
+	// to do with the clouds overhead. The shadow was there and was invisible,
+	// which is exactly what the author reported.
 	//
-	// ⚠️ And this reaches only terrain this pack draws. The level-of-detail
+	// cameraPosition is the offset between the two, and it is the same one
+	// lit.vsh used to build the relative position in the first place.
+	//
+	// NOTE: And this reaches only terrain this pack draws. The level-of-detail
 	// programs declare NEVER_RECEIVES_SHADOWS (dh_terrain.vsh:18) and never
 	// arrive here at all; covering them is the screen-space half's job, see
 	// CloudShadowPass in /environment/clouds/cloud_shadow.glsl.
 	directLightStrength *= CloudShadowTransmittance(
-		fragment.fieldWorldPos,
+		fragment.fieldWorldPos + cameraPosition,
 		worldLightVector);
 
 	return directLightStrength;
