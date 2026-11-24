@@ -92,6 +92,22 @@
 	uniform vec3 shadowLightPosition;
 #endif
 
+// The view matrix, inverted, for the one thing this file needs from it: the
+// fourth column, which is where the camera is in the frame's own axes.
+//
+// NOTE: Declared here for the same reason as the uniform above - the surface
+// programs that reach this file do not all have it, and the ones that do would
+// collide. The marker is the same one /environment/effects/motion_blur.glsl uses
+// for this uniform, so a program that includes both gets one declaration.
+//
+// NOTE: NOT in the Voxy programs, which are handed this uniform by the mod and
+// list it in voxy.json - declaring it there is a redeclaration, which is what
+// _check_shader_sources.ps1 reported when this was first written (batch 845).
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(GBUFFER_MODEL_VIEW_INVERSE_DECLARED)
+	#define GBUFFER_MODEL_VIEW_INVERSE_DECLARED
+	uniform mat4 gbufferModelViewInverse;
+#endif
+
 // The layer's shape and coverage, which the layer itself reads from the same
 // file.
 //
@@ -207,14 +223,30 @@ float CloudShadowDensity(vec2 cell) {
 // not fade there, or the whole ground brightens as the sun sets. So this is the
 // same march with the fade taken out, and with the option applied.
 //
-// NOTE: THE DIRECTION IS CONVERTED HERE, FROM VIEW SPACE, and batch 844 is the
-// correction to batch 843. That batch passed worldLightVector instead, on the
-// reasoning that the shader mod computes it from the world's own sun angle - and
-// the note in /environment/clouds/volumetric.glsl says plainly why that is
-// wrong: worldLightVector is this same direction put through the inverse of the
-// camera's matrix, and that inverse is not quite the inverse of it while the view
-// is bobbing. The conversion below is exact for this pair by construction,
-// because gbufferModelView is the matrix the geometry was drawn with.
+// NOTE: THE DIRECTION IS A POSITION, AND THAT IS THE WHOLE OF BATCH 845.
+//
+// shadowLightPosition is not a direction. Iris builds it as
+// `new Vector4f(0.0F, 100.0F, 0.0F, 1.0F)` and transforms it by the gbuffer
+// model view - w is ONE, so it is a point a hundred blocks away, not a vector.
+// (CelestialUniforms.getCelestialPosition, Iris 1.21.11; the 1.21.4 source had
+// w=0 and this changed.) The uniform is truncated to three floats on the way out,
+// so the w is gone by the time a shader sees it, and nothing in the name says so.
+//
+// That matters because the two conversions are not the same operation on a point:
+//
+//   mat3(M) * p                  leaves the translation out, so the result is
+//                                p rotated but NOT moved - wrong by R*t
+//   mat3(M^-1) * p + M^-1[3]     is the full affine inverse, so the result is
+//                                exactly the world-space point
+//
+// With M = [R | t] and p = R*v + t (which is how Iris made p in the first place),
+// the second gives R^T(R*v + t - t) = v, the translation cancelling exactly. The
+// first gives v + R^T*t, and t carries the view bob, so the direction it produces
+// turns as the player walks. That is the shiver, and it survived four batches
+// because every one of them was looking at the position instead.
+//
+// This is the same shape Bliss uses at dimensions/deferred.fsh:337, and the same
+// shape this pack's own volumetric_fog.fsh uses for its ray origin.
 float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 	#if CLOUD_SHADOW_AMOUNT <= 0
 		return 1.0;
@@ -223,16 +255,13 @@ float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 			return 1.0;
 		}
 
-		// The light direction, read out of view space against the world's axes.
-		// Dotting the view-space direction against them is gbufferModelView's
-		// transpose, which for a rotation is its inverse - and unlike the inverse
-		// the shader mod hands out, it is exact for this pair by construction.
-		mat3 view = mat3(gbufferModelView);
-		vec3 lightDir = normalize(lightView);
-		vec3 lightWorldDir = vec3(
-			dot(lightDir, view * vec3(1.0, 0.0, 0.0)),
-			dot(lightDir, view * vec3(0.0, 1.0, 0.0)),
-			dot(lightDir, view * vec3(0.0, 0.0, 1.0)));
+		// The light direction, from the view-space point Iris hands out.
+		//
+		// NOTE: The 4x4 inverse, not the 3x3 transpose. See the note above: the
+		// uniform is a point, and only the full inverse moves it back correctly.
+		vec3 lightWorldDir = normalize(
+			mat3(gbufferModelViewInverse) * lightView
+			+ gbufferModelViewInverse[3].xyz);
 
 		// A light at or below the horizon cannot be blocked by a layer above it,
 		// and the division below would be by zero or by a negative.

@@ -191,7 +191,22 @@ uniform mat4 gbufferModelView;
 
 uniform mat4 gbufferProjection;
 uniform mat4 gbufferProjectionInverse;
-uniform mat4 gbufferModelViewInverse;
+
+// NOTE: Behind the pack's duplicate guard (batch 845), because
+// /environment/clouds/cloud_shadow.glsl declares it too - the cloud shadow needs
+// the fourth column to turn the light position into a world direction, and this
+// file is on the include chain of every program that reaches it. A repeated
+// uniform declaration is an error, so whichever arrives first declares it.
+//
+// NOTE: The EXTERNALLY_DEFINED_UNIFORMS half is not decoration: the Voxy programs
+// are handed this uniform by the mod and list it in voxy.json, so declaring it
+// there is a redeclaration. Both halves have to match the other site exactly, or
+// _check_uniform_dups.ps1 reports the pair - it accepts two declarations of one
+// name only when they carry the same marker.
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(GBUFFER_MODEL_VIEW_INVERSE_DECLARED)
+	#define GBUFFER_MODEL_VIEW_INVERSE_DECLARED
+	uniform mat4 gbufferModelViewInverse;
+#endif
 
 // Distant Horizons terrain is rendered with a different projection matrix, and
 // we must be aware of it in our transformations.
