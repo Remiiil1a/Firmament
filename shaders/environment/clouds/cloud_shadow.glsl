@@ -256,39 +256,31 @@ float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 		//
 		// What the shadow needs is how much cloud the ray crosses, and on a sheet
 		// that is the number of CELLS it passes over, not the distance it travels.
-		// So the step is one cell in the XZ plane, converted back into a distance
-		// along the ray, and the loop runs a fixed number of times.
 		//
-		// NOTE: The step is measured in the plane because that is where the cells
-		// are. A ray at a shallow angle crosses many cells for the same vertical
-		// distance, which is the long shadow a low sun should cast - and it does
-		// that here without any special case for the angle.
+		// NOTE: AND THE STEP IS A FIXED WORLD-SPACE LENGTH, NOT ONE DERIVED FROM
+		// THE LIGHT DIRECTION (batch 842). Batch 839 divided the cell size by the
+		// horizontal part of the light direction, which made the step a function
+		// of that direction - and the direction is the one thing here that moves
+		// when the view bobs, however carefully it is converted. A step that
+		// depends on it slides every sample along the ray by a fraction of a cell
+		// at every step, and the shadow shivers. That is the third attempt at this
+		// shiver and the first one to look at the step rather than at the
+		// coordinates.
+		//
+		// A fixed step cannot do that: the samples are placed at the same world
+		// positions whatever the camera is doing. What it costs is that a shallow
+		// sun, whose crossing is long, is sampled coarsely - which is the same
+		// trade the layer's own march makes, and the same trade the loop bound
+		// below already accepted.
 		vec2 drift = vec2(0.0);
 
-		// How far along the ray one cell of horizontal travel is.
-		//
-		// NOTE: The horizontal part of the direction is what moves across the
-		// grid, and it goes to zero as the sun reaches the zenith - where the ray
-		// crosses no cells at all and the division would be by zero. The floor
-		// below is what keeps that finite, and it is a floor on the HORIZONTAL
-		// COMPONENT rather than on the result: at the zenith the ray crosses one
-		// cell's worth of cloud and no more, so the step is the whole crossing.
-		float horizontal = max(length(lightCrossing.xz), 0.05);
-		float stepAlongRay = CLOUD_SHADOW_CELL_SIZE / horizontal;
+		float segment = tExit - tEnter;
+		float stepDistance = max(segment / float(CLOUD_SHADOW_SUN_STEPS),
+			CLOUD_SHADOW_CELL_SIZE * 0.5);
 
-		// The whole crossing, in cells. A ray that only crosses a fraction of a
-		// cell still has to read that cell, so this is at least one.
-		float cellsCrossed = (tExit - tEnter) / stepAlongRay;
-
-		// NOTE: The loop is bounded rather than running to the crossing, because
-		// the crossing is unbounded as the sun approaches the horizon - at the
-		// clamp it is six hundred blocks, which is twenty-five cells. Twenty-five
-		// fetches per lit pixel is not affordable, so the march takes a fixed
-		// number and spaces them across whatever it has to cross. A very shallow
-		// sun therefore samples the far end of its shadow coarsely rather than
-		// exactly, which is the same trade the layer's own march makes.
-		float stepCells = max(cellsCrossed / float(CLOUD_SHADOW_SUN_STEPS), 1.0);
-		float stepDistance = stepCells * stepAlongRay;
+		// How many cells one step crosses, for the sum below. It is the step
+		// measured in cells, so that tau counts cells rather than blocks.
+		float stepCells = stepDistance / CLOUD_SHADOW_CELL_SIZE;
 
 		float tau = 0.0;
 
