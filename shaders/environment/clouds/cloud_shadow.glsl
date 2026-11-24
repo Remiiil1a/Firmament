@@ -87,18 +87,6 @@
 // did not. See the note in that file.
 #include "/environment/clouds/cloud_coverage.glsl"
 
-// The direction towards the sun or moon, in view space.
-//
-// NOTE: Declared here because the surface programs do not otherwise have it -
-// only the two post programs that draw the layer declare it themselves. It is
-// the same uniform, so a program that has it from elsewhere would collide; the
-// marker is what keeps that from happening, and _check_uniform_dups.ps1 accepts
-// two declarations of one name only when they carry the same marker.
-#if !defined(SHADOW_LIGHT_POSITION_DECLARED)
-	#define SHADOW_LIGHT_POSITION_DECLARED
-	uniform vec3 shadowLightPosition;
-#endif
-
 // The layer's shape, copied from /environment/clouds/volumetric.glsl so that the
 // shadow reads the same field the sky does. NOTE: If one of these moves there, move
 // it here too.
@@ -205,25 +193,32 @@ float CloudShadowDensity(vec2 cell) {
 // lightWorld.y)) because a cloud lit from below should not be lit. A shadow must
 // not fade there, or the whole ground brightens as the sun sets. So this is the
 // same march with the fade taken out, and with the option applied.
-float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
+//
+// NOTE: THE DIRECTION IS worldLightVector, ALREADY IN WORLD AXES, and batch 843
+// is the third correction to this and the first one that is right. Batches 840
+// and 841 both converted shadowLightPosition themselves, with
+// mat3(gbufferModelView) - which is what the cloud layer does, and is correct
+// THERE because that layer is drawn in a post program where worldLightVector
+// does not exist. In a surface program it does exist, and converting by hand is
+// worse than using it.
+//
+// The reason is written in /program/world/lit.vsh, about the same conversion:
+// with View Bobbing on, gbufferModelView is AFFINE - vanilla's bobView opens
+// with a translate() - so it is B*R with B carrying a small offset. The
+// transpose of a 3x3 block cannot undo a translation, so the rebuild carries a
+// residual e = R3t * B3t * bt: a constant per-frame offset of about a tenth of a
+// block whose world direction turns with the camera's heading. That is a
+// direction that moves as the player walks, which is exactly the shiver.
+//
+// worldLightVector has no such residual - the shader mod computes it from the
+// world's own sun angle - so this takes it directly and does no conversion.
+float CloudShadowTransmittance(vec3 worldPos, vec3 lightWorldDir) {
 	#if CLOUD_SHADOW_AMOUNT <= 0
 		return 1.0;
 	#else
 		if (!CloudShadowDimension()) {
 			return 1.0;
 		}
-
-		// The light direction, read out of view space against the world's axes.
-		//
-		// NOTE: This is the transpose of gbufferModelView, which for a rotation is
-		// its inverse - and unlike the inverse the shader mod hands out, it is
-		// exact for this pair by construction. See the note on the signature.
-		mat3 view = mat3(gbufferModelView);
-		vec3 lightDir = normalize(lightView);
-		vec3 lightWorldDir = vec3(
-			dot(lightDir, view * vec3(1.0, 0.0, 0.0)),
-			dot(lightDir, view * vec3(0.0, 1.0, 0.0)),
-			dot(lightDir, view * vec3(0.0, 0.0, 1.0)));
 
 		// A light at or below the horizon cannot be blocked by a layer above it,
 		// and the division below would be by zero or by a negative.
@@ -352,7 +347,20 @@ float CloudShadowTransmittance(vec3 worldPos, vec3 lightView) {
 // sunlight. That is the price of covering terrain this pack does not shade, and
 // it is why the surface path is preferred wherever it applies.
 vec4 CloudShadowPass(vec2 texcoord, float depth, vec3 cameraWorldPos, vec3 lightView) {
-	return vec4(CloudShadowTransmittance(cameraWorldPos, lightView));
+	// NOTE: This half converts by hand, and it has to (batch 843). It runs in a
+	// post program, where worldLightVector does not exist - the same position the
+	// cloud layer is in, and the same conversion it makes. The residual that
+	// conversion carries under View Bobbing is a tenth of a block, which on a
+	// screen-space shadow read at a distance is a fraction of a cell; the surface
+	// half, which has the exact vector available, uses it instead.
+	mat3 view = mat3(gbufferModelView);
+	vec3 lightDir = normalize(lightView);
+	vec3 lightWorldDir = vec3(
+		dot(lightDir, view * vec3(1.0, 0.0, 0.0)),
+		dot(lightDir, view * vec3(0.0, 1.0, 0.0)),
+		dot(lightDir, view * vec3(0.0, 0.0, 1.0)));
+
+	return vec4(CloudShadowTransmittance(cameraWorldPos, lightWorldDir));
 }
 
 // The lighting pass's side of the screen-space half: one fetch, no march.
