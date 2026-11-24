@@ -118,15 +118,15 @@
 //
 // NOTE: These used to be copies here, and batch 844 is why they are not: the
 // shadow was reading a hard-coded 192 for the layer's height while the layer read
-// VOLUMETRIC_CLOUD_HEIGHT, so moving that slider moved the clouds and left the
+// VOLUMETRIC_CLOUD_BLOCKY_HEIGHT, so moving that slider moved the clouds and left the
 // shadow behind. A copy of a number that the other file also reads is a number
 // that will disagree.
 #include "/environment/clouds/cloud_shape.glsl"
 
-#define CLOUD_SHADOW_LAYER_BOTTOM float(VOLUMETRIC_CLOUD_HEIGHT)
+#define CLOUD_SHADOW_LAYER_BOTTOM float(VOLUMETRIC_CLOUD_BLOCKY_HEIGHT)
 #define CLOUD_SHADOW_LAYER_TOP \
-	(float(VOLUMETRIC_CLOUD_HEIGHT) + float(VOLUMETRIC_CLOUD_THICKNESS))
-#define CLOUD_SHADOW_CELL_SIZE float(VOLUMETRIC_CLOUD_CELL_SIZE)
+	(float(VOLUMETRIC_CLOUD_BLOCKY_HEIGHT) + float(VOLUMETRIC_CLOUD_BLOCKY_THICKNESS))
+#define CLOUD_SHADOW_CELL_SIZE float(VOLUMETRIC_CLOUD_BLOCKY_CELL_SIZE)
 #define CLOUD_SHADOW_CELLS_PER_TILE 96.0
 #define CLOUD_SHADOW_SUN_STEPS 4
 #define CLOUD_SHADOW_FADE_END 7000.0
@@ -180,7 +180,7 @@ float CloudShadowDensity(vec2 cell) {
 	float value = noise(vec3(0.75, 0.25, 0.0), texcoord);
 
 	float edge = CLOUD_SHADOW_EDGE_CLEAR;
-	edge += (0.5 - VOLUMETRIC_CLOUD_COVERAGE) * CLOUD_SHADOW_COVERAGE_RANGE;
+	edge += (0.5 - VOLUMETRIC_CLOUD_BLOCKY_COVERAGE) * CLOUD_SHADOW_COVERAGE_RANGE;
 
 	return smoothstep(edge, edge + CLOUD_SHADOW_EDGE_SOFTNESS, value);
 }
@@ -223,8 +223,8 @@ float CloudShadowDensity(vec2 cell) {
 // NOTE: WHY THIS IS A MARCH AND BLISS'S IS A POINT. Bliss reads one sample of its
 // layer and squares it, which is cheap and is what makes its shadow coarse. That
 // works there because its layers are hundreds of blocks thick. This pack's layer
-// is VOLUMETRIC_CLOUD_THICKNESS (12) thick and its cells are
-// VOLUMETRIC_CLOUD_CELL_SIZE (24) wide, so a single sample would usually land
+// is VOLUMETRIC_CLOUD_BLOCKY_THICKNESS (12) thick and its cells are
+// VOLUMETRIC_CLOUD_BLOCKY_CELL_SIZE (24) wide, so a single sample would usually land
 // between cells and read nothing - the shadow would be a field of holes rather
 // than a shadow. The march is what makes the reading land on the layer at all.
 //

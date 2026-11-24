@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 851]
+option.PBR_DEBUG=Material debug view [build 852]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -493,9 +493,46 @@ screen.SKY_SETTINGS=Sky, sun and moon
 screen.STAR_SETTINGS=Stars
 screen.CLOUDS=Clouds
 screen.CLOUD_STYLE_SETTINGS=Style
-screen.CLOUD_SHAPE_SETTINGS=Shape
+screen.CLOUD_BLOCKY_SETTINGS=Blocky clouds
+screen.CLOUD_REALISTIC_SETTINGS=Realistic clouds
+screen.CLOUD_FANTASY_SETTINGS=Fantasy clouds
 screen.CLOUD_LIGHTING_SETTINGS=Lighting
 screen.CLOUD_SHADOW_SETTINGS=Cloud shadow
+
+option.VOLUMETRIC_CLOUD_REALISTIC_HEIGHT=Layer height
+option.VOLUMETRIC_CLOUD_REALISTIC_HEIGHT.comment=Where the realistic layer's \
+	bottom sits. It is far higher than the blocky layer's 192 blocks, because it has \
+	to read as real cumulus rather than as a sheet pinned to the sky.
+option.VOLUMETRIC_CLOUD_REALISTIC_THICKNESS=Layer thickness
+option.VOLUMETRIC_CLOUD_REALISTIC_THICKNESS.comment=How thick the realistic \
+	layer is. It needs the depth to grow shapes in, which is why this number is much \
+	larger than the blocky layer's.
+option.VOLUMETRIC_CLOUD_REALISTIC_COVERAGE=Coverage
+option.VOLUMETRIC_CLOUD_REALISTIC_COVERAGE.comment=How much of the sky the \
+	realistic layer covers.
+option.VOLUMETRIC_CLOUD_REALISTIC_STEPS=March steps
+option.VOLUMETRIC_CLOUD_REALISTIC_STEPS.comment=How many steps the realistic \
+	march may take. It is more expensive per step than the blocky layer, because \
+	each step samples several octaves of noise. This is the first thing to lower.
+option.VOLUMETRIC_CLOUD_REALISTIC_OCTAVES=Noise octaves
+option.VOLUMETRIC_CLOUD_REALISTIC_OCTAVES.comment=How many layers of noise the \
+	realistic cloud's shape is built from. More is more detailed and more expensive.
+option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY=Density
+option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY.comment=A multiplier on the realistic \
+	cloud's density. Higher is more solid and less see-through; lower is thinner and \
+	more like haze.
+
+option.VOLUMETRIC_CLOUD_FANTASY_HEIGHT=Layer height
+option.VOLUMETRIC_CLOUD_FANTASY_HEIGHT.comment=Where the fantasy layer's bottom \
+	sits.
+option.VOLUMETRIC_CLOUD_FANTASY_THICKNESS=Layer thickness
+option.VOLUMETRIC_CLOUD_FANTASY_THICKNESS.comment=How thick the fantasy layer is.
+option.VOLUMETRIC_CLOUD_FANTASY_COVERAGE=Coverage
+option.VOLUMETRIC_CLOUD_FANTASY_COVERAGE.comment=How much of the sky the fantasy \
+	layer covers.
+option.VOLUMETRIC_CLOUD_FANTASY_STEPS=March steps
+option.VOLUMETRIC_CLOUD_FANTASY_STEPS.comment=How many steps the fantasy march \
+	may take.
 
 option.VOLUMETRIC_CLOUD_STYLE=Volumetric cloud style
 option.VOLUMETRIC_CLOUD_STYLE.comment=Which kind of cloud the layer is made of. \
@@ -1447,27 +1484,27 @@ option.VOLUMETRIC_CLOUDS.comment=Draws the pack's own cloud layer - a deck of \
 	lower the step count first. It casts no shadow and costs nothing on the \
 	ground.
 
-option.VOLUMETRIC_CLOUD_CELL_SIZE=Cloud size
-option.VOLUMETRIC_CLOUD_CELL_SIZE.comment=How big one cloud is, in blocks: the \
+option.VOLUMETRIC_CLOUD_BLOCKY_CELL_SIZE=Cloud size
+option.VOLUMETRIC_CLOUD_BLOCKY_CELL_SIZE.comment=How big one cloud is, in blocks: the \
 	cell size and the size the noise is stretched to. Smaller breaks the layer \
 	into many small cubes with more sky between them, larger gives fewer, bigger \
 	clouds and is cheaper, since the ray crosses fewer cells.
 
-option.VOLUMETRIC_CLOUD_COVERAGE=Cloud coverage
-option.VOLUMETRIC_CLOUD_COVERAGE.comment=How much of the sky the layer covers, \
+option.VOLUMETRIC_CLOUD_BLOCKY_COVERAGE=Cloud coverage
+option.VOLUMETRIC_CLOUD_BLOCKY_COVERAGE.comment=How much of the sky the layer covers, \
 	from nearly empty to overcast; 0.5 is the tuned value. Weather thickens it on \
 	its own whatever this is set to, and slowly - over about a minute, since the \
 	clouds follow the game's wetness rather than the rain itself.
 
-option.VOLUMETRIC_CLOUD_HEIGHT=Cloud height
-option.VOLUMETRIC_CLOUD_HEIGHT.comment=The height of the layer's underside, in \
+option.VOLUMETRIC_CLOUD_BLOCKY_HEIGHT=Cloud height
+option.VOLUMETRIC_CLOUD_BLOCKY_HEIGHT.comment=The height of the layer's underside, in \
 	blocks. 192 is where Minecraft's own clouds sit in 1.18 and up, so vanilla \
 	clouds land in the same place. Raising it sends the layer towards the \
 	horizon, lowering it pushes it into the terrain, where on a mountain you can \
 	end up inside it.
 
-option.VOLUMETRIC_CLOUD_THICKNESS=Cloud thickness
-option.VOLUMETRIC_CLOUD_THICKNESS.comment=How deep the layer is, in blocks - \
+option.VOLUMETRIC_CLOUD_BLOCKY_THICKNESS=Cloud thickness
+option.VOLUMETRIC_CLOUD_BLOCKY_THICKNESS.comment=How deep the layer is, in blocks - \
 	what a sight line travels through inside a cloud. It therefore scales how \
 	opaque the clouds are: thin ones read as haze, thick ones as solid. The \
 	lighting comes from the gap between top and bottom, so too thin a layer looks \
@@ -1478,8 +1515,8 @@ option.VOLUMETRIC_CLOUD_SPEED.comment=How fast the layer drifts, as a multiple \
 	of the wind the planar clouds move with. 0.0 stops it, useful for studying \
 	one shape.
 
-option.VOLUMETRIC_CLOUD_STEPS=Cloud march steps
-option.VOLUMETRIC_CLOUD_STEPS.comment=How many cloud cells the view ray may \
+option.VOLUMETRIC_CLOUD_BLOCKY_STEPS=Cloud march steps
+option.VOLUMETRIC_CLOUD_BLOCKY_STEPS.comment=How many cloud cells the view ray may \
 	cross before the march gives up. Empty sky is walked a cell at a time, so \
 	every sky pixel pays this whether or not there is a cloud, and it alone \
 	limits how far a shallow ray sees towards the horizon. Lower it first if the \

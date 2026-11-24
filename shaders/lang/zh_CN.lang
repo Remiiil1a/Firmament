@@ -223,7 +223,7 @@ option.PBR_HAND_ITEMS.comment=手里的物品或方块是否也使用 PBR 材质
 option.PBR_ENTITIES=实体的 PBR
 option.PBR_ENTITIES.comment=生物等实体是否使用 PBR 材质。这一项是实验性质：只有方块图集被 Iris 与 OptiFine 构建材质贴图，因此实体也可能被套上某个方块的材质数据。验证方法：开启后看着一只生物，在材质调试视图里选「遮蔽通道」——一片均匀的画面说明该实体没有绑定材质数据，应当把它关回去。
 
-option.PBR_DEBUG=材质调试视图 [build 851]
+option.PBR_DEBUG=材质调试视图 [build 852]
 option.DEFERRED_DEBUG= 延迟趟对照视图（几何 vs 后期）
 option.DEFERRED_DEBUG.comment=屏幕左半边显示几何程序写下的原样，右半边显示这一趟写回去的。只有右边单独出现才说明问题：几何没有它，是这一趟造的。两边都有是正常情况，说明不了什么。和另一个对照视图一次只开一个。
 option.TAA_DEBUG= 时间抗锯齿对照视图
@@ -234,9 +234,33 @@ screen.SKY_SETTINGS= 天空、日月
 screen.STAR_SETTINGS= 星空
 screen.CLOUDS= 云
 screen.CLOUD_STYLE_SETTINGS= 风格
-screen.CLOUD_SHAPE_SETTINGS= 形状
+screen.CLOUD_BLOCKY_SETTINGS= 方块云
+screen.CLOUD_REALISTIC_SETTINGS= 写实云
+screen.CLOUD_FANTASY_SETTINGS= 奇幻云
 screen.CLOUD_LIGHTING_SETTINGS= 受光
 screen.CLOUD_SHADOW_SETTINGS= 云影
+
+option.VOLUMETRIC_CLOUD_REALISTIC_HEIGHT= 云层高度
+option.VOLUMETRIC_CLOUD_REALISTIC_HEIGHT.comment=写实风格的云层底面高度。写实云比方块云高得多（2000 格），因为它要看起来像真正的积云而不是一层贴在天上的板。
+option.VOLUMETRIC_CLOUD_REALISTIC_THICKNESS= 云层厚度
+option.VOLUMETRIC_CLOUD_REALISTIC_THICKNESS.comment=写实风格的云层厚度。写实云要有足够的厚度才能长出形状，所以这个数字比方块云大很多。
+option.VOLUMETRIC_CLOUD_REALISTIC_COVERAGE= 云量
+option.VOLUMETRIC_CLOUD_REALISTIC_COVERAGE.comment=写实风格遮住多少天空。
+option.VOLUMETRIC_CLOUD_REALISTIC_STEPS= 步进次数
+option.VOLUMETRIC_CLOUD_REALISTIC_STEPS.comment=写实风格的步进次数。写实云比方块云贵，因为每一步都要取多层噪声。它是这个风格最该先降的一项。
+option.VOLUMETRIC_CLOUD_REALISTIC_OCTAVES= 噪声层数
+option.VOLUMETRIC_CLOUD_REALISTIC_OCTAVES.comment=写实云的形状由几层噪声叠成。层数越多，细节越丰富，也越贵。
+option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY= 云密度
+option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY.comment=写实云的密度倍率。调高会变得更实心、更难透光；调低会变得更薄、更像雾。
+
+option.VOLUMETRIC_CLOUD_FANTASY_HEIGHT= 云层高度
+option.VOLUMETRIC_CLOUD_FANTASY_HEIGHT.comment=奇幻风格的云层底面高度。
+option.VOLUMETRIC_CLOUD_FANTASY_THICKNESS= 云层厚度
+option.VOLUMETRIC_CLOUD_FANTASY_THICKNESS.comment=奇幻风格的云层厚度。
+option.VOLUMETRIC_CLOUD_FANTASY_COVERAGE= 云量
+option.VOLUMETRIC_CLOUD_FANTASY_COVERAGE.comment=奇幻风格遮住多少天空。
+option.VOLUMETRIC_CLOUD_FANTASY_STEPS= 步进次数
+option.VOLUMETRIC_CLOUD_FANTASY_STEPS.comment=奇幻风格的步进次数。
 
 option.VOLUMETRIC_CLOUD_STYLE= 体积云风格
 option.VOLUMETRIC_CLOUD_STYLE.comment=体积云用哪一种风格画。三种都占据同一层天空，所以只能选一种——同时开两种会把它们层叠在一起，而且每种的代价都是每个天空像素付一遍。「关」把本包的云层和原版云一起关掉，天空就是空的。⚠️ 写实与奇幻尚未实现，现在选它们仍然画方块云。
@@ -639,20 +663,20 @@ option.PLANAR_CLOUD_LAYERS.comment=把云画成程序化贴图的平面层，而
 option.VOLUMETRIC_CLOUDS=方块状体积云
 option.VOLUMETRIC_CLOUDS.comment=用本包自己的云层替代 Minecraft 那种扁平方块云，并把它关上：云层由边长 24 格的立方体云格组成。地形能挡住它后面的云，而不是被云盖住。每个云格都是实打实的方块，云层有顶有底：底面更暗，挡在太阳前面的云有亮边。代价是每个天空像素都要为视线穿过的每个云格取一次噪声（最多就是「步进次数」），这是本包天空里最贵的东西，第一个该降的就是步进次数。云层不投影，地面不为此付出代价。
 
-option.VOLUMETRIC_CLOUD_COVERAGE=云量
-option.VOLUMETRIC_CLOUD_COVERAGE.comment=云层遮住多少天空，最低近乎空天、最高是一片阴天，0.5 是调校时用的取值。天气会自己加厚云层，与这一项无关，而且很慢——大约要一分钟，因为云跟的是游戏追踪的潮湿程度而不是雨本身。
+option.VOLUMETRIC_CLOUD_BLOCKY_COVERAGE=云量
+option.VOLUMETRIC_CLOUD_BLOCKY_COVERAGE.comment=云层遮住多少天空，最低近乎空天、最高是一片阴天，0.5 是调校时用的取值。天气会自己加厚云层，与这一项无关，而且很慢——大约要一分钟，因为云跟的是游戏追踪的潮湿程度而不是雨本身。
 
-option.VOLUMETRIC_CLOUD_HEIGHT=云层高度
-option.VOLUMETRIC_CLOUD_HEIGHT.comment=云层底面的高度。192 是 Minecraft 1.18 以后自带云的高度，原版云开回来会落在同一处。调高云层更靠向地平线，调低会压进地形里，在山上可能就钻到云里了。
+option.VOLUMETRIC_CLOUD_BLOCKY_HEIGHT=云层高度
+option.VOLUMETRIC_CLOUD_BLOCKY_HEIGHT.comment=云层底面的高度。192 是 Minecraft 1.18 以后自带云的高度，原版云开回来会落在同一处。调高云层更靠向地平线，调低会压进地形里，在山上可能就钻到云里了。
 
-option.VOLUMETRIC_CLOUD_THICKNESS=云层厚度
-option.VOLUMETRIC_CLOUD_THICKNESS.comment=云层有多厚，也就是视线在云里穿过的长度，因此决定云的实心程度：薄的像霾，厚的像实体。云的受光按顶底之间的高差算，所以层太薄就会显得扁。
+option.VOLUMETRIC_CLOUD_BLOCKY_THICKNESS=云层厚度
+option.VOLUMETRIC_CLOUD_BLOCKY_THICKNESS.comment=云层有多厚，也就是视线在云里穿过的长度，因此决定云的实心程度：薄的像霾，厚的像实体。云的受光按顶底之间的高差算，所以层太薄就会显得扁。
 
 option.VOLUMETRIC_CLOUD_SPEED=云层速度
 option.VOLUMETRIC_CLOUD_SPEED.comment=云层漂移的快慢，作为平面云所用同一股风的倍数。0.0 完全静止，方便盯着一个形状看。
 
-option.VOLUMETRIC_CLOUD_STEPS=步进次数
-option.VOLUMETRIC_CLOUD_STEPS.comment=视线最多可以跨过多少个云格，超过就放弃。空天空也是一格一格走过去的，所以每个天空像素都要付这份代价，它也是限制贴着地平线的视线能看多远的唯一因素。云层太贵就先降它，远处的云断得突然就调高。
+option.VOLUMETRIC_CLOUD_BLOCKY_STEPS=步进次数
+option.VOLUMETRIC_CLOUD_BLOCKY_STEPS.comment=视线最多可以跨过多少个云格，超过就放弃。空天空也是一格一格走过去的，所以每个天空像素都要付这份代价，它也是限制贴着地平线的视线能看多远的唯一因素。云层太贵就先降它，远处的云断得突然就调高。
 
 option.CLOUD_SHADOW_AMOUNT=云影强度
 option.CLOUD_SHADOW_AMOUNT.comment=云层投在地面上的影子有多重，0 是完全不投。它乘在阳光上，所以只压暗被云挡住的那部分直射光，不会连自发光和反射一起压暗。⚠️ 影子是粗的：云层只有十二格厚，而格子有二十四格宽，所以它读的是沿光方向的一小段而不是一个点——这正是它看起来像云影而不像噪点的原因。⚠️ 它只覆盖本包自己画的地形；远景地形（DH / Voxy）走的是另一条屏幕空间的路径，那一条默认关闭。
@@ -719,8 +743,8 @@ value.NIGHT_SKY_LIGHTING.SEMI_NATURAL=半写实
 
 option.DEBUG= 调试模式
 option.DEBUG.comment=把画面换成这个包工作时用的某一层缓冲，用来在画面不对时查清它到底认为发生了什么。不是拿来玩的。
-option.VOLUMETRIC_CLOUD_CELL_SIZE= 云的大小
-option.VOLUMETRIC_CLOUD_CELL_SIZE.comment=单个云格的边长，同时也是噪声图案被拉伸到的尺度。调小会碎成一块块小方块、间隙变多；调大就是大块大团的云，也更省性能，因为视线要跨过的格子更少。
+option.VOLUMETRIC_CLOUD_BLOCKY_CELL_SIZE= 云的大小
+option.VOLUMETRIC_CLOUD_BLOCKY_CELL_SIZE.comment=单个云格的边长，同时也是噪声图案被拉伸到的尺度。调小会碎成一块块小方块、间隙变多；调大就是大块大团的云，也更省性能，因为视线要跨过的格子更少。
 
 option.REAL_TIME_ENTITY_SHADOWS= 实体实时阴影
 option.CUSTOM_WATER_ABSORPTION_R= 红色吸收率

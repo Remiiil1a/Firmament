@@ -51,7 +51,7 @@
 //
 // Cost
 // ----
-// Per sky pixel: one noise fetch per cell crossed, up to VOLUMETRIC_CLOUD_STEPS
+// Per sky pixel: one noise fetch per cell crossed, up to VOLUMETRIC_CLOUD_BLOCKY_STEPS
 // of them, and none at all for rays that do not enter the layer. Per cloud the
 // march lands in: CLOUD_SUN_STEPS fetches more, for the light the layer lets
 // through to it. Both counts are options or constants deliberately kept small.
@@ -117,11 +117,11 @@
 // How many cells the view-ray march may cross before giving up. This is the
 // main cost control: it is paid by every sky pixel, whether or not it finds a
 // cloud, so lowering it is what to reach for first if the layer is expensive.
-#define VOLUMETRIC_CLOUD_STEPS 12 // [4 8 12 16 24 32]
+#define VOLUMETRIC_CLOUD_BLOCKY_STEPS 12 // [4 8 12 16 24 32]
 
-// How fast the layer drifts, as a multiplier on the same wind the planar clouds
-// move with, so that the two agree if both are on.
-#define VOLUMETRIC_CLOUD_SPEED 0.5 // [0.0 0.25 0.5 1.0 1.5 2.0]
+// NOTE: VOLUMETRIC_CLOUD_SPEED is NOT defined here any more (batch 852). It moved
+// to cloud_shape.glsl with the rest of the options the shadow also reads, because
+// it is shared by all three styles and this file cannot be included by the shadow.
 
 // Whether this program can run the march at all.
 //
@@ -168,7 +168,7 @@
 
 // One cell of the grid, in blocks. This is the size of the cloud cubes, and the
 // single number that decides how blocky the layer looks.
-const float CLOUD_CELL_SIZE = float(VOLUMETRIC_CLOUD_CELL_SIZE);
+const float CLOUD_CELL_SIZE = float(VOLUMETRIC_CLOUD_BLOCKY_CELL_SIZE);
 
 // How many cells it takes to cross the noise texture's full width, which is also
 // how far the cloud pattern travels before it repeats: 96 cells at 24 blocks
@@ -203,8 +203,8 @@ const float CLOUD_COVERAGE_RANGE = 0.55;
 // whole layer slides up and down the sky as the player changes altitude, which
 // reads as the clouds moving with them. The layer stays where it is instead, and
 // being able to see it from above is solved where the layer is drawn.
-const float CLOUD_LAYER_BOTTOM = float(VOLUMETRIC_CLOUD_HEIGHT);
-const float CLOUD_LAYER_TOP = CLOUD_LAYER_BOTTOM + float(VOLUMETRIC_CLOUD_THICKNESS);
+const float CLOUD_LAYER_BOTTOM = float(VOLUMETRIC_CLOUD_BLOCKY_HEIGHT);
+const float CLOUD_LAYER_TOP = CLOUD_LAYER_BOTTOM + float(VOLUMETRIC_CLOUD_BLOCKY_THICKNESS);
 
 // How much light a block of full-density cloud takes away. The layer being
 // twelve blocks thick, a value around this makes a solid cell read as a solid
@@ -317,7 +317,7 @@ float CloudMultipleScatter(float transmittance) {
 // This is a deliberate trade rather than a fix: the layer loses the way its lit
 // side used to stand out. It is one number, so it is also the dial for how
 // bright the direct light on the clouds is at all.
-#define CLOUD_PHASE_FLAT 0.25 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00 1.05 1.10 1.15 1.20 1.25 1.30 1.35 1.40 1.45 1.50 1.55 1.60 1.65 1.70 1.75 1.80 1.85 1.90 1.95 2.00]
+#define CLOUD_PHASE_FLAT 1.00 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00 1.05 1.10 1.15 1.20 1.25 1.30 1.35 1.40 1.45 1.50 1.55 1.60 1.65 1.70 1.75 1.80 1.85 1.90 1.95 2.00]
 
 // How much light reaches the bottom of the layer, as a fraction of what reaches
 // the top. What is above a cell shades it, so the underside of a cloud deck is
@@ -326,7 +326,7 @@ float CloudMultipleScatter(float transmittance) {
 // the top.
 //
 // 1.0 turns the falloff off and leaves the layer evenly lit.
-#define CLOUD_LAYER_FALLOFF_BASE 0.30 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
+#define CLOUD_LAYER_FALLOFF_BASE 0.50 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
 
 // What the layer's direct light is multiplied by, in place of how much of it
 // survives the cloud between the cell being shaded and the light.
@@ -468,7 +468,7 @@ float CloudCellDensity(vec2 cell) {
 	// The coverage option moves the edge, and the softness spreads the
 	// transition out, so that one cell can be partly cloud and the layer has
 	// edges rather than holes cut out of a wall.
-	edge += (0.5 - VOLUMETRIC_CLOUD_COVERAGE) * CLOUD_COVERAGE_RANGE;
+	edge += (0.5 - VOLUMETRIC_CLOUD_BLOCKY_COVERAGE) * CLOUD_COVERAGE_RANGE;
 
 	return smoothstep(edge, edge + CLOUD_EDGE_SOFTNESS, value);
 }
@@ -661,7 +661,7 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	float marchDistance = 0.0;
 	float density = 0.0;
 
-	for (int i = 0; i < VOLUMETRIC_CLOUD_STEPS; i++) {
+	for (int i = 0; i < VOLUMETRIC_CLOUD_BLOCKY_STEPS; i++) {
 		density = CloudCellDensity(cell);
 
 		if (density > 0.0) {
@@ -703,7 +703,7 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	// underside seen when flying above the deck is given the same optical depth
 	// as a ray climbing the full height from below. The value used is thickness
 	// and not the entry/exit spans computed above.
-	float slabLength = float(VOLUMETRIC_CLOUD_THICKNESS)
+	float slabLength = float(VOLUMETRIC_CLOUD_BLOCKY_THICKNESS)
 		/ max(abs(worldDir.y), 1.0e-4);
 
 	// Where on the sight line the layer was found, which decides how much of the
@@ -711,7 +711,7 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	// is not.
 	vec3 hitPos = entry + worldDir * marchDistance;
 	float vertical = clamp(
-		(hitPos.y - CLOUD_LAYER_BOTTOM) / float(VOLUMETRIC_CLOUD_THICKNESS),
+		(hitPos.y - CLOUD_LAYER_BOTTOM) / float(VOLUMETRIC_CLOUD_BLOCKY_THICKNESS),
 		0.0,
 		1.0);
 
