@@ -20,6 +20,7 @@
 		"directLightSurface",
 		"directLightUnderwater",
 		"worldLightVector",
+		"shadowLightPosition",
 		"nightVision",
 		"desaturationColor",
 		"windowToNdc",

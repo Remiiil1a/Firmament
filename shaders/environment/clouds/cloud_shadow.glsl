@@ -87,7 +87,12 @@
 // the same uniform, so a program that has it from elsewhere would collide; the
 // marker is what keeps that from happening, and _check_uniform_dups.ps1 accepts
 // two declarations of one name only when they carry the same marker.
-#if !defined(SHADOW_LIGHT_POSITION_DECLARED)
+//
+// NOTE: NOT in the Voxy programs (batch 848). They are handed their uniforms by
+// the mod, and voxy.json now lists this one - so declaring it there is a
+// redeclaration, which is what _check_shader_sources.ps1 reported when the list
+// was first extended.
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(SHADOW_LIGHT_POSITION_DECLARED)
 	#define SHADOW_LIGHT_POSITION_DECLARED
 	uniform vec3 shadowLightPosition;
 #endif
@@ -142,10 +147,16 @@
 // The End has its own sky and its own look, which a layer of clouds would ruin,
 // and the Nether has no sky at all to put them in. The same test the layer
 // makes, for the same reason.
+//
+// NOTE: ASKED THROUGH THE PACK'S OWN PREDICATES, NOT THROUGH `dimension` (batch
+// 848). The Voxy programs are handed a fixed set of uniforms and `dimension` is
+// not one of them - /environment/dimension.glsl declares it as `const int
+// dimension = 0` there, and carries the real answer in `voxyDimension`, which
+// DIMENSION_IS_END and DIMENSION_IS_NETHER fold in. Testing the raw uniform would
+// therefore have said "Overworld" in every dimension for Voxy terrain, and the
+// cloud shadow would have been cast in the Nether and the End.
 bool CloudShadowDimension() {
-	return dimension == 0
-		&& biome_category != NETHER_BIOME_CATEGORY
-		&& !EndDimension();
+	return !EndDimension() && !NetherDimension();
 }
 
 // How much cloud there is in one cell of the grid.
