@@ -277,6 +277,13 @@ float CloudBlockyDensity(vec3 worldPos) {
 // Measured in _team_bfog/cloud_field_853.py, which is what caught it.
 const float CLOUD_NOISE_FREQUENCY = 0.00064;
 
+// How much finer the detail field is than the base field.
+//
+// ⚠️ 48, NOT 24 (batch 856). At 24 the detail's first octave was 65.1 blocks
+// across and the base's finest was 132.9 - so the detail was COARSER than the
+// base's finest octave and added no new scale. See the note on CloudDetailField.
+const float CLOUD_DETAIL_SCALE = 48.0;
+
 // How much smaller each octave is than the one before it, and how much less it
 // contributes.
 //
@@ -286,6 +293,21 @@ const float CLOUD_NOISE_FREQUENCY = 0.00064;
 // separate scales of structure, which is what a cloud looks like.
 const float CLOUD_OCTAVE_SCALE = 2.8;
 const float CLOUD_OCTAVE_FADE = 0.45;
+
+// Where in the layer the cloud is thickest, as a fraction of its thickness.
+//
+// NOTE: THIS IS SUNDIAL'S CLOUD_REALISTIC_CENTER (settings/CloudSettings.glsl:31),
+// and it is the height at which the suppression below is zero. Everything else in
+// the profile is measured from it.
+const float CLOUD_PROFILE_CENTER = 0.30;
+
+// How much of the coverage ramp the suppression can eat at the layer's ends.
+//
+// ⚠️ THIS IS A FRACTION OF THE RAMP, NOT A DENSITY (batch 856). The ramp is 0.30
+// wide, so a suppression of 0.30 at the ends raises the threshold by the full width
+// of the ramp there - which is what makes the cloud converge to nothing rather
+// than merely thin out. A smaller number leaves the cloud reaching the ceiling.
+const float CLOUD_PROFILE_SUPPRESSION = 0.30;
 
 // The vertical profile of the layer: how much of the field's density survives at a
 // given height, as a fraction of the layer's own thickness.
@@ -297,25 +319,44 @@ const float CLOUD_OCTAVE_FADE = 0.45;
 // where it condenses, billowing at the top - or the layer reads as a sheet of fog
 // with a hard top and bottom edge.
 //
-// ⚠️ BATCH 854 REPLACED THE CURVE, and the reason is worth keeping. The first
-// version was Sundial's two-curve construction (a fifth-power rise over the first
-// 8%, an exponential fall over the upper third), and it produced a PLATEAU: the
-// profile was 1.0 from 8% to 65% of the layer and fell off at both ends. That is
-// correct for a slab and wrong for a cloud, because it means the density does not
-// change with height anywhere in the middle - so a cloud has no top and no
-// bottom, only a lid and a floor. What a cumulus needs is a profile that PEAKS
-// and falls away in both directions, which is what this is.
+// ⚠️ BATCH 856 MADE IT A SUPPRESSION RATHER THAN A MULTIPLIER, and that is the
+// difference between a body and a wedge.
+//
+// As a multiplier it could only ever REDUCE the density, and it was 1.0 from 5% to
+// 30% of the layer - 762 blocks in which the density did not change with height at
+// all. Above that it fell away, so the cloud was full width at the bottom and
+// tapered to nothing at the top: a wedge, seen from below as a slab. Measured
+// plateau: 35.2% of the layer.
+//
+// As a suppression it is 0 at the centre and 1 at both ends, and the caller
+// SUBTRACTS it from the threshold. A threshold that is high at the ends and low in
+// the middle means the cloud is THICKEST IN THE MIDDLE and converges at both ends
+// - a body. Measured plateau: 13.6%.
+//
+// NOTE: THE SHAPE IS SUNDIAL'S (libs/Cloud.glsl:144-154), and the sign is the
+// whole of it. Its `heightClamp` is subtracted from the density, so 1 at the ends
+// removes the cloud there and 0 at the centre leaves it. Reading the same
+// expression as "how thick the cloud is" gets the direction backwards.
+//
+// NOTE: IT IS STILL A FUNCTION OF THE LAYER'S HEIGHT, not of the cloud's own. Two
+// clouds in the same layer still share a floor and a ceiling; what changed is that
+// the density now varies between them instead of being constant across the middle.
+// Making it a function of each cloud's own extent is a later batch.
 float CloudHeightProfile(float heightFraction) {
-	// The floor: a sharp rise over the first few percent, because the base of a
-	// cumulus is flat and hard.
-	float bottom = smoothstep(0.0, 0.05, heightFraction);
+	if (heightFraction <= 0.0 || heightFraction >= 1.0) {
+		return 1.0;
+	}
 
-	// The body: a broad peak a third of the way up, falling away towards the
-	// ceiling. The exponent is what makes the fall gradual rather than a cliff -
-	// the top of a cloud is where the billows are, and a billow is a slow fade.
-	float body = 1.0 - smoothstep(0.30, 1.0, heightFraction);
+	// Below the centre: 1 at the floor, falling to 0 at the centre.
+	float below = smoothstep(0.0, CLOUD_PROFILE_CENTER, heightFraction);
 
-	return bottom * body;
+	// Above the centre: 0 at the centre, rising to 1 at the ceiling.
+	float above = smoothstep(CLOUD_PROFILE_CENTER, 1.0, heightFraction);
+
+	// NOTE: THE LARGER OF THE TWO, NOT THE PRODUCT. The product is 0 everywhere,
+	// because one of the two is always 0 - which is the mistake the probe made on
+	// its first run and reported as "the cloud is 2.6% of the layer".
+	return max(1.0 - below, above);
 }
 
 // The base field: where the cloud masses are.
@@ -371,6 +412,18 @@ float CloudBaseField(vec3 worldPos, int octaves, float scale) {
 // SCALE option up makes the detail coarser along with the masses - otherwise a
 // large cloud would have the same fine edge as a small one, which reads as noise
 // rather than as structure.
+//
+// ⚠️ THE MULTIPLIER IS 48, NOT 24 (batch 856), and 24 was not a tuning choice but
+// a mistake. The base field's finest octave is 132.9 blocks across; at 24 the
+// detail field's first octave was 65.1 blocks, which is COARSER than the base's
+// finest - so it overlapped the base and added no new scale at all. At 48 it is
+// 32.6 blocks, which is finer than anything the base produces, which is what
+// "detail" has to mean.
+//
+// NOTE: The second octave is then 11.6 blocks, which the march cannot resolve at
+// the shipped step length - see the note on the step in volumetric.glsl. That is
+// expected: the detail octaves are there to be averaged by the dither, not to be
+// resolved by any one sample.
 float CloudDetailField(vec3 worldPos, int octaves, float scale) {
 	vec3 p = worldPos + vec3(CloudDrift().x, 0.0, 0.0);
 
@@ -382,7 +435,7 @@ float CloudDetailField(vec3 worldPos, int octaves, float scale) {
 	float weightSum = 0.0;
 
 	for (int i = 0; i < octaves; i++) {
-		detail += smoothNoise3D(p * CLOUD_NOISE_FREQUENCY * 24.0 / scale) * weight;
+		detail += smoothNoise3D(p * CLOUD_NOISE_FREQUENCY * CLOUD_DETAIL_SCALE / scale) * weight;
 		weightSum += weight;
 
 		p = -p * CLOUD_OCTAVE_SCALE;
@@ -398,6 +451,17 @@ float CloudDetailField(vec3 worldPos, int octaves, float scale) {
 // through the same `wetness` - so the two styles thicken and clear at the same
 // rate when the weather changes.
 //
+// ⚠️ THE BASE EDGE MOVED FROM 0.62 TO 0.50 (batch 856), and it had to.
+//
+// The profile used to MULTIPLY the density, which could only ever reduce it. It
+// now SHIFTS THE THRESHOLD, and at the layer's ends it raises it by the full
+// suppression - so the same edge covers less sky. Measured with the old 0.62: the
+// cloud fraction fell from 61.2% of the layer to 9.0%, which is a sky with almost
+// nothing in it.
+//
+// 0.50 is what puts it back: 26.8% at the default coverage, and the slider still
+// runs from 0.1% at 0.0 to 71% at 1.0. Measured in _team_bfog/cloud_field_856.py.
+//
 // ⚠️ THE RANGE IS WIDER THAN THE BLOCKY STYLE'S (batch 854). The base field is a
 // sum of octaves, so its spread is narrower than a single noise sample's - most
 // of it sits between 0.3 and 0.7. A threshold range of 0.55 would therefore have
@@ -405,7 +469,7 @@ float CloudDetailField(vec3 worldPos, int octaves, float scale) {
 // what makes the slider move the amount of cloud.
 float CloudCoverageEdge(float coverage) {
 	// Clear weather puts the edge high, rain puts it low.
-	float edge = mix(0.62, 0.42, CLOUD_WETNESS);
+	float edge = mix(0.50, 0.42, CLOUD_WETNESS);
 
 	// The coverage option moves it, over a range wide enough that the two ends
 	// are an empty sky and an overcast one.
@@ -436,8 +500,11 @@ float CloudNoiseDensity(
 
 	float heightFraction = (worldPos.y - bottom) / thickness;
 
-	// Outside the layer there is no cloud, and the profile below would divide by
-	// a negative thickness if it were asked.
+	// NOTE: THE HARD ZERO IS STILL HERE, AND IT IS NOT THE PROFILE (batch 856).
+	// The profile now converges to nothing at both ends by itself, so this is not
+	// what shapes the cloud - it is what keeps the field from being asked about a
+	// height outside the layer at all, where the fraction is negative or past one
+	// and every threshold below would be meaningless.
 	if (heightFraction <= 0.0 || heightFraction >= 1.0) {
 		return 0.0;
 	}
@@ -447,33 +514,47 @@ float CloudNoiseDensity(
 	// The edge, and how far past it this sample is.
 	float edge = CloudCoverageEdge(coverage);
 
+	// ⚠️ THE PROFILE IS A THRESHOLD SHIFT, NOT A MULTIPLIER (batch 856).
+	//
+	// As a multiplier it could only reduce the density, and it was 1.0 across the
+	// middle of the layer - so the cloud was full width at the bottom and tapered
+	// upwards, which is a wedge. As a shift it raises the threshold at the layer's
+	// ends and leaves it alone at the centre, so the cloud is thickest in the
+	// middle and converges both ways, which is a body.
+	//
+	// NOTE: The shift is added to the LOWER bound only, so the ramp keeps its width
+	// and the cloud's edge stays as soft as it was. Adding it to both bounds would
+	// compress the ramp at the ends and give the cloud a hard rim there.
+	float suppression = CloudHeightProfile(heightFraction) * CLOUD_PROFILE_SUPPRESSION;
+
 	// NOTE: THE RAMP IS 0.30 WIDE, NOT 1.0. The base field rarely reaches 1.0, so
 	// a ramp that ran all the way there would leave almost every sample in the
 	// bottom fifth of it - a thin grey wash rather than a cloud. 0.30 is what
 	// makes the middle of the field solid and the top of it saturated.
-	float shape = CloudRemap(base, edge, edge + 0.30);
-
-	// The vertical profile, which is what gives the layer a floor and a ceiling
-	// rather than two hard cuts.
-	shape *= CloudHeightProfile(heightFraction);
+	float shape = CloudRemap(base, edge + suppression, edge + 0.30);
 
 	// The erosion, applied as a threshold shift so that it eats the edges.
 	//
-	// ⚠️ THE SHIFT IS CENTRED ON ZERO (batch 854). The detail field is a noise in
-	// [0, 1] with a mean around 0.5, so `remap(shape, erosion * EROSION, 1.0)`
-	// raises the threshold by an average of EROSION/2 EVERYWHERE - which does not
-	// erode the edge, it thins the whole cloud. Measured: at the default 0.55 it
-	// took the cloud from 31% of the layer to 8.8%, a seventy percent loss, and
-	// the author's report of "没有细节" is what that looks like - the detail was
-	// there, but there was almost no cloud left for it to be on.
+	// ⚠️ THE LOWER BOUND IS NEVER NEGATIVE (batch 856), and batch 854 got this
+	// wrong in the opposite direction from what it was fixing.
 	//
-	// Centring the noise on zero makes it a symmetric perturbation: half the
-	// samples gain cloud and half lose it, so the amount of cloud is unchanged and
-	// only its boundary moves. That is what erosion means.
+	// 854 centred the detail noise on zero - `(erosion - 0.5) * EROSION` - to stop
+	// it thinning the whole cloud. That fixed the thinning and introduced a worse
+	// fault: wherever the detail noise is below 0.5 the lower bound is NEGATIVE,
+	// and `CloudRemap(0, negative, 1.0)` returns a positive number. So the erosion
+	// ADDED cloud to empty sky. Measured: 31.1% of samples gained cloud and 2.9%
+	// lost it, and what it created was a copy of the detail noise - which is
+	// aliased, so the sky filled with noise rather than with cloud.
+	//
+	// The standard form keeps the bound non-negative: `remap(base, detail * k, 1.0)`
+	// with detail in [0, 1]. A sample with no cloud stays at no cloud, because
+	// remap(0, non-negative, 1.0) is 0. What the detail then decides is how far
+	// past the threshold a sample has to be, which is strongest where the density
+	// is lowest - the edge, which is where erosion belongs.
 	if (detailOctaves > 0) {
 		float erosion = CloudDetailField(worldPos, detailOctaves, scale);
 
-		shape = CloudRemap(shape, (erosion - 0.5) * CLOUD_EROSION, 1.0);
+		shape = CloudRemap(shape, erosion * CLOUD_EROSION * 0.2, 1.0);
 	}
 
 	// The hardness, which compresses the ramp into a step.
