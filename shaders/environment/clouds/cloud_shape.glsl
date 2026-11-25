@@ -277,18 +277,22 @@
 // forward-scatter, so the cloud is brighter when the sun is behind it.
 #define CLOUD_PHASE_G 0.6 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9]
 
-// How hard the detail noise eats into the cloud's edge.
+// How far the detail noise can move the cloud's surface.
 //
-// NOTE: THIS IS THE OPTION THAT DECIDES WHETHER A CLOUD HAS AN EDGE AT ALL, and
-// batch 854 is why it exists as a number rather than being folded into the detail
-// octave count. The octave count says how FINE the erosion is; this says how MUCH
-// of the cloud it takes away. They are different questions, and the first version
-// of this style had only the first one - which is why raising the octaves made the
-// cloud busier without making it read as a cloud.
+// NOTE: THIS REPLACES CLOUD_EROSION (batch 858), and the name changed because the
+// mechanism did. Erosion used to be a second remap applied to the finished shape,
+// so it could only remove cloud from a surface that had already been decided. The
+// detail is now addded into the field BEFORE the threshold, so what this number
+// controls is how far the surface can be pushed - in or out, not just in.
 //
-// 0.0 turns erosion off and leaves a smooth blob. Around 0.5 is a cumulus with
-// ragged edges. Past 1.0 the cloud starts to break up into fragments.
-#define CLOUD_EROSION 0.55 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.8 0.9 1.0 1.2 1.4]
+// The two questions are still different, and both still matter: the octave count
+// says how FINE the detail is, this says how MUCH of the field it can move. Raising
+// the octaves alone makes the cloud busier without making it read as a cloud.
+//
+// 0.0 turns the detail off and leaves a smooth body. Around 0.6 is a cumulus with
+// ragged edges - measured, it moves 18.6% of samples across the cloud/sky boundary.
+// Past 1.0 the cloud starts to break up into fragments.
+#define VOLUMETRIC_CLOUD_DETAIL_WEIGHT 0.6 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.8 0.9 1.0 1.2 1.4]
 
 // ---------------------------------------------------------------------------
 // Where the layer is, for whichever style is selected.

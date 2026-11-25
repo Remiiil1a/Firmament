@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 857]
+option.PBR_DEBUG=Material debug view [build 858]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -646,13 +646,14 @@ option.TAA=Temporal anti-aliasing
 option.CLOUD_DEBUG=Cloud lighting diagnostic [0 off | 1 direct | 2 transmittance | 3 phase]
 option.CLOUD_PHASE_FLAT=Cloud direct light (flat phase value)
 option.CLOUD_PHASE_G=Cloud forward scattering
-option.CLOUD_EROSION=Edge erosion
-option.CLOUD_EROSION.comment=How much the detail noise eats into the cloud's \
-	edge. 0 turns it off and leaves a smooth blob; 0.55 is a cumulus with ragged \
-	edges; past 1.0 the cloud starts to break into fragments. NOTE: this is not \
-	the same question as the detail octave count - the octaves say how FINE the \
-	erosion is, this says how DEEP. Raising only the octaves makes the cloud \
-	busier without making it read as a cloud, which is why this option exists.
+option.VOLUMETRIC_CLOUD_DETAIL_WEIGHT=Detail strength
+option.VOLUMETRIC_CLOUD_DETAIL_WEIGHT.comment=How far the detail noise can \
+	move the cloud's surface. 0 turns the detail off and leaves a smooth body; \
+	0.6 is a cumulus with ragged edges; past 1.0 the cloud starts to break into \
+	fragments. NOTE: this is not the same question as the detail octave count - \
+	the octaves say how FINE the detail is, this says how MUCH of the cloud it \
+	can move. Raising only the octaves makes the cloud busier without making it \
+	read as a cloud, which is why this option exists.
 option.CLOUD_PHASE_G.comment=How much the realistic and fantasy clouds scatter \
 	light towards the sun. 0 is isotropic, which ignores direction; higher makes a \
 	cloud brighter when the sun is behind it - the silver lining. NOTE: it only \
