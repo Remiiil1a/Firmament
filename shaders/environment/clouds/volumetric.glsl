@@ -643,24 +643,64 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 
 // Henyey-Greenstein, the phase function a cloud scatters with.
 //
-// NOTE: WHY A PHASE FUNCTION HERE AND NOT IN THE BLOCKY STYLE. The blocky layer's
-// direct light is a flat value because a phase function there made the light jump
-// by a factor of forty when the sun handed over to the moon - see the note on
-// CLOUD_PHASE_FLAT. That failure was not the phase function's fault: it was that
-// the blocky layer's light had no other dependence on the sun's position, so the
-// phase was the only thing that changed and it changed discontinuously. These two
-// styles march towards the light, so the sun's position is already in the answer
-// and the phase adds to it rather than being it.
+// ⚠️ NORMALISED TWICE, AND BOTH ARE BATCH 854's DARKNESS FIX.
+//
+// First, the textbook form is
+//
+//     (1 - g^2) / (4 * PI * (1 + g^2 - 2g cos)^1.5)
+//
+// which integrates to 1 over the sphere - so its AVERAGE value is 1/(4 PI), about
+// 0.08. Multiplying the sun's light by that makes every cloud eight percent as
+// bright as it should be, which is exactly what the author saw: a dark grey mass
+// that no amount of raising the light could rescue, because the light was being
+// divided by forty before it arrived. Dropping the 4 PI fixes the scale.
+//
+// ⚠️ Second, and this is the one that matters for the picture: the function is
+// then divided by its own value at cos = 0, so that a SIDE-LIT cloud comes out at
+// exactly 1.0. Without that, the default g of 0.6 gave a side-lit cloud 0.40 - a
+// sixty percent darkening applied to the commonest viewing angle there is, since
+// the sun is beside the cloud most of the time. The author's "整体都非常暗淡" is
+// that number.
+//
+// What the option then means is "how much brighter is a backlit cloud", not "how
+// much darker is a side-lit one" - which is the useful direction, and the one that
+// cannot make the whole sky dim.
 //
 // `cosTheta` is the cosine between the direction the light travels and the
 // direction it is being looked at from, so +1 is looking straight into the sun.
 float CloudPhase(float cosTheta, float g) {
 	float g2 = g * g;
-	float denominator = 1.0 + g2 - 2.0 * g * cosTheta;
 
-	// The guard is not decoration: at g = 1 and cosTheta = 1 the denominator is
-	// exactly zero, and the option's list includes 0.9.
-	return (1.0 - g2) / (12.566370614 * pow(max(denominator, 1.0e-4), 1.5));
+	// The value at cos = 0, which is what the result is normalised against.
+	float side = (1.0 - g2) / pow(1.0 + g2, 1.5);
+
+	float denominator = 1.0 + g2 - 2.0 * g * cosTheta;
+	float phase = (1.0 - g2) / pow(max(denominator, 1.0e-4), 1.5);
+
+	// NOTE: Clamped, because the forward lobe of a strong phase function reaches
+	// tens of times the side-lit value and a single sample of it would blow the
+	// cloud out to white. 4.0 keeps the silver lining without clipping the body.
+	return min(phase / max(side, 1.0e-4), 4.0);
+}
+
+// The powder term: how much darker a cloud's thin parts are when the light is
+// behind them.
+//
+// NOTE: THIS IS THE SINGLE MOST IMPORTANT TERM FOR MAKING A CLOUD READ AS A CLOUD
+// (batch 854), and it is the one the first version was missing entirely. A cloud
+// is not a uniformly lit solid: light entering a thin edge passes straight
+// through, so the edge is DARK, while the thick middle scatters it back out and is
+// bright. That inversion - dark rim, bright core, when backlit - is what the eye
+// uses to read a cloud's shape.
+//
+// Without it, every cloud is a flat blob whose only shading is the light march,
+// which varies slowly and reads as a gradient rather than as a form. That is
+// exactly the author's report: "整个像一个大团块".
+//
+// The curve is the standard one (Schneider, Nubis): `1 - exp(-2 * density)`,
+// which is 0 for empty space and approaches 1 for solid cloud.
+float CloudPowder(float density) {
+	return 1.0 - exp(-density * 2.0);
 }
 
 // How much light reaches a point inside the layer from the sun, by marching
@@ -673,23 +713,25 @@ float CloudPhase(float cosTheta, float g) {
 // bright, its underside is dark, and the transition is what the eye reads as
 // volume.
 //
-// NOTE: The step is a fraction of the layer's thickness rather than a fixed
-// distance, so that the option means the same thing whatever the layer's size is.
+// ⚠️ THE STEP GROWS GEOMETRICALLY (batch 854). The first version used a linear
+// ramp, which spends most of its samples near the point and reaches only a short
+// way into the cloud - so a thick cloud and a thin one came out the same, and the
+// shading was flat. A geometric ramp reaches far enough to see the whole cloud
+// while still resolving the part nearest the sample.
 float NoiseCloudLightTransmittance(vec3 worldPos, vec3 lightWorld, int steps) {
 	float thickness = CloudLayerThickness();
-	float stepLength = thickness * 0.06;
+	float stepLength = thickness * 0.02;
 
 	float tau = 0.0;
+	float distance = 0.0;
 
 	for (int i = 0; i < steps; i++) {
-		// The step grows with each sample, which is the standard trick: the
-		// samples near the point matter most and the ones far away only have to
-		// establish that the cloud continues.
-		float distance = stepLength * (float(i) + 0.5) * (1.0 + float(i) * 0.5);
+		distance += stepLength;
+		stepLength *= 1.6;
 
 		vec3 samplePos = worldPos + lightWorld * distance;
 
-		tau += CloudDensityCoarse(samplePos) * stepLength * (1.0 + float(i) * 0.5);
+		tau += CloudDensityCoarse(samplePos) * stepLength;
 	}
 
 	return exp(-tau * CLOUD_EXTINCTION);
@@ -787,10 +829,24 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 			float layerLight = CLOUD_LAYER_FALLOFF_BASE
 				+ (1.0 - CLOUD_LAYER_FALLOFF_BASE) * vertical;
 
+			// ⚠️ THE POWDER TERM, which is what makes a cloud read as a form
+			// rather than as a blob (batch 854). See CloudPowder.
+			//
+			// It is applied to the DIRECT light only, and that is deliberate: the
+			// sky's light comes from every direction at once, so there is no
+			// "behind" for it to be thin against. Applying it to the ambient term
+			// as well would darken the whole cloud rather than its edges.
+			float powder = CloudPowder(density);
+
+			// The direct light is the phase function scaled by the powder term.
+			// The two multiply rather than add because they answer different
+			// questions: the phase says how much of the sun this ANGLE sees, and
+			// the powder says how much of it this DEPTH lets through.
+			vec3 direct = cloudLightDirect * phase * powder
+				* mix(CLOUD_TRANSMITTANCE_FLAT, multiple, CLOUD_MULTIPLE_SCATTER);
+
 			vec3 lit = layerLight * (
-				cloudLightAmbient * mix(0.55, 1.0, vertical)
-				+ cloudLightDirect * phase
-					* mix(CLOUD_TRANSMITTANCE_FLAT, multiple, CLOUD_MULTIPLE_SCATTER));
+				cloudLightAmbient * mix(0.55, 1.0, vertical) + direct);
 
 			// The fantasy style's outline: the shell of the cloud is darkened,
 			// which draws a line round the silhouette.

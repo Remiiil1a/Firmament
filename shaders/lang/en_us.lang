@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 853]
+option.PBR_DEBUG=Material debug view [build 854]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -525,9 +525,10 @@ option.VOLUMETRIC_CLOUD_REALISTIC_OCTAVES.comment=How many layers of noise the \
 	3 by default.
 option.VOLUMETRIC_CLOUD_REALISTIC_DETAIL=Detail noise octaves
 option.VOLUMETRIC_CLOUD_REALISTIC_DETAIL.comment=How many layers of noise carve \
-	detail into the cloud's edge. It is sampled much finer than the base noise and \
-	only ever removes cloud, never adds it, so it changes how ragged the edge is \
-	rather than where the cloud is. 2 by default; 0 turns it off.
+	detail into the cloud's edge. It is sampled much finer than the base noise, so \
+	it changes how ragged the edge is rather than where the cloud is. 2 by \
+	default; 0 turns it off. NOTE: it decides how FINE the erosion is; how DEEP it \
+	goes is the edge erosion option.
 option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY=Density
 option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY.comment=How solid the cloud is - how \
 	much light one block of it takes away. Higher is thicker and less see-through; \
@@ -614,12 +615,20 @@ option.TAA=Temporal anti-aliasing
 option.CLOUD_DEBUG=Cloud lighting diagnostic [0 off | 1 direct | 2 transmittance | 3 phase]
 option.CLOUD_PHASE_FLAT=Cloud direct light (flat phase value)
 option.CLOUD_PHASE_G=Cloud forward scattering
+option.CLOUD_EROSION=Edge erosion
+option.CLOUD_EROSION.comment=How much the detail noise eats into the cloud's \
+	edge. 0 turns it off and leaves a smooth blob; 0.55 is a cumulus with ragged \
+	edges; past 1.0 the cloud starts to break into fragments. NOTE: this is not \
+	the same question as the detail octave count - the octaves say how FINE the \
+	erosion is, this says how DEEP. Raising only the octaves makes the cloud \
+	busier without making it read as a cloud, which is why this option exists.
 option.CLOUD_PHASE_G.comment=How much the realistic and fantasy clouds scatter \
 	light towards the sun. 0 is isotropic, which ignores direction; higher makes a \
-	cloud brighter when the sun is behind it - the silver lining. NOTE: the blocky \
-	style does not use this: its direct light is a flat value, because a phase \
-	function there made the brightness jump by a factor of forty when the sun \
-	handed over to the moon.
+	cloud brighter when the sun is behind it - the silver lining. NOTE: it only \
+	makes a back-lit cloud brighter; it never makes a side-lit one darker, which \
+	stays at 1.0. NOTE: the blocky style does not use this: its direct light is a \
+	flat value, because a phase function there made the brightness jump by a \
+	factor of forty when the sun handed over to the moon.
 option.CLOUD_TRANSMITTANCE_FLAT=Cloud direct light (flat transmittance)
 option.CLOUD_LAYER_FALLOFF_BASE=Light at the cloud layer's bottom
 value.PBR_DEBUG.PBR_DEBUG_NONE=Off

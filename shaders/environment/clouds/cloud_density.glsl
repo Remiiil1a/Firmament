@@ -48,34 +48,19 @@
 // and it is what makes a change of weather take a while to reach the clouds rather
 // than changing them the moment the rain starts or stops.
 //
-// ⚠️ THIS FILE DOES NOT DECLARE IT, AND THAT IS THE WHOLE OF BATCH 853's UNIFORM
-// PROBLEM. The obvious spelling is a guarded declaration here, the way
-// volumetric.glsl used to do it:
+// ⚠️ BOTH SIDES CARRY THE MARKER (batch 853). /environment/lighting/pbr.glsl
+// declares the same uniform inside `PBR_POROSITY_WETNESS`, and until this batch
+// only this side had the marker - so in a build with that feature on, both
+// declarations were live and _check_uniform_dups.ps1 reported the pair (RISK
+// 79 -> 96, one entry per lit program). A marker only helps when both sides have
+// it.
 //
-//     #if !defined(WETNESS_DECLARED)
-//         #define WETNESS_DECLARED
-//         uniform float wetness;
-//     #endif
-//
-// and it does not work, because /environment/lighting/pbr.glsl declares the same
-// uniform with NO GUARD AT ALL (line 1172, inside `PBR_SURFACE &&
-// PBR_POROSITY_WETNESS`). A marker only helps when BOTH sides carry it, and that
-// side does not - so the two declarations are both live in every lit program and
-// _check_uniform_dups.ps1 reports it. Measured: RISK 79 -> 96, seventeen programs,
-// which is exactly the count of lit programs that reach both files.
-//
-// ⚠️ AND THE ANSWER IS NOT TO LEAVE THE DECLARATION OUT. The first version of this
-// batch did exactly that, on the reasoning that every program reaching this file
-// also reaches pbr.glsl, which declares the uniform. It does - but only when
-// PBR_POROSITY_WETNESS is on, and the front end compiles the shipped configuration
-// with it off. Seven programs then failed with `'wetness' : undeclared identifier`,
-// which is the same shape of mistake as the one above: a name that is declared
-// SOMETIMES and used ALWAYS.
-//
-// ⚠️ So both sides carry the marker now. pbr.glsl's declaration is inside its
-// feature guard and inside `#if !defined(WETNESS_DECLARED)`; this one is the
-// fallback for every build where that guard is closed. Whichever arrives first
-// declares it, the other is skipped, and there is no build in which neither does.
+// ⚠️ AND THE DECLARATION CANNOT SIMPLY BE DELETED, which was this batch's first
+// attempt. Every program reaching this file does reach pbr.glsl - but pbr.glsl
+// only declares the uniform when the feature is ON, and the front end compiles
+// the shipped configuration with it OFF. Seven programs then failed with
+// `'wetness' : undeclared identifier`. A name that is declared SOMETIMES and used
+// ALWAYS is the same bug as one that is never declared.
 //
 // ⚠️ THE ONE EXCEPTION IS THE VOXY PROGRAMS, and they are handled by the same
 // guard the rest of the pack uses: EXTERNALLY_DEFINED_UNIFORMS means the mod
@@ -83,12 +68,6 @@
 // term is a constant there. That is correct rather than a compromise: Voxy's
 // terrain does not draw the layer, and the shadow it reads is a coarse thing that
 // does not need to know how wet the ground is.
-//
-// NOTE: The consequence for the shadow is worth stating, because it is a change
-// from batch 836. That batch's note says the shadow keeps the CLEAR-WEATHER edge
-// because it could not read this uniform. It can now, in every program that has
-// it, so the shadow and the layer thicken and clear together - which is the
-// property that note was apologising for not having.
 #if defined(EXTERNALLY_DEFINED_UNIFORMS)
 	#define CLOUD_WETNESS 0.0
 #else
@@ -203,6 +182,16 @@ bool CloudShadowDimension() {
 	return !EndDimension() && !NetherDimension();
 }
 
+// A linear remap that clamps, which is the one operation the field below is built
+// out of.
+//
+// NOTE: Named CloudRemap rather than Remap because this file is on the include
+// chain of every lit program, and a short generic name is how two files end up
+// declaring the same function.
+float CloudRemap(float value, float low, float high) {
+	return clamp((value - low) / max(high - low, 1.0e-5), 0.0, 1.0);
+}
+
 // ---------------------------------------------------------------------------
 // The blocky field: a grid of cube-shaped cells.
 // ---------------------------------------------------------------------------
@@ -308,21 +297,25 @@ const float CLOUD_OCTAVE_FADE = 0.45;
 // where it condenses, billowing at the top - or the layer reads as a sheet of fog
 // with a hard top and bottom edge.
 //
-// The two halves are separate on purpose. The bottom is a fast rise over the first
-// few percent of the layer, because the base of a cumulus is flat and sharp; the
-// top is a long fall over the upper third, because the top is where the billows
-// are. Sundial does the same thing with two different curves
-// (libs/Cloud.glsl:99-104).
+// ⚠️ BATCH 854 REPLACED THE CURVE, and the reason is worth keeping. The first
+// version was Sundial's two-curve construction (a fifth-power rise over the first
+// 8%, an exponential fall over the upper third), and it produced a PLATEAU: the
+// profile was 1.0 from 8% to 65% of the layer and fell off at both ends. That is
+// correct for a slab and wrong for a cloud, because it means the density does not
+// change with height anywhere in the middle - so a cloud has no top and no
+// bottom, only a lid and a floor. What a cumulus needs is a profile that PEAKS
+// and falls away in both directions, which is what this is.
 float CloudHeightProfile(float heightFraction) {
-	// The bottom: 0 at the layer's floor, 1 a little way up.
-	float bottom = clamp(heightFraction / 0.08, 0.0, 1.0);
-	bottom = 1.0 - pow(1.0 - bottom, 5.0);
+	// The floor: a sharp rise over the first few percent, because the base of a
+	// cumulus is flat and hard.
+	float bottom = smoothstep(0.0, 0.05, heightFraction);
 
-	// The top: 1 until the upper third, then falling to 0 at the ceiling.
-	float top = clamp((1.0 - heightFraction) / 0.35, 0.0, 1.0);
-	top = min(exp(-0.5 * (1.0 - top)), 1.0 - pow(1.0 - top, 5.0));
+	// The body: a broad peak a third of the way up, falling away towards the
+	// ceiling. The exponent is what makes the fall gradual rather than a cliff -
+	// the top of a cloud is where the billows are, and a billow is a slow fade.
+	float body = 1.0 - smoothstep(0.30, 1.0, heightFraction);
 
-	return bottom * top;
+	return bottom * body;
 }
 
 // The base field: where the cloud masses are.
@@ -364,8 +357,15 @@ float CloudBaseField(vec3 worldPos, int octaves, float scale) {
 // NOTE: IT IS SAMPLED SEVERAL TIMES FINER THAN THE BASE FIELD AND ONLY EVER
 // SUBTRACTS. That is the whole of the difference between a cloud with ragged edges
 // and a cloud made of fog: the base field decides where there is cloud, and this
-// one decides how far in from that boundary the cloud actually reaches. Adding it
-// instead would move the masses, which is not what detail is for.
+// one decides how far in from that boundary the cloud actually reaches.
+//
+// ⚠️ AND IT IS APPLIED AS A THRESHOLD SHIFT, NOT AS A SUBTRACTION (batch 854).
+// The first version did `density -= detail * 0.35 * density`, which is
+// proportional to the density - so it was strongest where the cloud was THICKEST,
+// which is the middle. The result was a solid blob with noise inside it and a
+// smooth outline, which is exactly what the author reported. A threshold shift is
+// strongest where the density is LOW, which is the edge, which is where erosion
+// belongs.
 //
 // NOTE: The frequency is multiplied by the layer's own scale so that turning the
 // SCALE option up makes the detail coarser along with the masses - otherwise a
@@ -397,24 +397,40 @@ float CloudDetailField(vec3 worldPos, int octaves, float scale) {
 // NOTE: The weather moves it, the same way it moves the blocky style's edge, and
 // through the same `wetness` - so the two styles thicken and clear at the same
 // rate when the weather changes.
+//
+// ⚠️ THE RANGE IS WIDER THAN THE BLOCKY STYLE'S (batch 854). The base field is a
+// sum of octaves, so its spread is narrower than a single noise sample's - most
+// of it sits between 0.3 and 0.7. A threshold range of 0.55 would therefore have
+// both ends of the option doing nothing; 0.5 across the middle of that spread is
+// what makes the slider move the amount of cloud.
 float CloudCoverageEdge(float coverage) {
 	// Clear weather puts the edge high, rain puts it low.
-	float edge = mix(0.62, 0.30, CLOUD_WETNESS);
+	float edge = mix(0.62, 0.42, CLOUD_WETNESS);
 
 	// The coverage option moves it, over a range wide enough that the two ends
 	// are an empty sky and an overcast one.
-	edge += (0.5 - coverage) * 0.55;
+	edge += (0.5 - coverage) * 0.5;
 
 	return edge;
 }
 
-// The realistic field at a world position.
+// The field the two noise styles share, before either style's own touches.
 //
-// Returns 0 outside the layer and a density in [0, 1] inside it.
+// NOTE: ONE FUNCTION FOR BOTH, and the styles differ in the numbers they pass it
+// rather than in the construction. That is deliberate: a fantasy cloud is not a
+// different kind of cloud, it is the same cloud drawn differently, and two copies
+// of this arithmetic would drift apart the first time either was tuned.
 //
-// `detailed` is false for the shadow, which does not need the detail octaves -
-// see CloudDensityCoarse.
-float CloudRealisticDensity(vec3 worldPos, bool detailed) {
+// `hardness` compresses the ramp between empty sky and solid cloud into a step.
+// 0.0 is the realistic style's soft edge; 1.0 is a hard cut.
+float CloudNoiseDensity(
+	vec3 worldPos,
+	float coverage,
+	int octaves,
+	int detailOctaves,
+	float scale,
+	float hardness
+) {
 	float bottom = CloudLayerBottom();
 	float thickness = CloudLayerThickness();
 
@@ -426,34 +442,62 @@ float CloudRealisticDensity(vec3 worldPos, bool detailed) {
 		return 0.0;
 	}
 
-	float scale = VOLUMETRIC_CLOUD_REALISTIC_SCALE;
+	float base = CloudBaseField(worldPos, octaves, scale);
 
-	float base = CloudBaseField(worldPos, VOLUMETRIC_CLOUD_REALISTIC_OCTAVES, scale);
+	// The edge, and how far past it this sample is.
+	float edge = CloudCoverageEdge(coverage);
+
+	// NOTE: THE RAMP IS 0.30 WIDE, NOT 1.0. The base field rarely reaches 1.0, so
+	// a ramp that ran all the way there would leave almost every sample in the
+	// bottom fifth of it - a thin grey wash rather than a cloud. 0.30 is what
+	// makes the middle of the field solid and the top of it saturated.
+	float shape = CloudRemap(base, edge, edge + 0.30);
 
 	// The vertical profile, which is what gives the layer a floor and a ceiling
 	// rather than two hard cuts.
-	float profile = CloudHeightProfile(heightFraction);
+	shape *= CloudHeightProfile(heightFraction);
 
-	// The edge, and how far past it this sample is.
-	float edge = CloudCoverageEdge(VOLUMETRIC_CLOUD_REALISTIC_COVERAGE);
+	// The erosion, applied as a threshold shift so that it eats the edges.
+	//
+	// ⚠️ THE SHIFT IS CENTRED ON ZERO (batch 854). The detail field is a noise in
+	// [0, 1] with a mean around 0.5, so `remap(shape, erosion * EROSION, 1.0)`
+	// raises the threshold by an average of EROSION/2 EVERYWHERE - which does not
+	// erode the edge, it thins the whole cloud. Measured: at the default 0.55 it
+	// took the cloud from 31% of the layer to 8.8%, a seventy percent loss, and
+	// the author's report of "没有细节" is what that looks like - the detail was
+	// there, but there was almost no cloud left for it to be on.
+	//
+	// Centring the noise on zero makes it a symmetric perturbation: half the
+	// samples gain cloud and half lose it, so the amount of cloud is unchanged and
+	// only its boundary moves. That is what erosion means.
+	if (detailOctaves > 0) {
+		float erosion = CloudDetailField(worldPos, detailOctaves, scale);
 
-	// NOTE: THE PROFILE IS SUBTRACTED FROM THE FIELD RATHER THAN MULTIPLIED INTO
-	// IT, and that is the difference between a cloud with a flat base and a cloud
-	// that fades out at the bottom. Multiplying gives a density that goes to zero
-	// smoothly at both ends, which is a fog bank. Subtracting gives a field whose
-	// threshold RISES towards the ends, so the cloud keeps a hard boundary and
-	// simply has less of it there - which is what a cumulus does.
-	float density = base - edge - (1.0 - profile) * 0.5;
-
-	// The detail, which only ever takes cloud away.
-	if (detailed && VOLUMETRIC_CLOUD_REALISTIC_DETAIL > 0 && density > 0.0) {
-		float detail = CloudDetailField(
-			worldPos, VOLUMETRIC_CLOUD_REALISTIC_DETAIL, scale);
-
-		density -= detail * 0.35 * density;
+		shape = CloudRemap(shape, (erosion - 0.5) * CLOUD_EROSION, 1.0);
 	}
 
-	return clamp(density * 4.0, 0.0, 1.0);
+	// The hardness, which compresses the ramp into a step.
+	if (hardness > 0.0) {
+		shape = CloudRemap(shape, 0.0, mix(1.0, 0.15, hardness));
+	}
+
+	return shape;
+}
+
+// The realistic field at a world position.
+//
+// Returns 0 outside the layer and a density in [0, 1] inside it.
+//
+// `detailed` is false for the shadow, which does not need the detail octaves -
+// see CloudDensityCoarse.
+float CloudRealisticDensity(vec3 worldPos, bool detailed) {
+	return CloudNoiseDensity(
+		worldPos,
+		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
+		VOLUMETRIC_CLOUD_REALISTIC_OCTAVES,
+		detailed ? VOLUMETRIC_CLOUD_REALISTIC_DETAIL : 0,
+		VOLUMETRIC_CLOUD_REALISTIC_SCALE,
+		0.0);
 }
 
 // The fantasy field at a world position.
@@ -462,46 +506,14 @@ float CloudRealisticDensity(vec3 worldPos, bool detailed) {
 // styles differ in what is done with the field, not in how it is built. What makes
 // this one fantasy is the hard edge and the outline, which are applied by the
 // caller because they are properties of the picture rather than of the field.
-//
-// NOTE: The profile is much flatter here. A realistic cloud is a body with a
-// rounded top; a fantasy one is a shape, and a shape that fades out at its edges
-// is not a shape.
 float CloudFantasyDensity(vec3 worldPos, bool detailed) {
-	float bottom = CloudLayerBottom();
-	float thickness = CloudLayerThickness();
-
-	float heightFraction = (worldPos.y - bottom) / thickness;
-
-	if (heightFraction <= 0.0 || heightFraction >= 1.0) {
-		return 0.0;
-	}
-
-	float scale = VOLUMETRIC_CLOUD_FANTASY_SCALE;
-
-	float base = CloudBaseField(worldPos, VOLUMETRIC_CLOUD_FANTASY_OCTAVES, scale);
-
-	// A much gentler profile: the layer is a slab with slightly soft ends rather
-	// than a body.
-	float profile = mix(0.75, 1.0, CloudHeightProfile(heightFraction));
-
-	float edge = CloudCoverageEdge(VOLUMETRIC_CLOUD_FANTASY_COVERAGE);
-
-	float density = base - edge - (1.0 - profile) * 0.5;
-
-	if (detailed && VOLUMETRIC_CLOUD_FANTASY_DETAIL > 0 && density > 0.0) {
-		float detail = CloudDetailField(
-			worldPos, VOLUMETRIC_CLOUD_FANTASY_DETAIL, scale);
-
-		density -= detail * 0.35 * density;
-	}
-
-	// NOTE: THE HARDNESS IS APPLIED HERE RATHER THAN IN THE MARCH, because it is a
-	// property of the field: a hard edge is a field that goes from 0 to 1 over a
-	// short distance, and that is what this is. At 0.0 the ramp is the realistic
-	// style's; at 1.0 it is a step.
-	float ramp = mix(0.25, 0.01, VOLUMETRIC_CLOUD_FANTASY_HARDNESS);
-
-	return clamp(density / ramp, 0.0, 1.0);
+	return CloudNoiseDensity(
+		worldPos,
+		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
+		VOLUMETRIC_CLOUD_FANTASY_OCTAVES,
+		detailed ? VOLUMETRIC_CLOUD_FANTASY_DETAIL : 0,
+		VOLUMETRIC_CLOUD_FANTASY_SCALE,
+		VOLUMETRIC_CLOUD_FANTASY_HARDNESS);
 }
 
 // ---------------------------------------------------------------------------
