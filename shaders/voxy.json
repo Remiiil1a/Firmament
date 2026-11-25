@@ -5,7 +5,10 @@
 		2,
 		4
 	],
-	"translucentDrawBuffers": [0, 2],
+	"translucentDrawBuffers": [
+		0,
+		2
+	],
 	"blending": {
 		"0": "ONE ONE_MINUS_SRC_ALPHA ZERO ONE"
 	},
@@ -68,6 +71,7 @@
 		"noisetex": "sampler2D",
 		"lightmap": "sampler2D",
 		"sunTex": "sampler2D",
-		"moonPhasesTex": "sampler2D"
+		"moonPhasesTex": "sampler2D",
+		"cloudNoise": "sampler3D"
 	}
 }

@@ -123,8 +123,6 @@
 // is what gives an edge its raggedness without moving the mass. Summing five
 // octaves at one scale instead gives a field that is equally detailed everywhere,
 // which reads as fog rather than as a cloud.
-#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVES 3 // [0 1 2 3 4 5 6 7 8 9 10]
-#define VOLUMETRIC_CLOUD_REALISTIC_DETAIL 2 // [0 1 2 3 4 5]
 
 // How many steps the view ray takes through the layer, and how many the light ray
 // takes towards the sun.
@@ -226,8 +224,6 @@
 // as little as will hold a silhouette together, because the silhouette is the
 // point. Turning DETAIL up gives it the same raggedness the realistic style has,
 // which is available but is not what the style is for.
-#define VOLUMETRIC_CLOUD_FANTASY_OCTAVES 2 // [0 1 2 3 4 5]
-#define VOLUMETRIC_CLOUD_FANTASY_DETAIL 0 // [0 1 2 3 4 5]
 
 #define VOLUMETRIC_CLOUD_FANTASY_STEPS 20 // [4 6 8 10 12 14 16 18 20 24 28 32 40 48 56 64]
 #define VOLUMETRIC_CLOUD_FANTASY_LIGHT_STEPS 4 // [1 2 3 4 5 6 7 8 10 12]

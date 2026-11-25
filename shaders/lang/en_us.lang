@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 858]
+option.PBR_DEBUG=Material debug view [build 859]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -518,17 +518,6 @@ option.VOLUMETRIC_CLOUD_REALISTIC_SCALE.comment=The scale of the cloud masses. \
 	Larger is fewer, bigger clouds; smaller is more, finer ones. It scales the \
 	detail noise along with the shape noise, so a change of size changes how \
 	ragged the edges are as well.
-option.VOLUMETRIC_CLOUD_REALISTIC_OCTAVES=Base noise octaves
-option.VOLUMETRIC_CLOUD_REALISTIC_OCTAVES.comment=How many layers of noise the \
-	cloud masses are built from. This is the half that decides where there is \
-	cloud at all: more octaves is a more complicated outline, and more expensive. \
-	3 by default.
-option.VOLUMETRIC_CLOUD_REALISTIC_DETAIL=Detail noise octaves
-option.VOLUMETRIC_CLOUD_REALISTIC_DETAIL.comment=How many layers of noise carve \
-	detail into the cloud's edge. It is sampled much finer than the base noise, so \
-	it changes how ragged the edge is rather than where the cloud is. 2 by \
-	default; 0 turns it off. NOTE: it decides how FINE the erosion is; how DEEP it \
-	goes is the edge erosion option.
 option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY=Density
 option.VOLUMETRIC_CLOUD_REALISTIC_DENSITY.comment=How solid the cloud is - how \
 	much light one block of it takes away. Higher is thicker and less see-through; \
@@ -586,16 +575,6 @@ option.VOLUMETRIC_CLOUD_FANTASY_COVERAGE.comment=How much of the sky the fantasy
 option.VOLUMETRIC_CLOUD_FANTASY_SCALE=Cloud size
 option.VOLUMETRIC_CLOUD_FANTASY_SCALE.comment=The scale of the cloud masses. \
 	Larger is fewer, bigger clouds; smaller is more, finer ones.
-option.VOLUMETRIC_CLOUD_FANTASY_OCTAVES=Base noise octaves
-option.VOLUMETRIC_CLOUD_FANTASY_OCTAVES.comment=How many layers of noise the \
-	cloud masses are built from. 2 by default, one fewer than the realistic style: \
-	a fantasy cloud is a silhouette that reads at a glance rather than a body with \
-	weather of its own.
-option.VOLUMETRIC_CLOUD_FANTASY_DETAIL=Detail noise octaves
-option.VOLUMETRIC_CLOUD_FANTASY_DETAIL.comment=How many layers of noise carve \
-	detail into the cloud's edge. 0 by default, which is off - a fantasy cloud's \
-	edge is drawn rather than weathered. Raising it makes the style look more like \
-	the realistic one.
 option.VOLUMETRIC_CLOUD_FANTASY_DENSITY=Density
 option.VOLUMETRIC_CLOUD_FANTASY_DENSITY.comment=How solid the cloud is. Higher is \
 	thicker and less see-through; lower is thinner and more like fog.
