@@ -71,7 +71,6 @@
 		"noisetex": "sampler2D",
 		"lightmap": "sampler2D",
 		"sunTex": "sampler2D",
-		"moonPhasesTex": "sampler2D",
-		"cloudNoise": "sampler3D"
+		"moonPhasesTex": "sampler2D"
 	}
 }

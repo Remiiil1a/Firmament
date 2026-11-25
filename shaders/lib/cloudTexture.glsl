@@ -39,6 +39,9 @@
 #ifndef CLOUD_TEXTURE_INCLUDED
 #define CLOUD_TEXTURE_INCLUDED
 
+// The 2D field, for the Voxy programs, which cannot be given the volume.
+#include "/lib/valueNoise.glsl"
+
 // ⚠️ THE DECLARATION IS GUARDED TWICE, and both guards are load-bearing.
 //
 // The marker is because a program can reach this file by more than one include
@@ -47,11 +50,21 @@
 // program. The form is `#if !defined(M)` rather than `#ifndef M` because
 // _check_uniform_dups.ps1 only recognises that one.
 //
-// EXTERNALLY_DEFINED_UNIFORMS is the Voxy programs. They are handed their samplers
-// by the mod from voxy.json, which now lists `cloudNoise` as a sampler3D, and the
-// mod injects the declaration itself - so declaring it here as well is a duplicate.
-// Measured: without the second guard the two Voxy programs fail with
-// `'cloudNoise' : redefinition` at the same line, and nothing else notices.
+// EXTERNALLY_DEFINED_UNIFORMS is the Voxy programs, AND THEY CANNOT HAVE THIS
+// TEXTURE AT ALL. They are handed their samplers by the mod out of voxy.json, and
+// Voxy binds only the samplers it knows how to supply - a custom texture declared in
+// shaders.properties is not one of them. Listing `cloudNoise` in voxy.json makes
+// Voxy ask for a sampler nothing can provide, and the whole Voxy pipeline falls back
+// to the vanilla renderer. Measured, from the game log:
+//
+//     Did not find all requested samplers.
+//     Found [colortex4, vxDepthTexOpaque, moonPhasesTex, sunTex, lightmap, noisetex]
+//     expected [..., cloudNoise]
+//     0(5877) : error C1503: undefined variable "cloudNoise"
+//     Failed to compile shader patch, using normal pipeline to prevent errors
+//
+// So Voxy keeps the 2D field below, which is what it had before this batch, and the
+// declaration is skipped there.
 #if !defined(CLOUD_NOISE_TEXTURE_DECLARED) && !defined(EXTERNALLY_DEFINED_UNIFORMS)
 	#define CLOUD_NOISE_TEXTURE_DECLARED
 	uniform sampler3D cloudNoise;
@@ -69,8 +82,31 @@ const float CLOUD_VOLUME_CELLS = 64.0;
 // chosen from a neighbouring pixel's coordinate. There are no mips to pick from
 // anyway; the volume is small enough to stay in cache, which is the whole reason the
 // pack samples a texture instead of computing noise.
+//
+// ⚠️ THE WRAP MODE IS REPEAT AND IT HAS TO BE, which is why img/cloudNoise.bin.mcmeta
+// exists. Iris defaults a RAW (`.bin`) texture to `clamp = true` -- see
+// ShaderPack.java:505, `boolean clamp = definition instanceof RawDefinition` -- so
+// without the mcmeta the volume is clamped to its edge texels. The symptom is
+// unmistakable once it has been seen: inside one volume's width the cloud has its
+// shape, and beyond it the density stops varying along that axis and the cloud
+// stretches into an endless horizontal band. The mcmeta sets `clamp: false`.
 vec4 CloudNoiseRead(vec3 worldPos, float cellSize) {
+#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+	// NOTE: VOXY KEEPS THE 2D FIELD. It cannot be given this volume - see the note on
+	// the declaration - and it only reads the shadow, which is a soft patch tens of
+	// blocks across that does not need a body. One 2D read at the same world scale
+	// gives it the cover and the edges, and all four channels get it so that the shape
+	// and the detail agree with each other.
+	// NOTE: THE NAME IS `cover` AND NOT `flat`, because `flat` is a GLSL keyword -
+	// the interpolation qualifier. It compiled in the front end check because that
+	// only looks at the root programs, and failed only in the Voxy programs, which
+	// are compiled separately: `syntax error, unexpected FLAT`.
+	float cover = smoothNoise2D(vec3(0.75, 0.25, 0.0), worldPos.xz / (cellSize * 8.0));
+
+	return vec4(cover);
+#else
 	return textureLod(cloudNoise, worldPos / (CLOUD_VOLUME_CELLS * cellSize), 0.0);
+#endif
 }
 
 // The shape: Perlin-Worley, dilated by the low-frequency Worley sum.
