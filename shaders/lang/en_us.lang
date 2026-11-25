@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 856]
+option.PBR_DEBUG=Material debug view [build 857]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -548,6 +548,25 @@ option.VOLUMETRIC_CLOUD_REALISTIC_STEPS.comment=How many samples the view ray \
 	and the first one to lower: every step is several noise fetches. Too low and \
 	the layer shows as horizontal bands, because the cloud's depth is cut into too \
 	few pieces.
+option.VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH=Step growth
+option.VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH.comment=How fast the view ray's \
+	step grows with distance from the camera. A ray looking straight up crosses \
+	the layer's thickness; one near the horizon crosses eleven times that, so a \
+	fixed step is coarse exactly where the ray is long. Growing it puts the fine \
+	samples near the camera and the coarse ones far away. 0.0 is a fixed step, \
+	which is what the pack did before and what aliases the detail.
+option.VOLUMETRIC_CLOUD_REALISTIC_MIN_STEP=Smallest step
+option.VOLUMETRIC_CLOUD_REALISTIC_MIN_STEP.comment=The floor on the view ray's \
+	step, in blocks. It only matters when the player is inside the layer, where \
+	the distance to the first sample is small. At the shipped layer height it is \
+	never reached.
+option.VOLUMETRIC_CLOUD_REALISTIC_DITHER=Animated dither
+option.VOLUMETRIC_CLOUD_REALISTIC_DITHER.comment=Whether the march's first \
+	sample moves from frame to frame as well as from pixel to pixel. On, the \
+	noise settles over a few frames and the cloud stops looking grainy. Off, the \
+	offset is the same at the same pixel every frame, which is what the pack did \
+	before - turn it off if you play without the temporal anti-aliasing, where a \
+	moving offset shows as flicker.
 option.VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS=Light march steps
 option.VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS.comment=How many samples each \
 	cloudy point takes towards the sun, to work out how much cloud stands between \

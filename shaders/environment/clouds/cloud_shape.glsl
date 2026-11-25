@@ -86,12 +86,31 @@
 // The realistic style: a deep layer of noise-built cumulus.
 // ---------------------------------------------------------------------------
 
-// NOTE: THE DEFAULTS ARE SUNDIAL'S, which is the reference this style was built
-// against (libs/Cloud.glsl, CLOUD_TYPE == 2). Its layer sits at 2000 blocks and is
-// 3000 thick, which is why these cannot share the blocky style's options: the two
-// differ by an order of magnitude in every dimension.
-#define VOLUMETRIC_CLOUD_REALISTIC_HEIGHT 2000 // [500 600 700 800 900 1000 1200 1400 1800 2000 2200 2400 2800 3000 3400 3800 4200 4600 5000]
-#define VOLUMETRIC_CLOUD_REALISTIC_THICKNESS 3000 // [500 600 700 800 900 1000 1200 1400 1800 2000 2200 2400 2800 3000 3400 3800 4200 4600 5000]
+// ⚠️ THE DEFAULTS ARE NOT SUNDIAL'S ANY MORE (batch 857), and the reason is
+// arithmetic rather than taste.
+//
+// Sundial's layer sits at 2000 blocks and is 3000 thick. A sixteen-step march
+// through it takes steps of 188 blocks looking straight up and 2015 near the
+// horizon, while the detail field's finest octave is 32.6 blocks across - so the
+// detail was never sampled, only aliased. Measured: 0.016 to 0.174 steps per
+// feature, against the 2.0 that resolving it needs.
+//
+// No step policy fixes that, because the layer's floor is 2000 blocks away: a
+// distance-relative step is already 339 blocks at 20 degrees by the time the ray
+// reaches the layer. What fixes it is the layer's SIZE. At 500 blocks up and 200
+// thick the same sixteen steps are 11.7 blocks looking up and 34.3 at 20 degrees,
+// which resolves the detail where the eye is and the base field everywhere.
+//
+// NOTE: THIS IS BLISS'S SCALE, NOT SUNDIAL'S. Bliss's layers are 250 and 500
+// blocks up and 100 and 200 thick (settings.glsl:157-166), with ten to fifteen
+// march steps. A low thin deck is what makes a short march affordable, and it is
+// also what a player actually sees: a cumulus deck at 500 blocks is overhead,
+// where one at 2000 is a distant ceiling.
+//
+// ⚠️ THE RANGES STILL REACH SUNDIAL'S NUMBERS, so a player who wants the old look
+// can have it - the march will alias there, which is the trade the option makes.
+#define VOLUMETRIC_CLOUD_REALISTIC_HEIGHT 500 // [200 250 300 400 500 600 700 800 900 1000 1200 1400 1800 2000 2400 2800 3000]
+#define VOLUMETRIC_CLOUD_REALISTIC_THICKNESS 200 // [80 100 120 150 200 250 300 400 500 600 800 1000 1500 2000 3000]
 #define VOLUMETRIC_CLOUD_REALISTIC_COVERAGE 0.6 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.72 0.74 0.76 0.78 0.8 0.82 0.84 0.86 0.88 0.9 0.92 0.94 0.96 0.98 1.0]
 
 // How many layers of noise the cloud's SHAPE is built from, and how many more
@@ -113,8 +132,54 @@
 // NOTE: The view count is the cost control and the light count is the shape of the
 // shading: too few light steps and a cloud is lit the same all the way through,
 // which is the difference between a cumulus and a grey blob.
+//
+// ⚠️ THE VIEW COUNT IS A CAP NOW, NOT A DIVISOR (batch 857). It used to be the
+// number the segment was divided by, so every ray took exactly this many steps
+// whatever it crossed. It is now the most steps a ray may take, and the step
+// itself grows with distance - see VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH. A ray
+// that leaves the layer early stops early, so the shallow angles cost less than
+// the cap rather than more.
 #define VOLUMETRIC_CLOUD_REALISTIC_STEPS 16 // [4 5 6 7 8 9 10 12 14 16 18 20 22 24 26 28 30 34 38 42 46 50]
 #define VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS 4 // [1 2 3 4 5 6 7 8 10 12]
+
+// How fast the view ray's step grows with distance from the camera.
+//
+// NOTE: A FIXED STEP CANNOT WORK, and the reason is the layer's shape rather than
+// its size. A ray looking straight up crosses the layer's thickness; one five
+// degrees above the horizon crosses eleven times that. Dividing the segment by a
+// fixed step count makes the step a function of the angle, so the samples are
+// coarse exactly where the ray is long - which is where the eye is looking.
+//
+// Growing the step with distance puts the fine samples near the camera and the
+// coarse ones far away, which is where the detail stops mattering.
+//
+// 0.02 is what resolves the detail field's finest octave looking up (2.78 steps
+// per feature) and the base field's finest from ten degrees up. Measured in
+// _team_bfog/cloud_sampling_857.py.
+#define VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH 0.02 // [0.0 0.005 0.01 0.015 0.02 0.03 0.04 0.06 0.08 0.1]
+
+// The smallest step the view ray may take, in blocks.
+//
+// NOTE: THIS IS A FLOOR ON THE STEP, NOT A TARGET. It exists so that a ray that
+// enters the layer very close to the camera - which happens when the player flies
+// into the deck - does not take thousands of sub-block steps. At the shipped layer
+// height it is never reached, because the layer's floor is 500 blocks away and
+// `distance * growth` is already 10 blocks there.
+#define VOLUMETRIC_CLOUD_REALISTIC_MIN_STEP 4.0 // [1.0 2.0 3.0 4.0 6.0 8.0 12.0 16.0]
+
+// Whether the march's first sample is offset per frame as well as per pixel.
+//
+// NOTE: THIS IS THE SWITCH THAT DECIDES WHETHER THE NOISE SETTLES (batch 857).
+// With it off the dither is Bayer8 of the pixel alone, which is the same value at
+// the same pixel every frame - so a temporal filter averages the same offset
+// rather than a sequence of different ones, and the aliasing is permanent. With it
+// on the offset walks with the frame, and the filter converges to the mean.
+//
+// ⚠️ IT IS AN OPTION RATHER THAN ALWAYS-ON because a player with the temporal
+// resolve turned off would see the dither move as flicker. The pack cannot ask
+// whether that resolve is on - the `TAA` macro is defined in lib/taa.glsl, which
+// this program does not include - so the player is asked instead.
+#define VOLUMETRIC_CLOUD_REALISTIC_DITHER 1 // [0 1]
 
 // How large the cloud masses are. This is a multiplier on the noise's frequency,
 // so larger is bigger clouds and fewer of them.
@@ -136,7 +201,13 @@
 // horizon and makes it narrower, at the cost of marching further; lowering it
 // does the opposite. There is no value that removes the band, because the band is
 // the fade itself - what batch 855 removed is the STEP at its edge, not the fade.
-#define VOLUMETRIC_CLOUD_REALISTIC_FADE 30000 // [4000 6000 8000 10000 12000 14000 16000 18000 20000 22000 24000 26000 28000 30000 34000 38000 42000 46000 50000 60000 70000 80000 100000]
+//
+// ⚠️ AND IT SHRANK WITH THE LAYER (batch 857), from 30000 to 8000. The fade is
+// measured from the camera, and the layer's floor moved from 2000 blocks to 500 -
+// so the same 30000 would have left the deck at 96% brightness a degree above the
+// horizon, which is not a fade at all. At 8000 the layer is at 0.54 of full
+// brightness five degrees up and 0.06 at one degree, which is a horizon.
+#define VOLUMETRIC_CLOUD_REALISTIC_FADE 8000 // [2000 3000 4000 5000 6000 8000 10000 12000 14000 16000 18000 20000 24000 28000 32000 40000 50000 60000]
 
 // ---------------------------------------------------------------------------
 // The fantasy style: the same construction, drawn rather than photographed.

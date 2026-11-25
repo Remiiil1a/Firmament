@@ -150,10 +150,12 @@
 // disagree about where the clouds are.
 #include "/environment/clouds/cloud_density.glsl"
 
-// The ordered dither the noise march offsets its first sample by. Already in the
-// pack, and already used by the sky for the same reason: a fixed step count shows
-// as bands, and a stable per-pixel offset is what removes them without shimmering.
-#include "/lib/bayer8.glsl"
+// The offset the noise march starts its first sample at.
+//
+// NOTE: IT MOVES WITH THE FRAME NOW (batch 857), which is the whole of why the
+// noise settles. See lib/cloudDither.glsl for what was wrong with a per-pixel
+// offset alone.
+#include "/lib/cloudDither.glsl"
 
 // How much light a block of full-density cloud takes away, for the selected
 // style. The blocky layer is twelve blocks thick and the realistic one is three
@@ -830,26 +832,41 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 		int lightSteps = VOLUMETRIC_CLOUD_FANTASY_LIGHT_STEPS;
 	#endif
 
-	// NOTE: THE STEP IS THE SEGMENT DIVIDED BY THE STEP COUNT, not a fixed
-	// distance. A fixed distance would make the cost depend on how far the ray
-	// travels through the layer, which for a shallow angle is thousands of blocks
-	// - so a ray near the horizon would cost hundreds of samples and the frame
-	// would stall whenever the player looked at the sky.
-	float segment = tExit - tEnter;
-	float stepLength = segment / float(steps);
+	// ⚠️ THE STEP GROWS WITH DISTANCE, AND THE COUNT IS A CAP (batch 857).
+	//
+	// The step used to be `segment / steps`, which makes it a function of how far
+	// the ray travels through the layer - so a ray near the horizon took steps of
+	// thousands of blocks while one looking straight up took steps of a hundred.
+	// The samples were therefore coarse exactly where the ray was long, which is
+	// where the eye is looking.
+	//
+	// Growing the step with distance puts the fine samples near the camera and the
+	// coarse ones far away, which is where the detail stops mattering. The count
+	// is now the most steps a ray may take rather than the number it is divided
+	// by, so a ray that leaves the layer early stops early.
+	//
+	// NOTE: THE DISTANCE IS MEASURED FROM THE CAMERA, not from the layer's entry.
+	// That is what makes the near part of the cloud finer than the far part.
+	float stepGrowth = VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH;
+	float minStep = VOLUMETRIC_CLOUD_REALISTIC_MIN_STEP;
+
+	#if VOLUMETRIC_CLOUD_STYLE != 2
+		// NOTE: THE FANTASY STYLE KEEPS THE OLD POLICY, and that is deliberate
+		// rather than an oversight. Its layer is 400 blocks thick and its edge is
+		// a hard cut, so what it needs is even coverage of the segment rather than
+		// detail near the camera - and its step count is a different option.
+		stepGrowth = 0.0;
+		minStep = (tExit - tEnter) / float(steps);
+	#endif
 
 	// The dither, which is what stops the fixed step count from showing as bands.
 	//
-	// NOTE: It is a per-pixel offset of up to one step, and it is the reason the
-	// march can be as short as it is: without it, a sixteen-step march through a
-	// three-thousand-block layer puts every sample at the same heights in every
-	// pixel, and the layer reads as a stack of sheets. With it, neighbouring
-	// pixels sample different heights and the eye averages them.
-	//
-	// NOTE: Bayer8 rather than a hash, because it is already in the pack and
-	// because an ordered dither is stable from frame to frame - a random offset
-	// would shimmer, which is worse than the bands it removes.
-	float dither = Bayer8(gl_FragCoord.xy);
+	// ⚠️ AND IT MOVES WITH THE FRAME NOW (batch 857). Bayer8 of the pixel alone is
+	// the same value at the same pixel every frame, so a temporal filter averages
+	// the same alias rather than a sequence of different ones - the noise is
+	// permanent instead of something the filter removes. See lib/cloudDither.glsl.
+	float dither = CloudDither(gl_FragCoord.xy,
+		VOLUMETRIC_CLOUD_REALISTIC_DITHER != 0);
 
 	// The phase, computed once for the whole ray: the angle between the light and
 	// the view does not change along it.
@@ -861,6 +878,7 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 
 	// The first sample is offset by the dither, and every one after it by a whole
 	// step.
+	float stepLength = max(minStep, tEnter * stepGrowth);
 	float distance = tEnter + stepLength * dither;
 
 	for (int i = 0; i < steps; i++) {
@@ -942,6 +960,18 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 			// Nothing behind this can be seen, so there is nothing left to pay
 			// for.
 			if (transmittance < 0.01) {
+				break;
+			}
+		}
+
+		// NOTE: THE STEP IS RECOMPUTED FROM THE NEW DISTANCE, which is what makes
+		// it grow. The last step is clipped to the layer's exit so that the march
+		// does not sample past the ceiling.
+		stepLength = max(minStep, distance * stepGrowth);
+
+		if (distance + stepLength > tExit) {
+			stepLength = tExit - distance;
+			if (stepLength <= 0.0) {
 				break;
 			}
 		}
