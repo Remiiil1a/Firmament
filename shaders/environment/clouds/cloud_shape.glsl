@@ -124,6 +124,20 @@
 // away. Higher is more opaque and less see-through.
 #define VOLUMETRIC_CLOUD_REALISTIC_DENSITY 4.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
 
+// How far out the layer stays at full strength, in blocks.
+//
+// NOTE: THIS IS A LENGTH, NOT A CUT (batch 855). A sample this far away is at 1/e
+// of its brightness, and the march stops paying at about three times it. Before
+// this batch the layer was truncated at a fixed distance and the whole column was
+// dimmed by one number chosen from where the ray entered - which is what put a
+// horizontal band across the sky at 3.7 to 9.3 degrees of elevation.
+//
+// ⚠️ THE BAND'S WIDTH IS THIS NUMBER. Raising it pushes the band towards the
+// horizon and makes it narrower, at the cost of marching further; lowering it
+// does the opposite. There is no value that removes the band, because the band is
+// the fade itself - what batch 855 removed is the STEP at its edge, not the fade.
+#define VOLUMETRIC_CLOUD_REALISTIC_FADE 30000 // [4000 6000 8000 10000 12000 14000 16000 18000 20000 22000 24000 26000 28000 30000 34000 38000 42000 46000 50000 60000 70000 80000 100000]
+
 // ---------------------------------------------------------------------------
 // The fantasy style: the same construction, drawn rather than photographed.
 // ---------------------------------------------------------------------------
@@ -149,6 +163,12 @@
 
 #define VOLUMETRIC_CLOUD_FANTASY_SCALE 1.0 // [0.25 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.4 1.7 2.0 2.4 3.0 4.0]
 #define VOLUMETRIC_CLOUD_FANTASY_DENSITY 4.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
+
+// The same length as the realistic style's, for the same reason - see the note on
+// VOLUMETRIC_CLOUD_REALISTIC_FADE. It is a separate option rather than a shared one
+// because the two layers sit at different heights, and a fade measured from the
+// camera means something different for a layer 600 blocks up than for one at 2000.
+#define VOLUMETRIC_CLOUD_FANTASY_FADE 12000 // [2000 3000 4000 5000 6000 8000 10000 12000 14000 16000 18000 20000 24000 28000 32000 40000 50000 60000]
 
 // How hard the edge between sky and cloud is.
 //
@@ -248,6 +268,11 @@ float CloudLayerTop() {
 // line has crossed enough of it to be worth fading; the same number on a layer
 // 2000 blocks up would fade the clouds out while they were still overhead. Sundial
 // fades its realistic layer at 30000, which is the same ratio.
+//
+// ⚠️ THE TWO NOISE STYLES NO LONGER USE THESE AS A CUT (batch 855). They are the
+// scale of the per-sample fade now - see CloudFadeDistance - and the blocky style
+// still uses them the old way, because a twelve-block deck has no depth to fade
+// through and one number for the whole column is the right answer there.
 float CloudFadeStart() {
 	#if VOLUMETRIC_CLOUD_STYLE == 2
 		return 12000.0;
@@ -266,6 +291,60 @@ float CloudFadeEnd() {
 	#else
 		return 7000.0;
 	#endif
+}
+
+// The distance over which a sample of the noise styles fades out, in blocks.
+//
+// NOTE: THIS IS THE OPTION, AND IT IS THE SAME NUMBER CloudFadeEnd RETURNS FOR THE
+// REALISTIC STYLE (batch 855). The two are not merged into one function because
+// they answer different questions: CloudFadeEnd is where the blocky layer stops
+// being drawn, and this is the e-folding distance of the noise styles' fade. They
+// happen to share a default, and the option is what the player moves.
+//
+// ⚠️ IT IS A LENGTH, NOT A CUT. A sample at this distance is at 1/e of its
+// brightness; a sample at three times it is at 5%, which is where the march stops
+// paying. Nothing is truncated at a fixed distance any more, which is what put a
+// horizontal band across the sky - see the note on NoiseClouds in volumetric.glsl.
+float CloudFadeDistance() {
+	#if VOLUMETRIC_CLOUD_STYLE == 2
+		return float(VOLUMETRIC_CLOUD_REALISTIC_FADE);
+	#elif VOLUMETRIC_CLOUD_STYLE == 3
+		return float(VOLUMETRIC_CLOUD_FANTASY_FADE);
+	#else
+		return 7000.0;
+	#endif
+}
+
+// The radius of the planet the layer is wrapped around, in blocks.
+//
+// NOTE: THIS PACK HAS NO ATMOSPHERE MODEL AND SO NO EARTH RADIUS OF ITS OWN, and
+// the number is Sundial's (libs/Atmosphere.glsl:9). It is not a physical claim
+// about the world - it is the curvature the layer is drawn with, and the only
+// thing it decides is how far away the horizon is. At 6371 km the layer's own
+// horizon sits about 176 km out, which is past any render distance, so what the
+// player sees is the fade rather than the curve. A smaller radius would bend the
+// deck visibly and is not what this style is for.
+//
+// ⚠️ IT IS A CONSTANT RATHER THAN AN OPTION ON PURPOSE. A player who could move it
+// would be moving the horizon, and every distance in the layer is measured against
+// it. Sundial does the same.
+const float CLOUD_PLANET_RADIUS = 6371000.0;
+
+// The radius of the layer's floor and of its ceiling, in blocks from the planet's
+// centre.
+//
+// NOTE: THE LAYER IS A SHELL BETWEEN THESE TWO, not a slab between two heights
+// (batch 855). The difference is not cosmetic: a slab's far edge is a straight
+// line across the sky, and the only way to end it is to cut it, which is what the
+// old tExit clamp did. A shell ends by itself, because a ray that leaves the
+// planet's surface at a shallow angle meets the shell at a finite distance and
+// then leaves it again.
+float CloudShellInner() {
+	return CLOUD_PLANET_RADIUS + CloudLayerBottom();
+}
+
+float CloudShellOuter() {
+	return CLOUD_PLANET_RADIUS + CloudLayerTop();
 }
 
 // How much light one block of full-density cloud takes away.
@@ -324,5 +403,120 @@ bool CloudStyleIsBlocky() {
 #else
 	#define CLOUD_STYLE_BLOCKY
 #endif
+
+// Where a ray meets the layer's shell, as two distances along it.
+//
+// NOTE: THIS IS THE ONE PIECE OF GEOMETRY THE NOISE STYLES NEED AND THE BLOCKY ONE
+// DOES NOT (batch 855). A blocky cell is a cube in a slab, and a slab's entry and
+// exit are two divisions. A shell's are the roots of a quadratic, and the reason
+// to pay for them is that a shell has a far edge of its own - see the note in
+// NoiseClouds.
+//
+// `origin` is the camera's position measured from the planet's centre, `direction`
+// is the ray as a unit vector, and the two radii are CloudShellInner/Outer. The
+// result is written through the out parameters and the return value says whether
+// the ray meets the shell at all.
+//
+// ⚠️ THERE ARE THREE CASES AND THE FIRST VERSION OF THIS FUNCTION HANDLED ONE.
+// Where the camera is decides which roots bound the span, and the three answers
+// are not the same expression:
+//
+//   camera below the floor   the span is [farInner, farOuter] - the ray has to
+//                            climb to the floor before it is in the layer.
+//   camera inside the shell  the span starts at the camera and ends at whichever
+//                            comes first, the floor's near root or the ceiling's
+//                            far root.
+//   camera above the ceiling the span is [nearOuter, nearInner] when the ray
+//                            reaches the floor, and [nearOuter, farOuter] when it
+//                            does not.
+//
+// The first version used `max(nearInner, nearOuter)` to `farInner` for all three.
+// That is right for a camera below the layer and wrong for the other two: above
+// the layer it returned a span entirely BEHIND the camera, so the deck vanished
+// when the player flew over it. The three branches below are the correction, and
+// they were checked against a brute-force walk of the same ray at four camera
+// heights and ten elevations each - see _team_bfog/cloud_shell_855.py.
+//
+// NOTE: THE QUADRATIC IS SOLVED IN THE FORM THAT DOES NOT LOSE PRECISION. `b` is
+// the dot product of two vectors of length ~6.4e6, so it is ~4e13 and its square
+// is ~1.6e27 - past the 2^24 where a float stops counting in ones, but the
+// subtraction `b*b - c` is between two numbers of the same magnitude, which is the
+// case where the naive form is fine. The form that loses precision is the one that
+// subtracts two nearly equal roots, and that is not what happens here: the roots
+// are the near and far sides of a shell, which are far apart.
+bool CloudShellSpan(vec3 origin, vec3 direction, out float enter, out float exit) {
+	enter = 0.0;
+	exit = 0.0;
+
+	float b = dot(origin, direction);
+	float originSquared = dot(origin, origin);
+
+	float innerRadius = CloudShellInner();
+	float outerRadius = CloudShellOuter();
+
+	// The ceiling. A ray that misses it cannot see the layer at all.
+	float discriminantOuter = b * b - (originSquared - outerRadius * outerRadius);
+
+	if (discriminantOuter < 0.0) {
+		return false;
+	}
+
+	float rootOuter = sqrt(discriminantOuter);
+	float nearOuter = -b - rootOuter;
+	float farOuter = -b + rootOuter;
+
+	// The floor. A ray that misses it is either below the layer and never reaching
+	// it, or above it and never coming down to it.
+	float discriminantInner = b * b - (originSquared - innerRadius * innerRadius);
+
+	float nearInner = 0.0;
+	float farInner = 0.0;
+	bool meetsFloor = discriminantInner >= 0.0;
+
+	if (meetsFloor) {
+		float rootInner = sqrt(discriminantInner);
+		nearInner = -b - rootInner;
+		farInner = -b + rootInner;
+	}
+
+	if (originSquared < innerRadius * innerRadius) {
+		// Below the floor: the layer starts where the ray climbs out of the floor's
+		// sphere.
+		if (!meetsFloor) {
+			return false;
+		}
+
+		enter = farInner;
+		exit = farOuter;
+	} else if (originSquared <= outerRadius * outerRadius) {
+		// Inside the shell: it starts at the camera.
+		enter = 0.0;
+		exit = farOuter;
+
+		// NOTE: THE FLOOR'S NEAR ROOT IS AHEAD ONLY WHEN THE RAY IS GOING DOWN, and
+		// that is the case where the layer ends at the floor rather than at the
+		// ceiling.
+		if (meetsFloor && nearInner > 0.0) {
+			exit = min(exit, nearInner);
+		}
+	} else {
+		// Above the ceiling: the layer starts where the ray enters the ceiling.
+		enter = nearOuter;
+		exit = farOuter;
+
+		if (meetsFloor && nearInner > nearOuter) {
+			exit = min(exit, nearInner);
+		}
+	}
+
+	// NOTE: THE EXIT MUST BE IN FRONT OF THE CAMERA, and that is not implied by
+	// `exit > enter` when the entry is clamped to zero - a ray pointing away from
+	// the layer has both roots behind it.
+	if (exit <= enter || exit <= 0.0) {
+		return false;
+	}
+
+	return true;
+}
 
 #endif // CLOUD_SHAPE_INCLUDED

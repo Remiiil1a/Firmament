@@ -320,6 +320,11 @@ uniform vec3 cloudLightDirect;
 // The rest of the pack's cloud state. Declared only if the planar clouds are off,
 // as they declare the same uniforms when they are on - nothing includes both,
 // but a repeated declaration is an error, so the guard stays.
+//
+// ⚠️ THE NOISE STYLES NO LONGER READ THIS (batch 855). The blocky style still
+// does, and it is the reason the declaration stays: a name that is declared
+// sometimes and used always is the bug batch 853 spent a batch on, and removing
+// this one would break the blocky path in exactly that way.
 #ifndef CLOUDS_ENABLED
 	uniform float cloudFade;
 #endif
@@ -755,12 +760,65 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	float layerBottom = CloudLayerBottom();
 	float layerThickness = CloudLayerThickness();
 
-	float tBottom = (layerBottom - cameraWorldPos.y) / worldDir.y;
-	float tTop = (layerBottom + layerThickness - cameraWorldPos.y) / worldDir.y;
-	float tEnter = max(min(tBottom, tTop), 0.0);
-	float tExit = min(max(tBottom, tTop), CloudFadeEnd());
+	// ⚠️ THE LAYER IS A SHELL, NOT A SLAB (batch 855).
+	//
+	// The old geometry was `t = (layerY - camY) / dir.y`, which is where a ray
+	// crosses a horizontal PLANE. A plane has no far edge: it extends to the
+	// horizon and beyond, so the only way to stop drawing it was to cut the march
+	// at a fixed distance. That cut is what the author saw as the layer being
+	// "boxed in" - below the angle at which the cut lands, the deck simply stops,
+	// and the boundary is a line of constant elevation, which is a horizontal line
+	// on screen.
+	//
+	// A shell between two radii has a far edge of its own. A ray leaving the
+	// ground at a shallow angle meets the shell at a finite distance and leaves it
+	// again, and the angle at which that stops happening is the angle at which the
+	// ray is tangent to the shell - which is the horizon, not an arbitrary number.
+	//
+	// NOTE: THE ORIGIN IS THE CAMERA'S POSITION FROM THE PLANET'S CENTRE, and the
+	// direction is the same unit vector. The two radii are the layer's floor and
+	// ceiling, both measured from the centre - see CloudShellInner/Outer.
+	vec3 shellOrigin = vec3(0.0, CLOUD_PLANET_RADIUS + cameraWorldPos.y, 0.0);
+
+	// NOTE: THE HORIZONTAL COMPONENT IS KEPT AND THE VERTICAL ONE IS THE RAY'S
+	// OWN. The shell is a sphere around the planet's centre, so the ray's azimuth
+	// does not matter - only its elevation does. Building the direction this way
+	// keeps the dot products below to one multiply each rather than a full 3D one.
+	float horizontal = length(worldDir.xz);
+	vec3 shellDir = vec3(horizontal, worldDir.y, 0.0);
+
+	float tEnter = 0.0;
+	float tExit = 0.0;
+
+	if (!CloudShellSpan(shellOrigin, shellDir, tEnter, tExit)) {
+		return vec4(0.0);
+	}
+
+	// NOTE: THE RAY MAY START INSIDE THE SHELL, which is the case when the camera
+	// is above the layer's floor. CloudShellSpan returns a negative entry then,
+	// and the march starts at the camera rather than behind it.
+	tEnter = max(tEnter, 0.0);
 
 	if (tEnter >= tExit) {
+		return vec4(0.0);
+	}
+
+	// ⚠️ THE EARLY-OUT IS WHAT KEEPS THE SHELL AFFORDABLE (batch 855).
+	//
+	// Removing the fixed cut means rays that used to be rejected outright now
+	// march - the ones just above the horizon, whose first sample is tens of
+	// thousands of blocks away. Without this test they would cost a full march to
+	// produce a cloud that is already fainter than the eye can see. The threshold
+	// is the fade at the first sample: below one percent of full brightness there
+	// is nothing to draw.
+	//
+	// NOTE: It is the FIRST sample's fade, not the entry distance, because the
+	// fade is a length now. A ray that enters at 100000 blocks with a 30000-block
+	// fade is at 3.6% and still worth marching; one that enters at 200000 is at
+	// 0.1% and is not.
+	float fadeDistance = CloudFadeDistance();
+
+	if (exp(-tEnter / fadeDistance) < 0.01) {
 		return vec4(0.0);
 	}
 
@@ -862,7 +920,21 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 
 			// The standard front-to-back compositing: this step's contribution is
 			// what it absorbs, and what it does not absorb carries on.
-			float absorbed = 1.0 - exp(-density * stepLength * CLOUD_EXTINCTION);
+			//
+			// ⚠️ THE FADE IS APPLIED HERE, PER SAMPLE (batch 855). It used to be
+			// one number for the whole column, chosen from where the ray entered
+			// the layer - so a distant deck was uniformly dimmed rather than
+			// thinning with distance, and the number changed with the ray's
+			// elevation alone, which drew a horizontal band across the sky.
+			//
+			// NOTE: It multiplies the ABSORPTION rather than the colour, so a
+			// faded sample contributes less light AND less opacity - which is what
+			// makes the far part of the layer read as thinner cloud rather than as
+			// darker cloud. Fading the colour alone would leave a grey wall.
+			float sampleFade = exp(-distance / fadeDistance);
+
+			float absorbed = (1.0 - exp(-density * stepLength * CLOUD_EXTINCTION))
+				* sampleFade;
 
 			scattered += lit * absorbed * transmittance;
 			transmittance *= 1.0 - absorbed;
@@ -883,11 +955,18 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 		return vec4(0.0);
 	}
 
-	// The distance fade, applied to the coverage rather than to the colour, so
-	// that a distant cloud thins out instead of turning grey.
-	float fade = 1.0 - smoothstep(CloudFadeStart(), CloudFadeEnd(), tEnter);
-
-	alpha *= fade * cloudFade;
+	// NOTE: THE COLUMN-WIDE FADE IS GONE (batch 855), and so is the `cloudFade`
+	// multiplier that stood beside it.
+	//
+	// `cloudFade` is the pack's own cloud state - zero underwater, and a quarter to
+	// a half of full brightness depending on the sunrise. It was written for the
+	// vanilla-shaped clouds, where a quarter opacity is a thin veil over a sky that
+	// is already drawn. On a three-thousand-block layer it caps the whole deck at
+	// 25% opacity at noon, which is why the noise behind it always showed through:
+	// the layer could never be solid enough to hide its own aliasing.
+	//
+	// The underwater case it also covered is handled at the call site, which does
+	// not draw the layer at all when the eye is in water.
 
 	// The colour is the scattered light normalised by the coverage, because
 	// `scattered` is already premultiplied by how much was absorbed - and the

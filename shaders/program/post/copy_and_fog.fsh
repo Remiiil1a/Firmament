@@ -412,8 +412,29 @@ void main() {
 		bool cloudInFront = skyPixel;
 
 		if (!cloudInFront && abs(cloudRay.y) > 1.0e-4) {
-			float layerDistance =
-				(CloudLayerBottom() - cameraPosition.y) / cloudRay.y;
+			// ⚠️ THE LAYER'S DISTANCE IS MEASURED THE WAY THE LAYER IS DRAWN
+			// (batch 855). This used to be `(CloudLayerBottom() - cameraPosition.y)
+			// / cloudRay.y`, which is where the ray crosses a horizontal PLANE -
+			// and the noise styles no longer draw a plane, they draw a shell. The
+			// two agree to within a percent above five degrees of elevation and
+			// disagree by a quarter at one degree, which is exactly the band where
+			// the layer is faintest and the occlusion test decides whether it is
+			// drawn at all.
+			//
+			// NOTE: The blocky style still draws a slab, and for it the shell's
+			// entry is the same number to within the curvature over twelve blocks -
+			// which is nothing. So one expression serves both, and it is the one
+			// the march itself uses.
+			float layerDistance = 0.0;
+			float layerExit = 0.0;
+
+			vec3 shellOrigin = vec3(
+				0.0, CLOUD_PLANET_RADIUS + cameraPosition.y, 0.0);
+			vec3 shellDir = vec3(length(cloudRay.xz), cloudRay.y, 0.0);
+
+			if (!CloudShellSpan(shellOrigin, shellDir, layerDistance, layerExit)) {
+				layerDistance = -1.0;
+			}
 
 			// BATCH 802: THE SCENE'S DISTANCE IS MEASURED AGAINST WHICHEVER DEPTH
 			// BUFFER ACTUALLY HOLDS THE SCENE HERE.
