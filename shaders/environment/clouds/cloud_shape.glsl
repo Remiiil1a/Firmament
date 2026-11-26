@@ -110,8 +110,8 @@
 // ⚠️ THE RANGES STILL REACH SUNDIAL'S NUMBERS, so a player who wants the old look
 // can have it - the march will alias there, which is the trade the option makes.
 #define VOLUMETRIC_CLOUD_REALISTIC_HEIGHT 800 // [200 250 300 400 500 600 700 800 900 1000 1200 1400 1800 2000 2400 2800 3000]
-#define VOLUMETRIC_CLOUD_REALISTIC_THICKNESS 1500 // [80 100 120 150 200 250 300 400 500 600 800 1000 1500 2000 3000]
-#define VOLUMETRIC_CLOUD_REALISTIC_COVERAGE 0.6 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.72 0.74 0.76 0.78 0.8 0.82 0.84 0.86 0.88 0.9 0.92 0.94 0.96 0.98 1.0]
+#define VOLUMETRIC_CLOUD_REALISTIC_THICKNESS 1000 // [80 100 120 150 200 250 300 400 500 600 800 1000 1500 2000 3000]
+#define VOLUMETRIC_CLOUD_REALISTIC_COVERAGE 0.4 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.72 0.74 0.76 0.78 0.8 0.82 0.84 0.86 0.88 0.9 0.92 0.94 0.96 0.98 1.0]
 
 // How many layers of noise the cloud's SHAPE is built from, and how many more
 // carve detail into it.
@@ -137,7 +137,7 @@
 // itself grows with distance - see VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH. A ray
 // that leaves the layer early stops early, so the shallow angles cost less than
 // the cap rather than more.
-#define VOLUMETRIC_CLOUD_REALISTIC_STEPS 20 // [4 5 6 7 8 9 10 12 14 16 18 20 22 24 26 28 30 34 38 42 46 50]
+#define VOLUMETRIC_CLOUD_REALISTIC_STEPS 16 // [4 5 6 7 8 9 10 12 14 16 18 20 22 24 26 28 30 34 38 42 46 50]
 #define VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS 6 // [1 2 3 4 5 6 7 8 10 12]
 
 // How fast the view ray's step grows with distance from the camera.
@@ -206,12 +206,12 @@
 // light march pays for 2 octaves only. Raise this and watch the frame time.
 #define VOLUMETRIC_CLOUD_REALISTIC_OCTAVES 3 // [1 2 3 4 5 6 7 8]
 #define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE 2.8 // [2.0 2.2 2.4 2.6 2.8 3.0 3.2 3.4]
-#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE 0.45 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE 0.55 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
 #define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
 
 // How solid the cloud is, as a multiplier on how much light one block of it takes
 // away. Higher is more opaque and less see-through.
-#define VOLUMETRIC_CLOUD_REALISTIC_DENSITY 4.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
+#define VOLUMETRIC_CLOUD_REALISTIC_DENSITY 12.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
 
 // How far out the layer stays at full strength, in blocks.
 //
@@ -242,7 +242,7 @@
 // and the numbers will be tuned against a picture rather than against a pack.
 #define VOLUMETRIC_CLOUD_FANTASY_HEIGHT 600 // [200 300 400 500 600 700 800 1000 1200 1500 1800 2000]
 #define VOLUMETRIC_CLOUD_FANTASY_THICKNESS 400 // [100 150 200 250 300 400 500 600 800 1000 1200 1500]
-#define VOLUMETRIC_CLOUD_FANTASY_COVERAGE 0.55 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.75 0.8 0.85 0.9 0.95 1.0]
+#define VOLUMETRIC_CLOUD_FANTASY_COVERAGE 0.2 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.75 0.8 0.85 0.9 0.95 1.0]
 
 // NOTE: TWO BASE OCTAVES, NOT THREE, and the detail layer defaults to OFF. That is
 // the difference between the two styles stated as numbers: a realistic cloud is
@@ -251,7 +251,7 @@
 // point. Turning DETAIL up gives it the same raggedness the realistic style has,
 // which is available but is not what the style is for.
 
-#define VOLUMETRIC_CLOUD_FANTASY_STEPS 20 // [4 6 8 10 12 14 16 18 20 24 28 32 40 48 56 64]
+#define VOLUMETRIC_CLOUD_FANTASY_STEPS 16 // [4 6 8 10 12 14 16 18 20 24 28 32 40 48 56 64]
 #define VOLUMETRIC_CLOUD_FANTASY_LIGHT_STEPS 4 // [1 2 3 4 5 6 7 8 10 12]
 
 #define VOLUMETRIC_CLOUD_FANTASY_SCALE 1.0 // [0.25 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.4 1.7 2.0 2.4 3.0 4.0]
@@ -261,9 +261,9 @@
 // octaves because its silhouette is drawn rather than grown.
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVES 2 // [1 2 3 4 5 6 7 8]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE 2.8 // [2.0 2.2 2.4 2.6 2.8 3.0 3.2 3.4]
-#define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE 0.45 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
+#define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE 0.75 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
-#define VOLUMETRIC_CLOUD_FANTASY_DENSITY 4.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
+#define VOLUMETRIC_CLOUD_FANTASY_DENSITY 25.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
 
 // The same length as the realistic style's, for the same reason - see the note on
 // VOLUMETRIC_CLOUD_REALISTIC_FADE. It is a separate option rather than a shared one
@@ -278,7 +278,7 @@
 // step, and the cloud is a shape with a drawn boundary rather than a body of gas.
 // It is a fraction of the realistic edge width rather than a width of its own, so
 // that the two styles' edges start from the same place.
-#define VOLUMETRIC_CLOUD_FANTASY_HARDNESS 0.6 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
+#define VOLUMETRIC_CLOUD_FANTASY_HARDNESS 0.8 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
 
 // How strongly the cloud is outlined where it is thin.
 //
@@ -287,7 +287,7 @@
 // darkens is the shell of the cloud - the part where the density is on its way up
 // from nothing - so the boundary reads as a line drawn round the shape. 0.0 turns
 // it off and leaves the style as a hard-edged cumulus.
-#define VOLUMETRIC_CLOUD_FANTASY_OUTLINE 0.5 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
+#define VOLUMETRIC_CLOUD_FANTASY_OUTLINE 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
 
 // ---------------------------------------------------------------------------
 // Lighting, shared by all three styles.
