@@ -154,7 +154,7 @@
 // 0.02 is what resolves the detail field's finest octave looking up (2.78 steps
 // per feature) and the base field's finest from ten degrees up. Measured in
 // _team_bfog/cloud_sampling_857.py.
-#define VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH 0.04 // [0.0 0.005 0.01 0.015 0.02 0.03 0.04 0.06 0.08 0.1]
+#define VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH 0.06 // [0.0 0.005 0.01 0.015 0.02 0.03 0.04 0.06 0.08 0.1]
 
 // The smallest step the view ray may take, in blocks.
 //
