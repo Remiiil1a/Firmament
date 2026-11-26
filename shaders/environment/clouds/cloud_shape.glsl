@@ -204,7 +204,7 @@
 // ⚠️ THE COST IS ONE VOLUME READ PER OCTAVE PER SAMPLE. At the shipped march that is
 // about 56 reads per pixel at 3 octaves, and 128 at the option's maximum of 8. The
 // light march pays for 2 octaves only. Raise this and watch the frame time.
-#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVES 3 // [1 2 3 4 5 6 7 8]
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVES 1 // [1 2 3 4 5 6 7 8]
 #define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE 2.8 // [2.0 2.2 2.4 2.6 2.8 3.0 3.2 3.4]
 #define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE 0.45 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
 #define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
@@ -259,7 +259,7 @@
 // The same four numbers as the realistic style's, and they mean the same thing - see
 // the note there. Only the defaults differ: a fantasy cloud is built from fewer
 // octaves because its silhouette is drawn rather than grown.
-#define VOLUMETRIC_CLOUD_FANTASY_OCTAVES 2 // [1 2 3 4 5 6 7 8]
+#define VOLUMETRIC_CLOUD_FANTASY_OCTAVES 1 // [1 2 3 4 5 6 7 8]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE 2.8 // [2.0 2.2 2.4 2.6 2.8 3.0 3.2 3.4]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE 0.45 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
