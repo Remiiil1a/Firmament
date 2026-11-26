@@ -737,13 +737,19 @@ float NoiseCloudLightTransmittance(vec3 worldPos, vec3 lightWorld, int steps) {
 	float tau = 0.0;
 	float distance = 0.0;
 
+	// NOTE: THE WEIGHT IS THIS STEP'S LENGTH, NOT THE NEXT ONE'S. The loop used to
+	// grow `stepLength` before weighing the sample, so every sample was measured with
+	// the following step - and with a growth of 1.8 that made the whole optical depth
+	// 1.8 times too large, darkening the interior of every cloud. Sundial-Lite weighs
+	// and then grows (Cloud.glsl:183-194), which is also the physically sane order.
 	for (int i = 0; i < steps; i++) {
 		distance += stepLength;
-		stepLength *= 1.8;
 
 		vec3 samplePos = worldPos + lightWorld * distance;
 
 		tau += CloudDensityCoarse(samplePos) * stepLength;
+
+		stepLength *= 1.8;
 	}
 
 	// Sundial's response, and it is the square root rather than the exponent that makes
