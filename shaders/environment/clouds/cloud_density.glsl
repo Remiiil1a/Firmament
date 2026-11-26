@@ -308,8 +308,8 @@ const float CLOUD_DETAIL_SPAN = 12800.0;
 // higher median (0.696 against 0.569 for one read) because it averages three reads, so
 // the same cut would leave almost no sky clear. 0.68 with coverage 0.6 gives 0.56,
 // which is the value the CPU prototype was tuned at.
-const float CLOUD_EDGE_BASE = 0.68;
-const float CLOUD_EDGE_COVERAGE_GAIN = 0.2;
+const float CLOUD_EDGE_BASE = 0.89;
+const float CLOUD_EDGE_COVERAGE_GAIN = 0.29;
 
 // The top of the octave sum's own range, which is NOT 1.0 and must not be assumed to be.
 //
