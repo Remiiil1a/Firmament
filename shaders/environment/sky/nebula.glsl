@@ -158,7 +158,11 @@
 	#endif
 #endif
 
-#ifdef NEBULA
+// ⚠️ UNCONDITIONAL, AND THAT IS THE FIX: five programs call SkyNebula, and a
+// guard here removes the NAME while they stay. The option is tested inside the
+// body below instead - see the note there. This is the file's own rule, which it
+// states at :207 and then broke one level up.
+#if 1
 	// The clock the drift runs on.
 	//
 	// ⚠️ `worldTime` and `worldDay` rather than `frameTimeCounter`, and the
@@ -208,7 +212,8 @@
 		//
 		// An option that guards a function has to be tested where the function is
 		// DEFINED, and it has to remove the body rather than skip it.
-		#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+		#if defined(EXTERNALLY_DEFINED_UNIFORMS) || !defined(NEBULA)
+			// No uniforms from outside the pack (Voxy), or the nebula switched off.
 			return vec3(0.0);
 		#else
 
