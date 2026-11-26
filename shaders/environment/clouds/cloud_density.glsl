@@ -342,7 +342,7 @@ const float CLOUD_RAMP_FRACTION = 0.5;
 // reference construction does, and the reason is that the shape already has its own
 // vertical structure from the volume. The gradient's job is now only to make the
 // deck flat at the bottom and rounded at the top.
-const float CLOUD_BOTTOM_RAMP = 0.08;
+const float CLOUD_BOTTOM_RAMP = 0.30;
 const float CLOUD_TOP_START = 0.55;
 
 // How hard the detail erodes the edge.
