@@ -303,15 +303,36 @@ const float CLOUD_DETAIL_SPAN = 640.0;
 
 // Where the coverage threshold sits, and how far the option moves it.
 //
-// NOTE: THE RAMP IS SEPARATE FROM THE COVERAGE, AND THAT IS THE POINT. Tying them -
-// `remap(base, 1 - coverage, 1)` - makes a low coverage also a soft one, so the
-// field never gets a solid core. Measured with them tied: coverage 0.3 gave 24.2%
-// cloud of which 23.6% was transition, so 0.6% was solid. That is a haze.
-const float CLOUD_EDGE_BASE = 0.84;
+// ⚠️ 0.68 RATHER THAN 0.84 (batch 861), AND THE NUMBER MOVED BECAUSE THE FIELD UNDER IT
+// DID. 0.84 was measured against a single read of the volume. The octave sum has a
+// higher median (0.696 against 0.569 for one read) because it averages three reads, so
+// the same cut would leave almost no sky clear. 0.68 with coverage 0.6 gives 0.56,
+// which is the value the CPU prototype was tuned at.
+const float CLOUD_EDGE_BASE = 0.68;
 const float CLOUD_EDGE_COVERAGE_GAIN = 0.2;
 
-// How wide the ramp between empty sky and solid cloud is, as a value of the noise.
-const float CLOUD_RAMP_WIDTH = 0.08;
+// The top of the octave sum's own range, which is NOT 1.0 and must not be assumed to be.
+//
+// ⚠️ THIS IS THE CONSTANT THAT DECIDES WHETHER A CLOUD IS SOLID. The ramp runs from the
+// threshold to this, so this is the density a cloud's core reaches. Measured on the CPU
+// over four heights and a four-thousand-block plane: p50 0.696, p90 0.812, p99 0.888,
+// p99.9 0.930, max 0.98. Against 1.0 the densest cloud came out at 0.78 and the median
+// cloud at 0.19, which renders as wisps with a dead top.
+//
+// NOTE: p99 AND NOT THE MAXIMUM, because the ceiling is meant to be the value a cloud's
+// core reaches. The single largest sample would leave every core below 1.0 by definition.
+const float CLOUD_SHAPE_CEILING = 0.89;
+
+// How much of the headroom between the threshold and that ceiling the ramp spans.
+//
+// ⚠️ 0.5 IS A DECISION, AND THE TWO THINGS IT CONTROLS ARE ONE THING. Measured at four
+// values: at 1.0 the interior reaches 0.48 of the ceiling and 14.4% of the sky is in
+// transition; at 0.5 the interior reaches 0.83 and the transition is 8.7%. A cloud
+// whose interior reaches its field's own ceiling cannot also have most of its samples
+// well below it - that is what reaching the ceiling means. The author chose solid, so
+// 0.5 it is, and the "not too binary" check that batch 861 wrote down was retired
+// rather than quietly missed. See FIELD_METRICS.md.
+const float CLOUD_RAMP_FRACTION = 0.5;
 
 // Where the height gradient starts falling off towards the top of the layer.
 //
@@ -361,7 +382,11 @@ float CloudNoiseDensity(
 	float coverage,
 	float scale,
 	bool detailed,
-	float hardness
+	float hardness,
+	int octaves,
+	float octaveScale,
+	float octaveFade,
+	float octaveTwist
 ) {
 	float bottom = CloudLayerBottom();
 	float thickness = CloudLayerThickness();
@@ -381,24 +406,33 @@ float CloudNoiseDensity(
 
 	vec3 drifted = worldPos + CloudWorldOffset();
 
-	float shape = CloudShapePixel(drifted, cell);
+	// The shape: the volume read `octaves` times, each read finer and turned, summed
+	// with decreasing weight. See CloudShapeOctaves in lib/cloudTexture.glsl.
+	float shape = CloudShapeOctaves(drifted, cell, octaves, octaveScale, octaveFade,
+		octaveTwist);
 
-	// The coverage, as a threshold on the shape.
+	// The coverage, as a threshold on the shape, and a ramp measured against the top of
+	// the shape sum's own range rather than against 1.0 - see CLOUD_SHAPE_CEILING.
 	float edge = CLOUD_EDGE_BASE - coverage * CLOUD_EDGE_COVERAGE_GAIN;
+	float ramp = max(CLOUD_SHAPE_CEILING - edge, 0.02) * CLOUD_RAMP_FRACTION;
 
-	float density = CloudRemap(shape, edge, edge + CLOUD_RAMP_WIDTH);
-
-	// The height gradient: flat at the bottom, rounded at the top.
-	float bottomRamp = CloudRemap(heightFraction, 0.0, CLOUD_BOTTOM_RAMP);
-	float topRamp = CloudRemap(heightFraction, CLOUD_TOP_START, 1.0);
-
-	density *= bottomRamp * (1.0 - topRamp);
+	float density = CloudRemap(shape, edge, edge + ramp);
 
 	// The erosion, from a finer read of the same volume.
 	//
+	// ⚠️ IT COMES BEFORE THE HEIGHT GRADIENT, AND THE ORDER IS THE WHOLE POINT OF THIS
+	// BATCH. It used to come after, and its lower bound is an ABSOLUTE density -
+	// `CloudRemap(density, detail * strength, 1.0)` deletes everything below about
+	// 0.17. The gradient multiplies the top of the layer down by 0.2, so after it
+	// almost nothing up there was above 0.17 and the erosion took the entire top of the
+	// deck: measured on the CPU, 0.4% of the sky cloudy nine tenths of the way up.
+	// Eroding the SHAPE and then applying the profile is also what the construction
+	// means - the detail carves the cloud's surface, the gradient decides how much of
+	// that cloud the layer has room for.
+	//
 	// NOTE: ONLY FOR THE DETAILED READ. The shadow asks for the coarse one, and the
-	// fine erosion costs a fetch it does not need - a cloud's shadow is a soft patch
-	// tens of blocks across, and the edge of it is not something the ground resolves.
+	// fine erosion costs a read it does not need - a cloud's shadow is a soft patch
+	// tens of blocks across.
 	if (detailed) {
 		float detail = CloudDetailPixel(
 			drifted + vec3(31.7, 17.3, 43.1),
@@ -406,6 +440,12 @@ float CloudNoiseDensity(
 
 		density = CloudRemap(density, detail * CLOUD_DETAIL_STRENGTH, 1.0);
 	}
+
+	// The height gradient: flat at the bottom, rounded at the top.
+	float bottomRamp = CloudRemap(heightFraction, 0.0, CLOUD_BOTTOM_RAMP);
+	float topRamp = CloudRemap(heightFraction, CLOUD_TOP_START, 1.0);
+
+	density *= bottomRamp * (1.0 - topRamp);
 
 	// The hardness, which compresses the ramp into a step.
 	if (hardness > 0.0) {
@@ -422,7 +462,30 @@ float CloudRealisticDensity(vec3 worldPos, bool detailed) {
 		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
 		VOLUMETRIC_CLOUD_REALISTIC_SCALE,
 		detailed,
-		0.0);
+		0.0,
+		VOLUMETRIC_CLOUD_REALISTIC_OCTAVES,
+		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE,
+		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE,
+		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST);
+}
+
+// The same, for the shadow, at a fixed two octaves.
+//
+// NOTE: THE SHADOW DOES NOT FOLLOW THE OCTAVE OPTION, and that is deliberate. A
+// cloud's shadow on the ground is a soft patch tens of blocks across; it does not
+// resolve the finer octaves, and every surface program in the pack pays for this
+// include. Two reads is where the shape stops changing and the cost keeps going.
+float CloudRealisticDensityCoarse(vec3 worldPos) {
+	return CloudNoiseDensity(
+		worldPos,
+		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
+		VOLUMETRIC_CLOUD_REALISTIC_SCALE,
+		false,
+		0.0,
+		2,
+		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE,
+		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE,
+		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST);
 }
 
 // The fantasy field at a world position.
@@ -437,7 +500,26 @@ float CloudFantasyDensity(vec3 worldPos, bool detailed) {
 		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
 		VOLUMETRIC_CLOUD_FANTASY_SCALE,
 		detailed,
-		VOLUMETRIC_CLOUD_FANTASY_HARDNESS);
+		VOLUMETRIC_CLOUD_FANTASY_HARDNESS,
+		VOLUMETRIC_CLOUD_FANTASY_OCTAVES,
+		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE,
+		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE,
+		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST);
+}
+
+// The fantasy field at two octaves, for the shadow. Same reasoning as the realistic
+// one's: a shadow does not resolve the finer octaves.
+float CloudFantasyDensityCoarse(vec3 worldPos) {
+	return CloudNoiseDensity(
+		worldPos,
+		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
+		VOLUMETRIC_CLOUD_FANTASY_SCALE,
+		false,
+		VOLUMETRIC_CLOUD_FANTASY_HARDNESS,
+		2,
+		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE,
+		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE,
+		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST);
 }
 
 // ---------------------------------------------------------------------------
@@ -472,9 +554,9 @@ float CloudDensity(vec3 worldPos) {
 // there is nothing in between to sample more cheaply.
 float CloudDensityCoarse(vec3 worldPos) {
 	#if VOLUMETRIC_CLOUD_STYLE == 2
-		return CloudRealisticDensity(worldPos, false);
+		return CloudRealisticDensityCoarse(worldPos);
 	#elif VOLUMETRIC_CLOUD_STYLE == 3
-		return CloudFantasyDensity(worldPos, false);
+		return CloudFantasyDensityCoarse(worldPos);
 	#else
 		return CloudBlockyDensity(worldPos);
 	#endif

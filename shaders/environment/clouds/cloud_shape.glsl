@@ -183,6 +183,32 @@
 // so larger is bigger clouds and fewer of them.
 #define VOLUMETRIC_CLOUD_REALISTIC_SCALE 1.0 // [0.25 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.4 1.7 2.0 2.4 3.0 4.0]
 
+// ⚠️ THE OCTAVE OPTIONS ARE BACK (batch 861), AND THEY WERE DELETED ON A MISREADING.
+// Batch 859 replaced the 2D noise with a 64-cubed volume and deleted the octave
+// options on the theory that baking the octaves into the texture made them fixed.
+// It does not: a volume fixes the FREQUENCIES INSIDE IT, not how many times the
+// volume is read, and the read count is what these options are. Sundial's own loop
+// reads the SAME texture every iteration and only changes the coordinate.
+//
+// NOTE: WHAT EACH ONE DOES, because they are not interchangeable:
+//
+//   OCTAVES   how many times the volume is read. 1 is a single read - the field
+//             batch 860 shipped - and each extra read adds a finer scale.
+//   SCALE     how much finer each read is than the last, on all three axes.
+//   FADE      how much weight each read carries, relative to the one before it.
+//   TWIST     how far each read is rotated about the vertical. ⚠️ THIS IS THE ONE
+//             THAT BREAKS THE REPEAT: the volume tiles every 1600 blocks, and three
+//             reads at different angles share no translation symmetry, so the sum
+//             has no period there. Set it to 0 and the measured repeat goes back up.
+//
+// ⚠️ THE COST IS ONE VOLUME READ PER OCTAVE PER SAMPLE. At the shipped march that is
+// about 56 reads per pixel at 3 octaves, and 128 at the option's maximum of 8. The
+// light march pays for 2 octaves only. Raise this and watch the frame time.
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVES 3 // [1 2 3 4 5 6 7 8]
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE 2.8 // [2.0 2.2 2.4 2.6 2.8 3.0 3.2 3.4]
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE 0.45 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
+
 // How solid the cloud is, as a multiplier on how much light one block of it takes
 // away. Higher is more opaque and less see-through.
 #define VOLUMETRIC_CLOUD_REALISTIC_DENSITY 4.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
@@ -229,6 +255,14 @@
 #define VOLUMETRIC_CLOUD_FANTASY_LIGHT_STEPS 4 // [1 2 3 4 5 6 7 8 10 12]
 
 #define VOLUMETRIC_CLOUD_FANTASY_SCALE 1.0 // [0.25 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.4 1.7 2.0 2.4 3.0 4.0]
+
+// The same four numbers as the realistic style's, and they mean the same thing - see
+// the note there. Only the defaults differ: a fantasy cloud is built from fewer
+// octaves because its silhouette is drawn rather than grown.
+#define VOLUMETRIC_CLOUD_FANTASY_OCTAVES 2 // [1 2 3 4 5 6 7 8]
+#define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE 2.8 // [2.0 2.2 2.4 2.6 2.8 3.0 3.2 3.4]
+#define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE 0.45 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
+#define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
 #define VOLUMETRIC_CLOUD_FANTASY_DENSITY 4.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
 
 // The same length as the realistic style's, for the same reason - see the note on

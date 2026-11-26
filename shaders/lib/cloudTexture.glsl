@@ -139,4 +139,69 @@ float CloudDetailPixel(vec3 worldPos, float cellSize) {
 	return noise.g * 0.625 + noise.b * 0.25 + noise.a * 0.125;
 }
 
+// The shape, summed over octaves: each read finer, lighter in weight, and rotated.
+//
+// ⚠️ THIS IS BATCH 861'S SHAPE CHANGE, AND THE VOLUME IS UNCHANGED BY IT. A baked
+// volume fixes the Worley frequencies inside it; it does not fix how many times the
+// volume is READ, and the octave count is the read count. That distinction is what
+// batch 859 got wrong when it deleted the octave options - see the note in
+// environment/clouds/cloud_shape.glsl.
+//
+// EACH OCTAVE DOES THREE THINGS TO THE COORDINATE, and each one is load-bearing:
+//
+//   scaled up     `position = -position * scale` - finer along all THREE axes. Finer
+//                 along y is what fixed the vertical structure: the reads differ
+//                 between two heights, so the field stops being an extrusion.
+//   negated       the same line. It reflects the read through the origin, so the next
+//                 octave enters the volume from the opposite corner instead of growing
+//                 out of the same lattice points.
+//   rotated       about the vertical, by an angle that differs per octave. THIS is
+//                 what breaks the volume's repeat: a lattice only decorrelates once it
+//                 has been shifted a quarter of its own period, but any rotation that
+//                 is not a multiple of 90 degrees maps it onto a different one. Three
+//                 lattices at different angles share no translation symmetry at all.
+//
+// NOTE: THE ROTATION IS ADVANCED BY COMPLEX MULTIPLICATION, not by a sin and a cos per
+// octave: two transcendentals per CALL rather than two per octave. The angles are
+// `twist, 2*twist, 3*twist...`, and multiplying by (cos twist, sin twist) walks them.
+//
+// NOTE: THE SUM IS NORMALISED BY ITS WEIGHT SUM. Without it the field would span 0 to
+// about 1.65 and every threshold downstream, including the coverage option, would mean
+// something else. Sundial normalises for the same reason.
+float CloudShapeOctaves(vec3 worldPos, float cellSize, int octaves,
+	float octaveScale, float octaveFade, float twist) {
+	float total = 0.0;
+	float weight = 1.0;
+	float weightSum = 0.0;
+
+	float twistCos = cos(twist);
+	float twistSin = sin(twist);
+
+	// The first octave is rotated as well: it carries most of the weight, so leaving
+	// it axis aligned would leave its own lattice repeating with the field behind it.
+	float cosA = twistCos;
+	float sinA = twistSin;
+
+	vec3 position = worldPos;
+
+	for (int octave = 0; octave < octaves; octave++) {
+		vec3 turned = vec3(position.x * cosA - position.z * sinA,
+			position.y,
+			position.x * sinA + position.z * cosA);
+
+		total += CloudShapePixel(turned, cellSize) * weight;
+		weightSum += weight;
+
+		position = -position * octaveScale;
+		weight *= octaveFade;
+
+		float nextCos = cosA * twistCos - sinA * twistSin;
+		sinA = cosA * twistSin + sinA * twistCos;
+		cosA = nextCos;
+	}
+
+	// A zero count would otherwise divide by zero; the caller's option starts at 1.
+	return total / max(weightSum, 1.0e-5);
+}
+
 #endif // CLOUD_TEXTURE_INCLUDED
