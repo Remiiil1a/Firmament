@@ -869,8 +869,8 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	//
 	// NOTE: THE DISTANCE IS MEASURED FROM THE CAMERA, not from the layer's entry.
 	// That is what makes the near part of the cloud finer than the far part.
-	float stepGrowth = VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH;
-	float minStep = VOLUMETRIC_CLOUD_REALISTIC_MIN_STEP;
+	float stepGrowth = VOLUMETRIC_CLOUD_STEP_GROWTH;
+	float minStep = VOLUMETRIC_CLOUD_MIN_STEP;
 
 	#if VOLUMETRIC_CLOUD_STYLE != 2
 		// NOTE: THE FANTASY STYLE KEEPS THE OLD POLICY, and that is deliberate
@@ -888,7 +888,7 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	// the same alias rather than a sequence of different ones - the noise is
 	// permanent instead of something the filter removes. See lib/cloudDither.glsl.
 	float dither = CloudDither(gl_FragCoord.xy,
-		VOLUMETRIC_CLOUD_REALISTIC_DITHER != 0);
+		VOLUMETRIC_CLOUD_DITHER_TEMPORAL != 0);
 
 	// The phase, computed once for the whole ray: the angle between the light and
 	// the view does not change along it.

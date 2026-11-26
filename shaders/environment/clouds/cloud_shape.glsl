@@ -134,7 +134,7 @@
 // ⚠️ THE VIEW COUNT IS A CAP NOW, NOT A DIVISOR (batch 857). It used to be the
 // number the segment was divided by, so every ray took exactly this many steps
 // whatever it crossed. It is now the most steps a ray may take, and the step
-// itself grows with distance - see VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH. A ray
+// itself grows with distance - see VOLUMETRIC_CLOUD_STEP_GROWTH. A ray
 // that leaves the layer early stops early, so the shallow angles cost less than
 // the cap rather than more.
 #define VOLUMETRIC_CLOUD_REALISTIC_STEPS 16 // [4 5 6 7 8 9 10 12 14 16 18 20 22 24 26 28 30 34 38 42 46 50]
@@ -154,7 +154,7 @@
 // 0.02 is what resolves the detail field's finest octave looking up (2.78 steps
 // per feature) and the base field's finest from ten degrees up. Measured in
 // _team_bfog/cloud_sampling_857.py.
-#define VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH 0.06 // [0.0 0.005 0.01 0.015 0.02 0.03 0.04 0.06 0.08 0.1]
+#define VOLUMETRIC_CLOUD_STEP_GROWTH 0.06 // [0.0 0.005 0.01 0.015 0.02 0.03 0.04 0.06 0.08 0.1]
 
 // The smallest step the view ray may take, in blocks.
 //
@@ -163,7 +163,7 @@
 // into the deck - does not take thousands of sub-block steps. At the shipped layer
 // height it is never reached, because the layer's floor is 500 blocks away and
 // `distance * growth` is already 10 blocks there.
-#define VOLUMETRIC_CLOUD_REALISTIC_MIN_STEP 4.0 // [1.0 2.0 3.0 4.0 6.0 8.0 12.0 16.0]
+#define VOLUMETRIC_CLOUD_MIN_STEP 4.0 // [1.0 2.0 3.0 4.0 6.0 8.0 12.0 16.0]
 
 // Whether the march's first sample is offset per frame as well as per pixel.
 //
@@ -177,7 +177,7 @@
 // resolve turned off would see the dither move as flicker. The pack cannot ask
 // whether that resolve is on - the `TAA` macro is defined in lib/taa.glsl, which
 // this program does not include - so the player is asked instead.
-#define VOLUMETRIC_CLOUD_REALISTIC_DITHER 1 // [0 1]
+#define VOLUMETRIC_CLOUD_DITHER_TEMPORAL 1 // [0 1]
 
 // How large the cloud masses are. This is a multiplier on the noise's frequency,
 // so larger is bigger clouds and fewer of them.
