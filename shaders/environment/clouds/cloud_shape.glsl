@@ -138,7 +138,7 @@
 // that leaves the layer early stops early, so the shallow angles cost less than
 // the cap rather than more.
 #define VOLUMETRIC_CLOUD_REALISTIC_STEPS 20 // [4 5 6 7 8 9 10 12 14 16 18 20 22 24 26 28 30 34 38 42 46 50]
-#define VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS 4 // [1 2 3 4 5 6 7 8 10 12]
+#define VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS 6 // [1 2 3 4 5 6 7 8 10 12]
 
 // How fast the view ray's step grows with distance from the camera.
 //

@@ -728,11 +728,17 @@ float CloudPowder(float density) {
 float NoiseCloudLightTransmittance(vec3 worldPos, vec3 lightWorld, int steps) {
 	float thickness = CloudLayerThickness();
 
-	// The first step is 6% of the layer and each one grows by 1.8, so four steps reach
-	// 1,069 blocks of a 1,500-block layer - 71%. It used to be 2% and x1.6, which
-	// reached 278: 82% of the cloud was never looked at, so the optical depth came out
-	// nearly the same everywhere and no cloud had a shaded side.
-	float stepLength = thickness * 0.06;
+	// ⚠️ THIS IS HOW THE SHADED UNDERSIDE IS BUILT, so its reach is the whole point.
+	// A cloud seen from below is lit only by light that has come through the cloud
+	// above it, and that is a long path: with four samples reaching 71% of the layer
+	// the underside got the average of four points and read evenly lit, which the eye
+	// reads as thin - while the same cloud seen from above, where the sun arrives almost
+	// directly, looked right.
+	//
+	// Six steps from 10% of the layer growing by 1.8 reach 413% of it, so nothing past
+	// the near shell is missed. Sundial-Lite spends five samples here
+	// (settings/CloudSettings.glsl:17) - the count is not the difference, the reach is.
+	float stepLength = thickness * 0.10;
 
 	float tau = 0.0;
 	float distance = 0.0;
