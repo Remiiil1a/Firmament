@@ -892,7 +892,7 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 
 	// The phase, computed once for the whole ray: the angle between the light and
 	// the view does not change along it.
-	float cosTheta = dot(lightWorld, -worldDir);
+	float cosTheta = dot(lightWorld, worldDir);
 	float phase = CloudPhase(cosTheta, CLOUD_PHASE_G);
 
 	// NOTE: THE PHASE IS FADED TO ISOTROPIC AS THE LIGHT CROSSES THE HORIZON, and
@@ -959,7 +959,8 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 			// questions: the phase says how much of the sun this ANGLE sees, and
 			// the powder says how much of it this DEPTH lets through.
 			vec3 direct = cloudLightDirect * phase * powder
-				* mix(CLOUD_TRANSMITTANCE_FLAT, multiple, CLOUD_MULTIPLE_SCATTER);
+				* (CLOUD_TRANSMITTANCE_FLAT
+				+ multiple * CLOUD_MULTIPLE_SCATTER);
 
 			vec3 lit = layerLight * (
 				cloudLightAmbient * mix(0.55, 1.0, vertical) + direct);
