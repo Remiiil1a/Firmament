@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 876]
+option.PBR_DEBUG=Material debug view [build 877]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1605,8 +1605,6 @@ option.VOLUMETRIC_CLOUD_BLOCKY_STEPS.comment=How many cloud cells the view ray m
 	limits how far a shallow ray sees towards the horizon. Lower it first if the \
 	layer costs too much, raise it if distant clouds end abruptly.
 
-option.CLOUD_SHADOW_AMOUNT=Cloud shadow strength
-option.CLOUD_SHADOW_AMOUNT.comment=How heavy the shadow the cloud layer casts \
 	on the ground is, where 0 casts none. It multiplies the sunlight, so it dims \
 	only the direct light a cloud stands in front of - not the emissive surfaces \
 	and not the reflections. It is a coarse shadow: the layer is twelve blocks \

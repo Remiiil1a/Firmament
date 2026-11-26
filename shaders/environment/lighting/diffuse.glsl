@@ -40,8 +40,6 @@
 // the march into every surface program costs a noise fetch none of them makes;
 // with the cut, this file gets the transmittance and the march stays in the one
 // program that draws the layer. See /environment/clouds/cloud_shadow.glsl.
-#define CLOUD_SHADOW_ONLY
-#include "/environment/clouds/cloud_shadow.glsl"
 
 // Whether to use the new direct lighting model with atmospheric scattering.
 #define MINISHITA_LIGHTING
@@ -1244,9 +1242,6 @@ float DirectLighting(
 	// pack's worldLightVector - see the note on CloudShadowTransmittance. The
 	// world vector is this one put through the inverse of the camera's matrix,
 	// and that inverse is not quite its inverse while the view is bobbing.
-	directLightStrength *= CloudShadowTransmittance(
-		fragment.fieldWorldPos + cameraPosition,
-		shadowLightPosition);
 
 	return directLightStrength;
 }

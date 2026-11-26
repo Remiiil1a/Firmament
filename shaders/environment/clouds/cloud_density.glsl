@@ -177,14 +177,6 @@ bool CloudDimension() {
 		&& !EndDimension();
 }
 
-// Whether the cloud shadow belongs in the dimension the player is in.
-//
-// NOTE: ASKED THROUGH THE PACK'S OWN PREDICATES, NOT THROUGH `dimension` (batch
-// 848). See the note on CloudDimension above for why the two tests are not the
-// same one.
-bool CloudShadowDimension() {
-	return !EndDimension() && !NetherDimension();
-}
 
 // A linear remap that clamps, which is the one operation the field below is built
 // out of.
