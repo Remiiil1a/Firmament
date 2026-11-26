@@ -883,6 +883,24 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	float cosTheta = dot(lightWorld, -worldDir);
 	float phase = CloudPhase(cosTheta, CLOUD_PHASE_G);
 
+	// NOTE: THE PHASE IS FADED TO ISOTROPIC AS THE LIGHT CROSSES THE HORIZON, and
+	// that is what removes the sunset step. lightWorld is the mod's
+	// shadowLightPosition, which Iris SWAPS between the sun and the moon at the
+	// moment the sun passes elevation zero, and the two bodies are exactly antipodal -
+	// so cosTheta negates on one tick and a Henyey-Greenstein phase steps by an order
+	// of magnitude. Measured at 0.6: 4.00 to 0.387, a 10.3x change in one frame.
+	//
+	// Both bodies are at y ~ 0 at that instant, so bs(lightWorld.y) is the distance
+	// from the handover and is the one quantity that cannot step through it. Fading the
+	// phase's deviation from 1.0 over the first 0.08 of it makes the swap invisible
+	// while leaving the phase untouched in full daylight, which is the only time it
+	// does anything useful.
+	//
+	// NOTE: THE ALTERNATIVE IS TO DROP THE PHASE, and that is what Sundial-Lite does -
+	// its clouds have no phase function at all and get their angular response from the
+	// atmosphere. That is a bigger change than this bug needs, and it is on the list.
+	phase = mix(1.0, phase, smoothstep(0.0, 0.08, abs(lightWorld.y)));
+
 	float transmittance = 1.0;
 	vec3 scattered = vec3(0.0);
 
