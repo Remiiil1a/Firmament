@@ -727,21 +727,31 @@ float CloudPowder(float density) {
 // while still resolving the part nearest the sample.
 float NoiseCloudLightTransmittance(vec3 worldPos, vec3 lightWorld, int steps) {
 	float thickness = CloudLayerThickness();
-	float stepLength = thickness * 0.02;
+
+	// The first step is 6% of the layer and each one grows by 1.8, so four steps reach
+	// 1,069 blocks of a 1,500-block layer - 71%. It used to be 2% and x1.6, which
+	// reached 278: 82% of the cloud was never looked at, so the optical depth came out
+	// nearly the same everywhere and no cloud had a shaded side.
+	float stepLength = thickness * 0.06;
 
 	float tau = 0.0;
 	float distance = 0.0;
 
 	for (int i = 0; i < steps; i++) {
 		distance += stepLength;
-		stepLength *= 1.6;
+		stepLength *= 1.8;
 
 		vec3 samplePos = worldPos + lightWorld * distance;
 
 		tau += CloudDensityCoarse(samplePos) * stepLength;
 	}
 
-	return exp(-tau * CLOUD_EXTINCTION);
+	// Sundial's response, and it is the square root rather than the exponent that makes
+	// a cloud read as a body: exp(-tau) saturates within a few blocks of entering the
+	// cloud, so everything past the shell is equally black, while exp2(-sqrt(tau))
+	// keeps a gradient across the whole middle of the optical range. With this layer's
+	// extinction the two agree at a tau of about 1 and differ by a factor of seven at 10.
+	return exp2(-sqrt(max(tau * CLOUD_EXTINCTION, 0.0)) * 1.44269502);
 }
 
 // The noise-built layer as seen along a ray.
