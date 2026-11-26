@@ -109,8 +109,8 @@
 //
 // ⚠️ THE RANGES STILL REACH SUNDIAL'S NUMBERS, so a player who wants the old look
 // can have it - the march will alias there, which is the trade the option makes.
-#define VOLUMETRIC_CLOUD_REALISTIC_HEIGHT 500 // [200 250 300 400 500 600 700 800 900 1000 1200 1400 1800 2000 2400 2800 3000]
-#define VOLUMETRIC_CLOUD_REALISTIC_THICKNESS 200 // [80 100 120 150 200 250 300 400 500 600 800 1000 1500 2000 3000]
+#define VOLUMETRIC_CLOUD_REALISTIC_HEIGHT 800 // [200 250 300 400 500 600 700 800 900 1000 1200 1400 1800 2000 2400 2800 3000]
+#define VOLUMETRIC_CLOUD_REALISTIC_THICKNESS 1500 // [80 100 120 150 200 250 300 400 500 600 800 1000 1500 2000 3000]
 #define VOLUMETRIC_CLOUD_REALISTIC_COVERAGE 0.6 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.72 0.74 0.76 0.78 0.8 0.82 0.84 0.86 0.88 0.9 0.92 0.94 0.96 0.98 1.0]
 
 // How many layers of noise the cloud's SHAPE is built from, and how many more
@@ -137,7 +137,7 @@
 // itself grows with distance - see VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH. A ray
 // that leaves the layer early stops early, so the shallow angles cost less than
 // the cap rather than more.
-#define VOLUMETRIC_CLOUD_REALISTIC_STEPS 16 // [4 5 6 7 8 9 10 12 14 16 18 20 22 24 26 28 30 34 38 42 46 50]
+#define VOLUMETRIC_CLOUD_REALISTIC_STEPS 20 // [4 5 6 7 8 9 10 12 14 16 18 20 22 24 26 28 30 34 38 42 46 50]
 #define VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS 4 // [1 2 3 4 5 6 7 8 10 12]
 
 // How fast the view ray's step grows with distance from the camera.
@@ -154,7 +154,7 @@
 // 0.02 is what resolves the detail field's finest octave looking up (2.78 steps
 // per feature) and the base field's finest from ten degrees up. Measured in
 // _team_bfog/cloud_sampling_857.py.
-#define VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH 0.02 // [0.0 0.005 0.01 0.015 0.02 0.03 0.04 0.06 0.08 0.1]
+#define VOLUMETRIC_CLOUD_REALISTIC_STEP_GROWTH 0.01 // [0.0 0.005 0.01 0.015 0.02 0.03 0.04 0.06 0.08 0.1]
 
 // The smallest step the view ray may take, in blocks.
 //

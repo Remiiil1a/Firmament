@@ -291,7 +291,7 @@ float CloudBlockyDensity(vec3 worldPos) {
 // NOTE: THIS IS THE CLOUD'S SIZE, not the layer's. At 1600 blocks one cell of the
 // volume is 25 blocks and a Worley lobe is about 190, which is a cumulus. It was
 // 1000 for the first render and that repeated visibly inside a 1400-block window.
-const float CLOUD_SHAPE_SPAN = 8000.0;
+const float CLOUD_SHAPE_SPAN = 32000.0;
 
 // The same for the detail read, which is finer.
 //
@@ -299,7 +299,7 @@ const float CLOUD_SHAPE_SPAN = 8000.0;
 // cell - which is below a march step, and the top of the layer rendered as speckle.
 // At 2.5 it spans 640 blocks, ten blocks per cell: fine enough to carve an edge,
 // coarse enough to survive being sampled sixteen times across the layer.
-const float CLOUD_DETAIL_SPAN = 3200.0;
+const float CLOUD_DETAIL_SPAN = 12800.0;
 
 // Where the coverage threshold sits, and how far the option moves it.
 //
