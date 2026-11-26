@@ -218,7 +218,7 @@
 //
 // How much of the bounces are used, against the flat transmittance the layer
 // applies on its own. At zero this is the layer as it was.
-#define CLOUD_MULTIPLE_SCATTER 0.5 // [0.0 0.25 0.5 0.75 1.0]
+#define CLOUD_MULTIPLE_SCATTER 1.0 // [0.0 0.25 0.5 0.75 1.0]
 
 // How many bounces to add up.
 #define CLOUD_MULTIPLE_SCATTER_OCTAVES 2 // [1 2 3]
@@ -290,7 +290,7 @@ float CloudMultipleScatter(float transmittance) {
 // What it costs is the difference between a thick cloud and a thin one: every
 // cell is now lit by the same amount of light regardless of what stands between
 // it and the sun. That is a flatter layer than before, deliberately.
-#define CLOUD_TRANSMITTANCE_FLAT 1.00 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
+#define CLOUD_TRANSMITTANCE_FLAT 0.10 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
 
 // ⚠️ BATCH 822 REMOVED A `frameTimeCounter` DECLARATION THAT STOOD HERE. The
 // layer no longer reads it - it runs on the world's clock now, see CloudTime -
