@@ -295,36 +295,63 @@ const float CLOUD_DETAIL_SPAN = 12800.0;
 
 // Where the coverage threshold sits, and how far the option moves it.
 //
-// ⚠️ 0.68 RATHER THAN 0.84 (batch 861), AND THE NUMBER MOVED BECAUSE THE FIELD UNDER IT
-// DID. 0.84 was measured against a single read of the volume. The octave sum has a
-// higher median (0.696 against 0.569 for one read) because it averages three reads, so
-// the same cut would leave almost no sky clear. 0.68 with coverage 0.6 gives 0.56,
-// which is the value the CPU prototype was tuned at.
-const float CLOUD_EDGE_BASE = 0.89;
+// ⚠️ 0.89 BECAME 0.835 ON 2026-11-27, BECAUSE THE FIELD UNDER IT MOVED - the same lesson
+// as b861, for the fourth time: a threshold is only meaningful against a distribution.
+// This batch changed the distribution three times over (the bake normalises by min/max
+// instead of clipping at the 0.5/99.5 percentiles, so the octave sum's span narrows and
+// its median rises; the erosion now acts on the SHAPE, lowering the sum by up to 0.35
+// before the cut; and CLOUD_RAMP_WIDTH is fixed rather than a fraction of the headroom),
+// and the same 0.89 that gave 43.6% of the sky cloudy at coverage 0.6 gave 13.7% at the
+// pack's new default of 0.4 - and 8.7% after the other two changes.
+//
+// 0.835 is solved on the rebuilt field for the acceptance the author set, 30-60% of the
+// sky cloudy at coverage 0.4: measured 45%, with the gain unchanged at 0.29 and the
+// travel coverage 0.1 / 0.2 / 0.4 / 0.6 / 0.9 -> 1.8 / 7.5 / 45 / 78 / 96% of the sky.
+//
+// NOTE: THIS IS NOT TUNING THE COVERAGE TO SOFTEN THE EDGE, which would put the coupling
+// straight back. The slider still only moves the threshold; what moved is the threshold's
+// datum, because the field it is a threshold on was rebuilt. Solved by
+// Firmament-Programs/coverage_sweep.py and measured by edge_report.py and
+// profile_check.py.
+const float CLOUD_EDGE_BASE = 0.835;
 const float CLOUD_EDGE_COVERAGE_GAIN = 0.29;
 
-// The top of the octave sum's own range, which is NOT 1.0 and must not be assumed to be.
+// How wide the ramp from empty sky to solid cloud is, in the units the octave sum is
+// measured in - and therefore INDEPENDENT OF THE COVERAGE SLIDER.
 //
-// ⚠️ THIS IS THE CONSTANT THAT DECIDES WHETHER A CLOUD IS SOLID. The ramp runs from the
-// threshold to this, so this is the density a cloud's core reaches. Measured on the CPU
-// over four heights and a four-thousand-block plane: p50 0.696, p90 0.812, p99 0.888,
-// p99.9 0.930, max 0.98. Against 1.0 the densest cloud came out at 0.78 and the median
-// cloud at 0.19, which renders as wisps with a dead top.
+// ⚠️ THIS WAS `max(CLOUD_SHAPE_CEILING - edge, 0.02) * CLOUD_RAMP_FRACTION`, a fraction of
+// the headroom between the threshold and the top of the field, and that made one slider do
+// two unrelated jobs: "how much of the sky has cloud" AND "how soft the edge is". The
+// author reported hard edges after the coverage default came down from 0.6 to 0.4, and
+// that is exactly what the coupling does - the ramp went 0.087 -> 0.058 as the slider came
+// down, so the edge lost a third of its width at the same time as the sky got clearer. At
+// the fantasy default of 0.2 it was 0.029, about seven of the 256 grey levels, which is a
+// cut with dithering rather than a gradient.
 //
-// NOTE: p99 AND NOT THE MAXIMUM, because the ceiling is meant to be the value a cloud's
-// core reaches. The single largest sample would leave every core below 1.0 by definition.
-const float CLOUD_SHAPE_CEILING = 0.89;
+// The value is solved against the field the bake actually produces (see build_volume in
+// Firmament-Programs/cloudfield/pw.py, which is what bakes the volume this reads) and
+// against two constraints that pull opposite ways:
+//
+//   SOFT ENOUGH   an edge has to span about two view steps to be renderable as a slope at
+//                 all - thickness / VOLUMETRIC_CLOUD_REALISTIC_STEPS = 62 blocks here - and
+//                 the .bin/edge_report.py measurement of the field is the authority.
+//   SOLID ENOUGH  a ramp wide enough to soften the edge must still leave the cloud a core
+//                 that saturates. This is the opposite failure and it is the one that 0.16
+//                 produced: the shape sum spans 0.57 to 0.88, so at coverage 0.4 nothing
+//                 reached edge + 0.16, no sample saturated, and the layer came out as haze
+//                 with a peak density of 0.5 rather than as cloud.
+//
+// Measured at coverage 0.4 with the final bake: edge 290 blocks median (p10 96), 13% of
+// in-cloud samples above 0.99, cloud share 45%. See PLAN_cloud_edge_softness.md.
+const float CLOUD_RAMP_WIDTH = 0.065;
 
-// How much of the headroom between the threshold and that ceiling the ramp spans.
-//
-// ⚠️ 0.5 IS A DECISION, AND THE TWO THINGS IT CONTROLS ARE ONE THING. Measured at four
-// values: at 1.0 the interior reaches 0.48 of the ceiling and 14.4% of the sky is in
-// transition; at 0.5 the interior reaches 0.83 and the transition is 8.7%. A cloud
-// whose interior reaches its field's own ceiling cannot also have most of its samples
-// well below it - that is what reaching the ceiling means. The author chose solid, so
-// 0.5 it is, and the "not too binary" check that batch 861 wrote down was retired
-// rather than quietly missed. See FIELD_METRICS.md.
-const float CLOUD_RAMP_FRACTION = 0.5;
+// NOTE: DELETED WITH THE COUPLING (2026-11-27). `CLOUD_SHAPE_CEILING` was the top of the
+// octave sum's own range (0.89, measured as its p99 when the ramp was a fraction of the
+// headroom under it), and `CLOUD_RAMP_FRACTION` was how much of that headroom the ramp
+// spanned. Both are the coupling restated: with the ramp fixed in field units there is no
+// headroom to measure it against. The ceiling's job - the value a cloud's core reaches -
+// is now done by CLOUD_RAMP_WIDTH and the saturation gate in edge_report.py, and the sum's
+// p99 is printed by coverage_sweep.py whenever it needs to be known.
 
 // Where the height gradient starts falling off towards the top of the layer.
 //
@@ -403,35 +430,41 @@ float CloudNoiseDensity(
 	float shape = CloudShapeOctaves(drifted, cell, octaves, octaveScale, octaveFade,
 		octaveTwist);
 
-	// The coverage, as a threshold on the shape, and a ramp measured against the top of
-	// the shape sum's own range rather than against 1.0 - see CLOUD_SHAPE_CEILING.
+	// The coverage, as a threshold on the shape, then a ramp of FIXED width: the slider
+	// moves where the cut is, never how wide the transition is. See CLOUD_RAMP_WIDTH.
 	float edge = CLOUD_EDGE_BASE - coverage * CLOUD_EDGE_COVERAGE_GAIN;
-	float ramp = max(CLOUD_SHAPE_CEILING - edge, 0.02) * CLOUD_RAMP_FRACTION;
+	float ramp = CLOUD_RAMP_WIDTH;
 
-	float density = CloudRemap(shape, edge, edge + ramp);
+	// The erosion, from a finer read of the same volume, and then the coverage.
+	//
+	// ⚠️ THE EROSION ERASES THE SHAPE, BEFORE THE THRESHOLD, NOT THE DENSITY AFTER IT
+	// (2026-11-27), AND THAT IS THE FIX FOR "the edges are hard". Eroding the density
+	// means `CloudRemap(density, detail * strength, 1.0)`, whose lower bound is an
+	// absolute density: everything under it is deleted and everything over it is
+	// stretched, so the sky-to-cloud transition comes out NARROWER than the ramp by
+	// (1 - detail * strength) - measured on the CPU, 17% at the mean detail and 35% at
+	// the top of it. The boundary the eye sees is then where the detail's own lattice
+	// crosses that bound, which is a 200-block ragged step laid on top of the ramp.
+	//
+	// Applied to the SHAPE it can only MOVE THE LEVEL SET - the ramp behind it keeps the
+	// width CLOUD_RAMP_WIDTH asks for, because the erosion carves the surface rather than
+	// sharpening the gradient. Measured at coverage 0.4: median edge 144 -> 264 blocks,
+	// in-cloud samples above 0.99 28% -> 3%.
+	//
+	// NOTE: ONLY FOR THE DETAILED READ. The shadow asks for the coarse one, and the fine
+	// erosion costs a read it does not need - a cloud's shadow is a soft patch tens of
+	// blocks across.
+	float density;
 
-	// The erosion, from a finer read of the same volume.
-	//
-	// ⚠️ IT COMES BEFORE THE HEIGHT GRADIENT, AND THE ORDER IS THE WHOLE POINT OF THIS
-	// BATCH. It used to come after, and its lower bound is an ABSOLUTE density -
-	// `CloudRemap(density, detail * strength, 1.0)` deletes everything below about
-	// 0.17. The gradient multiplies the top of the layer down by 0.2, so after it
-	// almost nothing up there was above 0.17 and the erosion took the entire top of the
-	// deck: measured on the CPU, 0.4% of the sky cloudy nine tenths of the way up.
-	// Eroding the SHAPE and then applying the profile is also what the construction
-	// means - the detail carves the cloud's surface, the gradient decides how much of
-	// that cloud the layer has room for.
-	//
-	// NOTE: ONLY FOR THE DETAILED READ. The shadow asks for the coarse one, and the
-	// fine erosion costs a read it does not need - a cloud's shadow is a soft patch
-	// tens of blocks across.
 	if (detailed) {
 		float detail = CloudDetailPixel(
 			drifted + vec3(31.7, 17.3, 43.1),
 			CLOUD_DETAIL_SPAN / CLOUD_VOLUME_CELLS * scale);
 
-		density = CloudRemap(density, detail * CLOUD_DETAIL_STRENGTH, 1.0);
+		shape = CloudRemap(shape, detail * CLOUD_DETAIL_STRENGTH, 1.0);
 	}
+
+	density = CloudRemap(shape, edge, edge + ramp);
 
 	// The height gradient: flat at the bottom, rounded at the top.
 	float bottomRamp = CloudRemap(heightFraction, 0.0, CLOUD_BOTTOM_RAMP);
