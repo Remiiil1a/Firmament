@@ -82,6 +82,24 @@
 	#define CLOUD_WETNESS wetness
 #endif
 
+// The weather, as the fraction of full rain. Same shape and same guard as the wetness
+// above, including the Voxy fallback - Voxy's terrain does not draw this layer, and its
+// shadow does not need to know about the weather.
+//
+// ⚠️ THE MARKER IS SHARED WITH environment/sky/bodies.glsl, which declares the same
+// uniform for the sky. deferred.fsh reaches both, and the duplicate gate counts an
+// unguarded second declaration, so whichever file comes first defines the marker and both
+// see the name.
+#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+	#define CLOUD_RAIN 0.0
+#else
+	#if !defined(RAIN_STRENGTH_DECLARED)
+		#define RAIN_STRENGTH_DECLARED
+		uniform float rainStrength;
+	#endif
+	#define CLOUD_RAIN rainStrength
+#endif
+
 // The time the layer is animated with, in GAME TICKS (batch 822).
 //
 // ⚠️ THE WORLD'S CLOCK, NOT THE SESSION'S. This used to be `frameTimeCounter`,
@@ -316,6 +334,39 @@ const float CLOUD_DETAIL_SPAN = 12800.0;
 const float CLOUD_EDGE_BASE = 0.835;
 const float CLOUD_EDGE_COVERAGE_GAIN = 0.29;
 
+// How far the weather pushes that threshold DOWN, in the same units, at full rain.
+//
+// ⚠️ THE DECK THICKENS WITH THE WEATHER, and this is the term that does it. Rain in
+// Minecraft ramps `rainStrength` from 0 to 1 over a few seconds when the weather changes,
+// so with this shift the cloud closes in as the rain starts and opens again as it stops,
+// instead of the volume sitting at one amount through every weather.
+//
+// NOTE: WHERE THE IDEA COMES FROM. Sundial-Lite multiplies its cloud amount by
+// `1 + weatherStrength * CLOUD_REALISTIC_RAIN_INCREAMENT` (default 0.5), with
+// `weatherStrength = wetness * smooth(rainfall > 0.01)`. Bliss blends between a clear-day
+// coverage profile and a rainy one, chosen per day and passed through its scene controller
+// - a whole architecture, not a term. This pack's own planar clouds already shift a
+// threshold the same way (`cloudDensityEdge0 = 0.3125 - rainStrength * 0.25` in
+// shaders.properties), so the volumetric layer follows the pack's own idiom rather than
+// Sundial's: a shift on the threshold, driven by `rainStrength` directly.
+//
+// ⚠️ RAIN AND THUNDER ARE THE SAME SIGNAL HERE. The loader exposes `rainStrength`, which
+// saturates at 1 for both, and no separate thunder level; a thunderstorm and a shower
+// therefore thicken the deck identically. The difference between them in this pack is the
+// light, not the amount.
+//
+// ⚠️ THE NUMBER IS MEASURED, NOT CHOSEN. Cloud share at coverage 0.4 on the shipped field,
+// from _chain/_checks/_raincheck.py (the four criteria's own metric):
+//
+//     shift   0.05   0.08   0.10   0.12   0.15   0.20   0.25
+//     half    55.9%  64.6%  69.7%  74.2%  80.1%  87.4%  92.2%
+//     full    69.7%  81.8%  87.4%  91.4%  95.1%  98.4%  99.8%
+//
+// against 39.4% clear. 0.10 leaves a fifth of the sky open at full rain - overcast without
+// being a lid - while 0.15 already reaches 95% and 0.25 is a solid slab, which is what the
+// planar clouds' 0.25 shift is for and is too much for a layer that also has a thickness.
+const float CLOUD_RAIN_EDGE_SHIFT = 0.10;
+
 // How wide the ramp from empty sky to solid cloud is, in the units the octave sum is
 // measured in - and therefore INDEPENDENT OF THE COVERAGE SLIDER.
 //
@@ -428,7 +479,13 @@ float CloudNoiseDensity(
 
 	// The coverage, as a threshold on the shape, then a ramp of FIXED width: the slider
 	// moves where the cut is, never how wide the transition is. See CLOUD_RAMP_WIDTH.
-	float edge = CLOUD_EDGE_BASE - coverage * CLOUD_EDGE_COVERAGE_GAIN;
+	//
+	// NOTE: THE WEATHER IS A SECOND, INDEPENDENT TERM ON THE SAME THRESHOLD (2026-11-27).
+	// The slider says how cloudy the climate is; the rain says how cloudy this hour is.
+	// They are added rather than multiplied so that turning the coverage down still turns
+	// the coverage down in a storm - what a player who slid it there is asking for.
+	float edge = CLOUD_EDGE_BASE - coverage * CLOUD_EDGE_COVERAGE_GAIN
+		- CLOUD_RAIN * CLOUD_RAIN_EDGE_SHIFT;
 	float ramp = CLOUD_RAMP_WIDTH;
 
 	// The erosion, from a finer read of the same volume, and then the coverage.

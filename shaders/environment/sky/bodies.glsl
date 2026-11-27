@@ -41,7 +41,15 @@
 // it never reads this one - but the declaration is a pair with rainStrength's,
 // and this file is the only place either is declared.
 #if !defined(EXTERNALLY_DEFINED_UNIFORMS)
-	uniform float rainStrength;
+	// ⚠️ THE MARKER IS SHARED WITH environment/clouds/cloud_density.glsl SINCE 2026-11-27,
+	// where the volumetric cloud's rain term reads the same uniform. A program can reach
+	// both files (deferred.fsh does, through the sky chain and through copy_and_fog.fsh),
+	// and two unguarded declarations of one uniform is a compile error - the duplicate
+	// gate counts them, so the marker is what keeps the count where it was.
+	#if !defined(RAIN_STRENGTH_DECLARED)
+		#define RAIN_STRENGTH_DECLARED
+		uniform float rainStrength;
+	#endif
 	uniform vec3 sunPosition;
 
 	// Which of the moon's eight phases it is showing, which the game takes from
