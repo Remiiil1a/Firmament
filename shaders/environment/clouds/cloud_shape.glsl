@@ -177,7 +177,12 @@
 // resolve turned off would see the dither move as flicker. The pack cannot ask
 // whether that resolve is on - the `TAA` macro is defined in lib/taa.glsl, which
 // this program does not include - so the player is asked instead.
-#define VOLUMETRIC_CLOUD_DITHER_TEMPORAL 1 // [0 1]
+//
+// ⚠️ A BOOLEAN SINCE 2026-11-27, not a 0/1 value list. The interface asked for a switch,
+// and a boolean is the shape the loader actually has for one: `#define NAME` is on,
+// `//#define NAME` is off. The reader at the march tests it with `#ifdef`, which is also
+// what the loader requires before it will show the row at all.
+#define VOLUMETRIC_CLOUD_DITHER
 
 // How large the cloud masses are. This is a multiplier on the noise's frequency,
 // so larger is bigger clouds and fewer of them.
@@ -207,14 +212,14 @@
 // about 56 reads per pixel at 3 octaves, and 128 at the option's maximum of 8. The
 // light march pays for 2 octaves only. Raise this and watch the frame time.
 #define VOLUMETRIC_CLOUD_REALISTIC_OCTAVES 3 // [1 2 3 4 5 6 7 8]
-// ⚠️ SCALE AND FADE ARE THE CPU INSTRUMENT'S VALUES SINCE 2026-11-27 (2.35 and 0.85,
-// from `Firmament-Programs/cloudfield/pw.py`), so that the four acceptance criteria and
-// the pack describe the same construction. They were 2.8 / 0.55. 2.35 was NOT in the
-// value list and has been added to it - a default that its own list does not offer is
-// the failure the profile audit exists to catch. Slide them back in game to compare: the
-// read is the part that cannot be slid.
-#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE 2.35 // [2.0 2.2 2.35 2.4 2.6 2.8 3.0 3.2 3.4]
-#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE 0.85 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
+// ⚠️ SCALE AND FADE WERE THE INSTRUMENT'S VALUES (2.35 / 0.85) WHEN THE READ WAS PORTED
+// IN b885; the author then re-tuned them in game to 2.6 / 0.65, which is where they are
+// now. The READ is still the instrument's and cannot be slid; these two can, and the four
+// acceptance criteria are the instrument's own construction, so moving them moves the pack
+// away from what the criteria measure. 2.35 was NOT in the value list and was added to it -
+// a default that its own list does not offer is the failure the profile audit catches.
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE 2.6 // [2.0 2.2 2.35 2.4 2.6 2.8 3.0 3.2 3.4]
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE 0.65 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
 #define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
 
 // How solid the cloud is, as a multiplier on how much light one block of it takes
@@ -269,9 +274,9 @@
 // octaves because its silhouette is drawn rather than grown.
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVES 2 // [1 2 3 4 5 6 7 8]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE 2.8 // [2.0 2.2 2.4 2.6 2.8 3.0 3.2 3.4]
-#define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE 0.75 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
+#define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE 0.65 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
-#define VOLUMETRIC_CLOUD_FANTASY_DENSITY 25.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
+#define VOLUMETRIC_CLOUD_FANTASY_DENSITY 20.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
 
 // The same length as the realistic style's, for the same reason - see the note on
 // VOLUMETRIC_CLOUD_REALISTIC_FADE. It is a separate option rather than a shared one
@@ -315,22 +320,13 @@
 // forward-scatter, so the cloud is brighter when the sun is behind it.
 #define CLOUD_PHASE_G 0.6 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9]
 
-// How far the detail noise can move the cloud's surface.
-//
-// NOTE: THIS REPLACES CLOUD_EROSION (batch 858), and the name changed because the
-// mechanism did. Erosion used to be a second remap applied to the finished shape,
-// so it could only remove cloud from a surface that had already been decided. The
-// detail is now addded into the field BEFORE the threshold, so what this number
-// controls is how far the surface can be pushed - in or out, not just in.
-//
-// The two questions are still different, and both still matter: the octave count
-// says how FINE the detail is, this says how MUCH of the field it can move. Raising
-// the octaves alone makes the cloud busier without making it read as a cloud.
-//
-// 0.0 turns the detail off and leaves a smooth body. Around 0.6 is a cumulus with
-// ragged edges - measured, it moves 18.6% of samples across the cloud/sky boundary.
-// Past 1.0 the cloud starts to break up into fragments.
-#define VOLUMETRIC_CLOUD_DETAIL_WEIGHT 0.6 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.8 0.9 1.0 1.2 1.4]
+// NOTE: `VOLUMETRIC_CLOUD_DETAIL_WEIGHT` WAS DELETED HERE (2026-11-27), not by accident
+// and not because it was harmless: nothing has read it since the detail moved into
+// `CLOUD_DETAIL_STRENGTH` (a constant in cloud_density.glsl), so it was a slider that
+// moved no pixel. It sat on the menu for several batches looking like the control for
+// the cloud's eroded edge. The erosion is now `CLOUD_DETAIL_STRENGTH` and is not an
+// option, which is the honest state - a knob that cannot change anything is worse than
+// no knob, because it teaches the player that the menu does not work.
 
 // ---------------------------------------------------------------------------
 // Where the layer is, for whichever style is selected.

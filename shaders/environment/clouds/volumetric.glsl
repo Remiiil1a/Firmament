@@ -911,8 +911,16 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	// the same value at the same pixel every frame, so a temporal filter averages
 	// the same alias rather than a sequence of different ones - the noise is
 	// permanent instead of something the filter removes. See lib/cloudDither.glsl.
-	float dither = CloudDither(gl_FragCoord.xy,
-		VOLUMETRIC_CLOUD_DITHER_TEMPORAL != 0);
+	//
+	// NOTE: THE OPTION IS A BOOLEAN SINCE 2026-11-27, so it is read with `#ifdef` rather
+	// than compared against a value. That is not a style choice: the loader only treats a
+	// name as a boolean option if some shader tests it with #ifdef or #ifndef, and a name
+	// it does not recognise is a row that never appears in the menu.
+	#ifdef VOLUMETRIC_CLOUD_DITHER
+		float dither = CloudDither(gl_FragCoord.xy, true);
+	#else
+		float dither = CloudDither(gl_FragCoord.xy, false);
+	#endif
 
 	// The phase, computed once for the whole ray: the angle between the light and
 	// the view does not change along it.
