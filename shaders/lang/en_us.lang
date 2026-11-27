@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 887]
+option.PBR_DEBUG=Material debug view [build 888]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -511,6 +511,8 @@ option.VOLUMETRIC_CLOUD_REALISTIC_COVERAGE=Coverage
 option.VOLUMETRIC_CLOUD_REALISTIC_COVERAGE.comment=How much of the sky the \
 	realistic style covers. 0.6 is the reference pack's value, which is roughly \
 	the scattered cumulus of a fair-weather day.
+option.VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT=Cloud amount in rain
+option.VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT.comment=How much the deck thickens at full rain, in the field's own units. 0.0 turns the weather off for this style. 0.10 takes the cloud share at the shipped coverage from 39% of the sky to 87%; 0.15 and up already read as a solid lid.
 option.VOLUMETRIC_CLOUD_REALISTIC_SCALE=Cloud size
 option.VOLUMETRIC_CLOUD_REALISTIC_SCALE.comment=The scale of the cloud masses. \
 	Larger is fewer, bigger clouds; smaller is more, finer ones. It scales the \
@@ -570,6 +572,8 @@ option.VOLUMETRIC_CLOUD_FANTASY_THICKNESS.comment=How thick the fantasy layer is
 option.VOLUMETRIC_CLOUD_FANTASY_COVERAGE=Coverage
 option.VOLUMETRIC_CLOUD_FANTASY_COVERAGE.comment=How much of the sky the fantasy \
 	style covers.
+option.VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT=Cloud amount in rain
+option.VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT.comment=The fantasy style's own rain increment, separate from the realistic one because the two layers are different thicknesses and are tuned against different pictures.
 option.VOLUMETRIC_CLOUD_FANTASY_SCALE=Cloud size
 option.VOLUMETRIC_CLOUD_FANTASY_SCALE.comment=The scale of the cloud masses. \
 	Larger is fewer, bigger clouds; smaller is more, finer ones.

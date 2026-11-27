@@ -334,7 +334,12 @@ const float CLOUD_DETAIL_SPAN = 12800.0;
 const float CLOUD_EDGE_BASE = 0.835;
 const float CLOUD_EDGE_COVERAGE_GAIN = 0.29;
 
-// How far the weather pushes that threshold DOWN, in the same units, at full rain.
+// ⚠️ HOW FAR THE WEATHER PUSHES THAT THRESHOLD DOWN IS NOW A PER-STYLE OPTION, not a
+// constant here (2026-11-27). The two noise styles read
+// `VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT` and `VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT` and
+// hand the value to `CloudNoiseDensity`, because the amount a fantasy cloud should gain in
+// rain is a different judgement from the realistic one's and the author tunes the two
+// separately. The default of both is 0.10.
 //
 // ⚠️ THE DECK THICKENS WITH THE WEATHER, and this is the term that does it. Rain in
 // Minecraft ramps `rainStrength` from 0 to 1 over a few seconds when the weather changes,
@@ -348,14 +353,16 @@ const float CLOUD_EDGE_COVERAGE_GAIN = 0.29;
 // - a whole architecture, not a term. This pack's own planar clouds already shift a
 // threshold the same way (`cloudDensityEdge0 = 0.3125 - rainStrength * 0.25` in
 // shaders.properties), so the volumetric layer follows the pack's own idiom rather than
-// Sundial's: a shift on the threshold, driven by `rainStrength` directly.
+// Sundial's: a shift on the threshold, driven by `rainStrength` directly. The blocky style
+// does the same thing with `CLOUD_WETNESS` and two edges, which is why its weather arrives
+// a minute late on purpose.
 //
 // ⚠️ RAIN AND THUNDER ARE THE SAME SIGNAL HERE. The loader exposes `rainStrength`, which
 // saturates at 1 for both, and no separate thunder level; a thunderstorm and a shower
 // therefore thicken the deck identically. The difference between them in this pack is the
 // light, not the amount.
 //
-// ⚠️ THE NUMBER IS MEASURED, NOT CHOSEN. Cloud share at coverage 0.4 on the shipped field,
+// ⚠️ THE DEFAULT IS MEASURED, NOT CHOSEN. Cloud share at coverage 0.4 on the shipped field,
 // from _chain/_checks/_raincheck.py (the four criteria's own metric):
 //
 //     shift   0.05   0.08   0.10   0.12   0.15   0.20   0.25
@@ -365,7 +372,6 @@ const float CLOUD_EDGE_COVERAGE_GAIN = 0.29;
 // against 39.4% clear. 0.10 leaves a fifth of the sky open at full rain - overcast without
 // being a lid - while 0.15 already reaches 95% and 0.25 is a solid slab, which is what the
 // planar clouds' 0.25 shift is for and is too much for a layer that also has a thickness.
-const float CLOUD_RAIN_EDGE_SHIFT = 0.10;
 
 // How wide the ramp from empty sky to solid cloud is, in the units the octave sum is
 // measured in - and therefore INDEPENDENT OF THE COVERAGE SLIDER.
@@ -452,7 +458,8 @@ float CloudNoiseDensity(
 	int octaves,
 	float octaveScale,
 	float octaveFade,
-	float octaveTwist
+	float octaveTwist,
+	float rainShift
 ) {
 	float bottom = CloudLayerBottom();
 	float thickness = CloudLayerThickness();
@@ -485,7 +492,7 @@ float CloudNoiseDensity(
 	// They are added rather than multiplied so that turning the coverage down still turns
 	// the coverage down in a storm - what a player who slid it there is asking for.
 	float edge = CLOUD_EDGE_BASE - coverage * CLOUD_EDGE_COVERAGE_GAIN
-		- CLOUD_RAIN * CLOUD_RAIN_EDGE_SHIFT;
+		- CLOUD_RAIN * rainShift;
 	float ramp = CLOUD_RAMP_WIDTH;
 
 	// The erosion, from a finer read of the same volume, and then the coverage.
@@ -551,7 +558,8 @@ float CloudRealisticDensity(vec3 worldPos, bool detailed) {
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVES,
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE,
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE,
-		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST);
+		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST,
+		VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT);
 }
 
 // The same, for the shadow, at a fixed two octaves.
@@ -570,7 +578,8 @@ float CloudRealisticDensityCoarse(vec3 worldPos) {
 		2,
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE,
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE,
-		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST);
+		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST,
+		VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT);
 }
 
 // The fantasy field at a world position.
@@ -589,7 +598,8 @@ float CloudFantasyDensity(vec3 worldPos, bool detailed) {
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVES,
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE,
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE,
-		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST);
+		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST,
+		VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT);
 }
 
 // The fantasy field at two octaves, for the shadow. Same reasoning as the realistic
@@ -604,7 +614,8 @@ float CloudFantasyDensityCoarse(vec3 worldPos) {
 		2,
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE,
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE,
-		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST);
+		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST,
+		VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT);
 }
 
 // ---------------------------------------------------------------------------

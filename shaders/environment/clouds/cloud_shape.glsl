@@ -113,6 +113,20 @@
 #define VOLUMETRIC_CLOUD_REALISTIC_THICKNESS 1000 // [80 100 120 150 200 250 300 400 500 600 800 1000 1500 2000 3000]
 #define VOLUMETRIC_CLOUD_REALISTIC_COVERAGE 0.4 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.72 0.74 0.76 0.78 0.8 0.82 0.84 0.86 0.88 0.9 0.92 0.94 0.96 0.98 1.0]
 
+// How far a full rain pushes this style's cloud threshold down, in the octave sum's units.
+// Larger means the deck thickens more when it rains; 0.0 turns the weather off entirely.
+//
+// NOTE: ONE PER NOISE STYLE (2026-11-27), not one for both. A fantasy cloud is drawn rather
+// than grown and its layer is 400 thick against the realistic one's 1,000, so the amount it
+// should gain in rain is a separate judgement - and the author tunes the two by eye.
+//
+// NOTE: 0.10 IS MEASURED, not chosen: at coverage 0.4 on the shipped field this takes the
+// cloud from 39.4% of the sky to 87.4% at full rain. The ladder and the method are in the
+// note above CLOUD_RAIN in cloud_density.glsl. Values from 0.15 up already read as a solid
+// lid, which is what the planar clouds' own 0.25 shift is for and is too much for a layer
+// that also has a thickness.
+#define VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT 0.10 // [0.0 0.02 0.04 0.06 0.08 0.10 0.12 0.15 0.20 0.25]
+
 // How many layers of noise the cloud's SHAPE is built from, and how many more
 // carve detail into it.
 //
@@ -256,6 +270,11 @@
 #define VOLUMETRIC_CLOUD_FANTASY_HEIGHT 600 // [200 300 400 500 600 700 800 1000 1200 1500 1800 2000]
 #define VOLUMETRIC_CLOUD_FANTASY_THICKNESS 400 // [100 150 200 250 300 400 500 600 800 1000 1200 1500]
 #define VOLUMETRIC_CLOUD_FANTASY_COVERAGE 0.2 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.75 0.8 0.85 0.9 0.95 1.0]
+
+// The fantasy style's rain increment - see the realistic one for what it is and how the
+// default was measured. Separate because the two styles are tuned by eye against different
+// pictures, not because the mechanism differs.
+#define VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT 0.10 // [0.0 0.02 0.04 0.06 0.08 0.10 0.12 0.15 0.20 0.25]
 
 // NOTE: TWO BASE OCTAVES, NOT THREE, and the detail layer defaults to OFF. That is
 // the difference between the two styles stated as numbers: a realistic cloud is
