@@ -684,9 +684,14 @@ const float PBR_ENTITY_REFLECTION_MIN = 0.35;
 #endif
 
 // How much darker a fully porous surface gets when it is fully wet and fully
-// exposed to the sky. This is the value the effect was tuned at in the pack it
-// was modelled on.
-const float PBR_WETNESS_DARKENING = 0.66;
+// exposed to the sky, as a fraction of its light.
+//
+// ⚠️ 0.66 BECAME 0.30 ON 2026-11-28, AND THE OLD NUMBER WAS 3-8x THE REFERENCE PACKS'.
+// Sundial darkens by 0.2 at full wetness and Bliss by 0.08; this pack carried 0.66, which
+// with a gloss added on top (see PbrWetnessRoughness) would read as a black polished floor
+// rather than as wet stone. The two effects share one wetness amount, so both had to be
+// scaled together.
+const float PBR_WETNESS_DARKENING = 0.30;
 
 // Whether ice and other translucent solids take their surface response from the
 // material maps, instead of from the assumption that they reflect nothing.
@@ -1187,6 +1192,18 @@ uniform sampler2D specular;
 	#if !defined(WETNESS_DECLARED)
 		#define WETNESS_DECLARED
 		uniform float wetness;
+	#endif
+
+	// Whether it is raining in the biome this fragment is in, 0.0 or 1.0, from
+	// `biome_precipitation` - see its note in shaders.properties. Snow in a cold biome is
+	// 0, which is what keeps a snowfield from looking soaked.
+	//
+	// NOTE: THE BIOME, NOT THE CURRENT STATE. `wetness` is what lags behind the weather and
+	// what a puddle remembers; this says only whether water can land here at all. The two
+	// multiply, so a rain biome clears out slowly and a snow biome never gets wet.
+	#if !defined(RAIN_BIOME_DECLARED)
+		#define RAIN_BIOME_DECLARED
+		uniform float rainBiome;
 	#endif
 #endif
 
@@ -2390,21 +2407,55 @@ vec3 PbrDebugColor(
 }
 
 #ifdef PBR_POROSITY_WETNESS
-	// How much darker this fragment is because it is wet, as a fraction of its
-	// light, from 0.0 for a dry or non-porous surface to PBR_WETNESS_DARKENING
-	// (0.66) for one that is soaked through. The clamp above that is a formality:
-	// even a fully porous, fully wet, fully sky-lit surface cannot reach it.
+	// How wet this fragment is, 0.0 to 1.0.
 	//
-	// Three things scale it, and each is a reason for a surface to be left
-	// alone: how porous the material is (a mirror or a metal has no pores for
-	// water to fill), how wet it currently is, and how much sky light reaches
-	// it. That last one is what keeps a lit cellar the same in the rain as out
-	// of it, and it matches how the rest of the pack treats weather.
-	float PbrWetnessDarkening(PbrSurface pbr, float skyLight) {
+	// Four things scale it, and each is a reason for a surface to be left alone:
+	//
+	//   * how porous the material is - a mirror or a metal has no pores for water to fill;
+	//   * how wet the ground currently is, from the game, which lags the weather;
+	//   * `rainBiome`, so a snowfield never looks soaked;
+	//   * how much sky light reaches it, which is what keeps a lit cellar the same in the
+	//     rain as out of it, and it matches how the rest of the pack treats weather.
+	//
+	// AND ONE MORE, `normalUp`, THE SURFACE'S OWN GEOMETRIC NORMAL: water does not sit on a
+	// ceiling. Both reference packs gate on this and the pack did not, which is why its wet
+	// look could only ever darken - see PLAN_rain_effects.md R2, and note that it is the
+	// GEOMETRIC normal, not the mapped one: a normal map describes how light leaves a
+	// surface and says nothing about which way gravity points.
+	float PbrWetnessAmount(PbrSurface pbr, float skyLight, float normalUp) {
 		return clamp(
-			pbr.porosity * wetness * PBR_WETNESS_DARKENING * skyLight,
+			pbr.porosity * wetness * rainBiome
+				* clamp(normalUp * 10.0 - 0.1, 0.0, 1.0)
+				* skyLight,
 			0.0,
 			1.0);
+	}
+
+	// How much darker this fragment is because it is wet, as a fraction of its light, from
+	// 0.0 for a dry or non-porous surface to PBR_WETNESS_DARKENING for one that is soaked
+	// through. The clamp is a formality: even a fully porous, fully wet, fully sky-lit
+	// surface cannot reach it.
+	float PbrWetnessDarkening(PbrSurface pbr, float skyLight, float normalUp) {
+		return clamp(
+			PbrWetnessAmount(pbr, skyLight, normalUp) * PBR_WETNESS_DARKENING,
+			0.0,
+			1.0);
+	}
+
+	// The same quantity, applied to the surface's gloss rather than to its light.
+	//
+	// ⚠️ WET ROCKS ARE SHINY, AND THIS PACK COULD NOT SHOW IT UNTIL 2026-11-28. Both
+	// reference packs move smoothness when it rains - Sundial adds to it, Bliss mixes the
+	// roughness toward a mirror and skips reflective f0 - and this one only ever darkened,
+	// so a wet path looked like a dirty path. The target is `max(roughness * 0.45, 0.06)`:
+	// a wet surface keeps a little of its own roughness so two wet materials still look
+	// different, and the floor keeps a fully smoothed one off a perfect mirror.
+	//
+	// NOTE: `f0` IS DELIBERATELY UNTOUCHED. Water's own reflectance is not the material's,
+	// and raising f0 would turn every wet surface into a metal.
+	float PbrWetnessRoughness(PbrSurface pbr, float roughness, float skyLight, float normalUp) {
+		float wet = PbrWetnessAmount(pbr, skyLight, normalUp);
+		return mix(roughness, max(roughness * 0.45, 0.06), wet);
 	}
 #endif
 

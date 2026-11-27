@@ -1202,7 +1202,8 @@ float DirectLighting(
 		// reduction just above is: a wet surface reflects more of its
 		// surroundings, not less, so the highlight must not be dimmed along with
 		// the diffuse light.
-		directLightStrength *= 1.0 - PbrWetnessDarkening(pbr, fragment.skyLight);
+		directLightStrength *= 1.0 - PbrWetnessDarkening(
+			pbr, fragment.skyLight, fragment.geometricNormal.y);
 	#endif
 
 	#if defined(PBR_SURFACE) && defined(PBR_SUBSURFACE)
@@ -1401,7 +1402,8 @@ vec3 DiffuseLightingImpl(
 		// the same reason it comes after the specular there: what is left of a
 		// wet surface is a sheen, so the reflection is the one thing that should
 		// not fade with it.
-		lighting *= 1.0 - PbrWetnessDarkening(pbr, fragment.skyLight);
+		lighting *= 1.0 - PbrWetnessDarkening(
+			pbr, fragment.skyLight, fragment.geometricNormal.y);
 	#endif
 
 	#if defined(PBR_SURFACE) && defined(PBR_SPECULAR) && defined(PBR_ENERGY_CONSERVATION)

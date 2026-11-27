@@ -82,22 +82,27 @@
 	#define CLOUD_WETNESS wetness
 #endif
 
-// The weather, as the fraction of full rain. Same shape and same guard as the wetness
-// above, including the Voxy fallback - Voxy's terrain does not draw this layer, and its
-// shadow does not need to know about the weather.
+// The weather, as the fraction of full precipitation. Same shape and same guard as the
+// wetness above, including the Voxy fallback - Voxy's terrain does not draw this layer, and
+// its shadow does not need to know about the weather.
 //
-// ⚠️ THE MARKER IS SHARED WITH environment/sky/bodies.glsl, which declares the same
-// uniform for the sky. deferred.fsh reaches both, and the duplicate gate counts an
-// unguarded second declaration, so whichever file comes first defines the marker and both
-// see the name.
+// ⚠️ IT READS `weatherStrength`, NOT `rainStrength` (2026-11-28), and the difference is
+// snow. `weatherStrength` is smoothed `rainStrength` with no biome test, so a snowstorm
+// still thickens the deck - which is right, a blizzard under a clear sky reads as a bug.
+// The rain-only effects (wet surfaces, and the mist that will follow) read
+// `rainOnlyStrength` instead; see its note in shaders.properties.
+//
+// ⚠️ THE MARKER IS SHARED WITH environment/sky/bodies.glsl, which declares `rainStrength`
+// for the sky - a different uniform, so the two declarations do not collide. This one has
+// its own name and its own marker.
 #if defined(EXTERNALLY_DEFINED_UNIFORMS)
 	#define CLOUD_RAIN 0.0
 #else
-	#if !defined(RAIN_STRENGTH_DECLARED)
-		#define RAIN_STRENGTH_DECLARED
-		uniform float rainStrength;
+	#if !defined(WEATHER_STRENGTH_DECLARED)
+		#define WEATHER_STRENGTH_DECLARED
+		uniform float weatherStrength;
 	#endif
-	#define CLOUD_RAIN rainStrength
+	#define CLOUD_RAIN weatherStrength
 #endif
 
 // The time the layer is animated with, in GAME TICKS (batch 822).

@@ -1283,6 +1283,19 @@ void main() {
 
 	float skyLight = LightMapToLight(lightMap.y);
 
+	#if defined(PBR_SURFACE) && defined(PBR_POROSITY_WETNESS)
+		// Rain leaves a film on the surfaces water can reach, and a film is a mirror: a wet
+		// surface is glossier as well as darker. Both reference packs move smoothness for
+		// this - Sundial adds to it, Bliss mixes the roughness toward a mirror - and this
+		// pack only ever darkened, so a wet path looked like a dirty path.
+		//
+		// Applied HERE rather than inside the decode because it needs the sky light and the
+		// face's own geometric normal, neither of which the decode has; and here is the
+		// last point before anything reads `pbr.roughness` - the reflection buffer at 1767,
+		// the specular terms, and the sky reflection all come after.
+		pbr.roughness = PbrWetnessRoughness(pbr, pbr.roughness, skyLight, worldNormal.y);
+	#endif
+
 	#if defined(TRANSLUCENT)
 		// The strenght of sky reflections (separate from terrain reflections)
 		// 0.0 to 1.0, this is modulated into the fresnel value.

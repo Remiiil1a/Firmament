@@ -41,11 +41,11 @@
 // it never reads this one - but the declaration is a pair with rainStrength's,
 // and this file is the only place either is declared.
 #if !defined(EXTERNALLY_DEFINED_UNIFORMS)
-	// ⚠️ THE MARKER IS SHARED WITH environment/clouds/cloud_density.glsl SINCE 2026-11-27,
-	// where the volumetric cloud's rain term reads the same uniform. A program can reach
-	// both files (deferred.fsh does, through the sky chain and through copy_and_fog.fsh),
-	// and two unguarded declarations of one uniform is a compile error - the duplicate
-	// gate counts them, so the marker is what keeps the count where it was.
+	// ⚠️ THE MARKER IS NO LONGER SHARED (2026-11-28). The volumetric cloud's rain term used
+	// to declare this same uniform and hand over through `RAIN_STRENGTH_DECLARED`; that
+	// term now reads `weatherStrength`, so this is the only declaration left. The marker
+	// stays as a guard for the next file that needs the name - an unguarded second
+	// declaration is a compile error, and the duplicate gate counts one.
 	#if !defined(RAIN_STRENGTH_DECLARED)
 		#define RAIN_STRENGTH_DECLARED
 		uniform float rainStrength;
