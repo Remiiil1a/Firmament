@@ -42,7 +42,16 @@
 // program that draws the layer. See /environment/clouds/cloud_shadow.glsl.
 
 // Whether to use the new direct lighting model with atmospheric scattering.
-#define MINISHITA_LIGHTING
+//
+// ⚠️ IT SHIPS OFF SINCE 2026-11-28. The author had it on by choice since the early
+// batches and now prefers the picture with it off: with it on, `directLightSurface` and
+// `skyAmbient` are the Minishita-derived set (shaders.properties:2492-2503), which is
+// physically reddened by the sun's path but also scaled by `(1 - rainStrength)` - so a
+// full storm leaves the world lit by ambient alone. Off, the surface light keeps its own
+// colour and the sun/moon handover dip that goes with it. Only the source default moved:
+// the option is still in profile.FIRMAMENT_MEDIUM, as `!MINISHITA_LIGHTING`, and still
+// switches both branches in shaders.properties.
+//#define MINISHITA_LIGHTING
 #ifdef MINISHITA_LIGHTING
 	// Actual effect is in shaders.properties
 #endif
