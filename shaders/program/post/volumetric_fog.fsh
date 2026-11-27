@@ -248,11 +248,12 @@ uniform vec3 previousCameraPosition;
 // makes the medium follow the water colour setting; only its brightness comes from
 // here, as it does for the fog.
 //
-// volumetricFogRainFactor is deliberately NOT declared here. It belongs to the
+// `weatherStrength` is deliberately NOT declared here. It belongs to the
 // medium's own file below, which is where the density that reads it lives, and an
 // include expands into this same source: declaring it in both places is two
 // declarations of one uniform, which the driver rejects with "declaration ...
-// conflicts with previous declaration". BATCH_LOG.md 176 records it.
+// conflicts with previous declaration". BATCH_LOG.md 176 records it, and the same rule
+// applied to `volumetricFogRainFactor` before the rain fog became a fixed density.
 //
 // volumetricFogTimeFactor used to be named here as well. It is gone as of batch
 // 590: the fog's share of the day is now four settings blended by the medium's own

@@ -109,11 +109,27 @@ const vec2 pcfDisk[16] = vec2[16](
 	vec2(-0.0880, -0.5470), vec2( 0.5880, 0.6960),
 	vec2(-0.4630, 0.0860), vec2( 0.2230, -0.8290));
 
-// And how much more of it there is in rain, as a multiplier on the current time of
-// day's density: built in shaders.properties from the weather strength, because
-// that is one of the quantities the property file can read and a shader cannot be
-// sure of - the trap shadowDistance set in BATCH_LOG.md 171. Uniforms: none
-uniform float volumetricFogRainFactor;
+// The weather, 0 to 1, smoothed in shaders.properties: the medium's density in rain is a
+// FIXED value rather than a multiple of the time of day, and this is the weight that
+// crossfades to it. See RAIN_FOG_DENSITY below for why the multiplier had to go.
+//
+// NOTE: IT IS BUILT IN shaders.properties RATHER THAN READ AS `rainStrength` HERE, because
+// `rainStrength` cannot tell rain from snow and the property file is where the biome test
+// lives. Same reasoning as the uniform this replaced - and the same trap, `shadowDistance`
+// set in BATCH_LOG.md 171, for why a quantity the properties file can read is built there.
+//
+// NOTE: THE MARKER IS SHARED WITH environment/clouds/cloud_density.glsl, which declares the
+// same uniform for the cloud deck's thickening. Both files can reach one program, and two
+// unguarded declarations of one uniform is a compile error the duplicate gate counts.
+#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+	#define FOG_WEATHER 0.0
+#else
+	#if !defined(WEATHER_STRENGTH_DECLARED)
+		#define WEATHER_STRENGTH_DECLARED
+		uniform float weatherStrength;
+	#endif
+	#define FOG_WEATHER weatherStrength
+#endif
 
 // How much of the Overworld's medium there is, by whether the sky reaches it at all:
 // one out in the open, zero in a cave (batch 596).
@@ -312,31 +328,28 @@ vec3 VolumetricFogTint() {
 #define FOG_DENSITY_EVENING 0.003 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 #define FOG_DENSITY_NIGHT 0.004 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 
-// How much thicker the medium is in rain, as a multiplier on whichever of the four
-// above is current.
+// What the medium's density is IN RAIN, per block, replacing the day's value rather than
+// multiplying it (2026-11-28, the author's decision).
 //
-// At 0 the rain does not change anything; at 1 the fog is twice as thick at full
-// rain, and the value scales from there. What it follows is the mod's weather
-// strength rather than a flag, and it is squared, so a drizzle thickens the fog a
-// little and a thunderstorm closes the view in, with no step between the two.
+// ⚠️ IT USED TO BE A MULTIPLIER ON WHICHEVER OF THE FOUR ABOVE WAS CURRENT, and that had a
+// hole nobody had looked through: `FOG_DENSITY_NOON` is 0.0, so at midday rain multiplied
+// zero and the medium did not exist - in the one hour a thunderstorm most wants to be seen,
+// and exactly when the author was looking at it. A fixed density is also the honest shape
+// for the question: the rain does not make the morning thicker, it makes the air its own
+// thickness, whatever time it is.
 //
-// The default is 1.0 and not 0.5 (batch 602, the author's setting adopted as the
-// shipped one), so the shipped rain doubles the medium rather than half again. 0.0
-// still means rain changes nothing.
+// NOTE: THE CROSSFADE IS `weatherStrength`, WHICH IS SMOOTHED IN shaders.properties (20 ticks
+// up, 60 down). That is what makes the change between clear and raining gradual: the medium
+// slides from the day's density to this one over a couple of seconds and back over three,
+// instead of snapping at the frame the weather flips.
 //
-// Renamed from VOLUMETRIC_FOG_RAIN_STRENGTH in batch 590. The old name called it
-// a strength of its own; what it is is the rain's share of the density, which is
-// what the new name says.
+// NOTE: THE DEFAULT 0.010 IS 1.7x THE MORNING DENSITY and well under the 0.04 maximum, so a
+// storm reads as thick air rather than as a wall at the default. The value list is the same
+// family as the four above on purpose - this is one of them now, not a multiplier on them.
 //
-// It is also what environment/fog.glsl scales the pack's own atmospheric fog by,
-// and that half is the one that shows: a thicker medium barely registers in rain,
-// because rain is what hides the shafts the medium scatters, while the fading out
-// of the distance is what a viewer actually sees. Sundial does the same at its
-// atmosphere's optical depth - see BATCH_LOG.md 177.
-//
-// On the Overworld only. Neither the Nether nor the End has weather, and
-// underwater has a density of its own that deliberately follows neither.
-#define FOG_DENSITY_RAIN 1.0 // [0.0 0.5 1.0 1.5 2.0 3.0]
+// On the Overworld only. Neither the Nether nor the End has weather, and underwater has a
+// density of its own that deliberately follows neither.
+#define RAIN_FOG_DENSITY 0.010 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 
 // How thick the medium is under water, per block.
 //
@@ -1473,7 +1486,7 @@ float VolumetricFogDensity(vec3 worldPosition) {
 		// have nothing to do with caves - multiplying every branch by it would delete
 		// both dimensions' fog. The Overworld is the one place the number means "the
 		// sky cannot see this spot".
-		baseDensity = FogTimeDensity() * volumetricFogRainFactor
+		baseDensity = mix(FogTimeDensity(), RAIN_FOG_DENSITY, FOG_WEATHER)
 			* caveFade;
 	}
 

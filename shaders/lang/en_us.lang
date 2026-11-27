@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 890]
+option.PBR_DEBUG=Material debug view [build 891]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1327,14 +1327,8 @@ option.FOG_DENSITY_NIGHT=Night density
 option.FOG_DENSITY_NIGHT.comment=How thick the air is in the middle of the night. \
 	The four values walk the day as a closed loop, so this one hands over to the \
 	morning value before sunrise.
-option.FOG_DENSITY_RAIN=Thicker in rain
-option.FOG_DENSITY_RAIN.comment=How much thicker the fog is in rain, as a \
-	multiplier on whichever of the four densities above is current. 0 leaves it \
-	unchanged; 1 doubles it at full rain, and the weather term is squared, so a \
-	drizzle barely registers while a storm closes the view in. It ships at 1.0. It \
-	drives both the marched medium and the pack's own distance fog, and the \
-	second is what shows. \
-	Overworld only: the Nether and the End have no weather.
+option.RAIN_FOG_DENSITY=Rain fog density
+option.RAIN_FOG_DENSITY.comment=How thick the air is in rain, per block, on the same scale as the four clear-weather densities. It REPLACES the time of day's value instead of multiplying it, which is why a midday storm has fog at all - the old multiplier read zero at noon. The change eases in and out with the weather.
 option.FOG_DENSITY_UNDERWATER=Underwater density
 option.FOG_DENSITY_UNDERWATER.comment=How thick the water is, per block. Its own \
 	setting and not a multiple of the air's, because water is a different medium and \

@@ -191,6 +191,12 @@ vec4 FogV2(
 	// where the cull used to bite, the fog factor is a hundredth or so, which is
 	// invisible in a mix. Removing it costs nothing that can be seen and is one
 	// smoothstep less per pixel.
+	//
+	// NOTE: THE SHAPE ARGUMENT ABOVE IS HISTORY NOW (2026-11-28). `rainFogAmount` used to be
+	// the rain option times the square of `rainStrength`, so light rain really was a
+	// hundredth out to fifteen blocks; it is now `min(1, RAIN_FOG_DENSITY * 100) *
+	// weatherStrength`, which is 1.0 at full weather and still fades in from zero. The cull
+	// stays removed: it was removed for the ring it drew, not for the shape of the number.
 
 	return vec4(fogColor, fogFactor);
 }
