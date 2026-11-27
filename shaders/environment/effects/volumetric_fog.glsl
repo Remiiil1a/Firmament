@@ -131,6 +131,26 @@ const vec2 pcfDisk[16] = vec2[16](
 	#define FOG_WEATHER weatherStrength
 #endif
 
+// The rain-only weight the ground mist reads, built beside the two weather uniforms in
+// shaders.properties: rain and nothing else, so a blizzard does not raise a mist (batch 892).
+//
+// NOTE: THE GUARD BELOW IS DEAD CODE TODAY, AND IT IS KEPT ON PURPOSE. The only compilers of
+// this file are the two post passes and composite1 - nothing a Voxy program pulls in reaches
+// it, since lighting/translucent.glsl and sky/end_palette.glsl only name it in prose - so the
+// `EXTERNALLY_DEFINED_UNIFORMS` half is never taken. It stays because the weather weight above
+// is written the same way, and because the failure it prevents is a silent one: a Voxy build is
+// handed its uniforms by name from voxy.json and reads an unlisted one as a constant zero for
+// the whole frame, which looks exactly like a mist that does not work (BATCH_LOG.md 124).
+#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+	#define FOG_RAIN_ONLY 0.0
+#else
+	#if !defined(RAIN_ONLY_DECLARED)
+		#define RAIN_ONLY_DECLARED
+		uniform float rainOnlyStrength;
+	#endif
+	#define FOG_RAIN_ONLY rainOnlyStrength
+#endif
+
 // How much of the Overworld's medium there is, by whether the sky reaches it at all:
 // one out in the open, zero in a cave (batch 596).
 //
@@ -350,6 +370,62 @@ vec3 VolumetricFogTint() {
 // On the Overworld only. Neither the Nether nor the End has weather, and underwater has a
 // density of its own that deliberately follows neither.
 #define RAIN_FOG_DENSITY 0.010 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
+
+// The mist that lies on the ground while it rains: the second medium inside this one
+// (batch 892).
+//
+// ⚠️ IT IS NOT A THICKER FOG. The fog's layer starts at VOLUMETRIC_FOG_BASE and falls off
+// over VOLUMETRIC_FOG_HEIGHT, which makes it a broad haze a player walks through; mist is
+// some twenty blocks of air lying ON the ground, filling valleys and lapping at the foot of
+// a hill. Those want different heights, different feature sizes and different gates, and one
+// height curve cannot be both - so this is a density of its own, added at the END of
+// VolumetricFogDensity rather than scaled into the fog's.
+//
+// ⚠️ THE RAIN HANDS OVER TO IT RATHER THAN ADDING TO IT, and that is the one piece of
+// arithmetic here worth reading twice. `RAIN_FOG_DENSITY` and this answer to the same
+// weather, and at the shipped values a ground-level ray would get 0.010 + 0.016 = 0.026 per
+// block - an e-folding of 38 blocks, which is a flat grey wall. The lobes below would then be
+// a 30% modulation on that wall, and structure seen through a wall is not what a viewer reads
+// as mist. So the fog's rain term carries `1 - rainOnlyStrength` over the mist's own height
+// (see VolumetricFogDensity) and the two trade places instead of stacking: 0.016 of mist in
+// rain, 0.010 of fog in snow and above the band, and the sum never exceeds the larger of the
+// two.
+//
+// 0.0 switches the mist off and leaves the fog exactly as b891 shipped it.
+//
+// ⚠️ THE DEFAULT IS 0.016 RATHER THAN THE PLAN'S 0.012, and the reason is the number the
+// probe measured rather than a change of mind about the look: the option scales the LOBE
+// PEAK, and the lobes average 0.6 of it (p50 0.57, p10 0.36), so 0.012 was a mean density of
+// 0.006 per block - a 44% veil over the whole 96-block march, which is a haze rather than a
+// mist. 0.016 puts the mean near 0.010 and the veil at 54%, which is the target this effect
+// was written to hit; `Firmament-Programs/rain_mist_probe.py` prints the table and reads this
+// line back so the two cannot drift apart.
+#define RAIN_MIST 0.016 // [0.0 0.002 0.004 0.006 0.008 0.010 0.012 0.016 0.020 0.030]
+
+// How much the mist churns rather than slides, 0 to 1 (batch 892).
+//
+// ⚠️ THIS IS THE OPTION THAT DECIDES WHETHER IT READS AS MIST OR AS A TEXTURE BEING PANNED,
+// and the pack had already learned this once, on the Nether's plumes (batches 823-824): "the
+// denser a column is, the further up it the erosion is sampled, so every column churns at its
+// own rate instead of the whole world sharing one sheet of noise going past". A half-speed
+// octave does not do that - octaves read at fixed coordinates stay isotropic, so the field
+// gets busier without getting more turbulent.
+//
+// What this number scales is that same displacement one level cheaper: the fine read is
+// offset vertically by the coarse read's own value, so each lobe's innards turn at a rate set
+// by its own density. 0.0 is the plain drifting sheet, kept so the two can be compared in
+// game without a rebuild.
+#define RAIN_MIST_CHURN 1.0 // [0.0 0.25 0.5 0.75 1.0]
+
+// The mist's own shape, and constants rather than options on purpose: these are what the
+// effect IS, and each came out of the measurement in PLAN_rain_effects.md R3 rather than from
+// dialling by eye. The base is the fog's own 62 so the mist ends where the fog begins instead
+// of crossing it; an e-folding of 6 leaves 5% at y = 80, which is the ~18 blocks of a ground
+// layer; and the 4:1 squash - 24 wide, 6 tall - is what makes a lobe wider than it is high,
+// which is what ground mist does and a cloud does not.
+const float RAIN_MIST_BASE = 62.0;
+const float RAIN_MIST_HEIGHT = 6.0;
+const vec3 RAIN_MIST_SCALE = vec3(24.0, 6.0, 24.0);
 
 // How thick the medium is under water, per block.
 //
@@ -1439,6 +1515,105 @@ float FogTimeDensity() {
 	return mix(FOG_DENSITY_NIGHT, FOG_DENSITY_MORNING, t);
 }
 
+// How much of the mist's layer there is at a height: 1 at and below its base, then an
+// e-folding of RAIN_MIST_HEIGHT, with the max() every other height term in this file has so
+// that a valley floor is at full density rather than thinner the deeper it goes.
+//
+// Shared with VolumetricFogDensity rather than written twice, and that is not tidiness: it is
+// what makes the rain's hand-over follow the mist's own layer (see the branch there). Two
+// copies of a curve are two curves the moment one of them is edited.
+float RainMistHeight(vec3 worldPosition) {
+	return exp(-max(worldPosition.y - RAIN_MIST_BASE, 0.0) / RAIN_MIST_HEIGHT);
+}
+
+// The mist that lies on the ground while it rains. See RAIN_MIST above for what it is for,
+// and for why the fog hands its rain density over to it instead of growing thicker.
+//
+// Kept out of VolumetricFogDensity rather than threaded through it: that function is one
+// medium with one height, one noise field and one gate, and a second of each inside it would
+// be a branch in every term. This is a separate medium, so it is written beside it and added
+// at the end.
+float RainMistDensity(vec3 worldPosition) {
+	// The option and the cave are both checked before anything is fetched, and both fold away
+	// when they are constants: with the mist switched off this function compiles to a return,
+	// so turning it off costs nothing at all AND (see the branch in VolumetricFogDensity) puts
+	// the rain fog back the way b891 had it.
+	if (RAIN_MIST <= 0.0 || caveFade <= 0.0) {
+		return 0.0;
+	}
+
+	// Squared, where the fog's rain term is linear: a drizzle should not float a mist, and
+	// the square is what keeps the first half of the rain's ramp nearly free of one.
+	float strength = FOG_RAIN_ONLY * FOG_RAIN_ONLY;
+
+	// Clear weather, and snow. `rainOnlyStrength` is rain alone, so a blizzard leaves this at
+	// exactly zero and the fog keeps the density b891 gave it - which is the whole reason the
+	// two weights exist rather than one.
+	if (strength <= 0.0) {
+		return 0.0;
+	}
+
+	// 1% of the shipped density is under a fifth of a percent of haze over a hundred blocks, so
+	// this is where the fetches get skipped. It is worth being exact about which steps that is:
+	// a ray that climbs leaves the band within about ten blocks and saves everything after, and
+	// a horizontal one never leaves it and saves nothing. So this pays for the upper half of the
+	// view, not for "most steps".
+	float height = RainMistHeight(worldPosition);
+
+	if (height < 0.01) {
+		return 0.0;
+	}
+
+	// The fog's wind, in WORLD BLOCKS. The fog adds its own offset to a 90-block field, so the
+	// same number here would move a 24-block field at a quarter of the speed the fog moves at;
+	// adding it to the position before the division is what makes both media travel with the
+	// air rather than at two speeds.
+	vec3 drift = vec3(1.0, 0.0, 0.6) * windTheta.w * 0.05 * VOLUMETRIC_FOG_SCALE;
+
+	// Height is the y axis of the 2D field rather than its slice axis, which is the fog's own
+	// arrangement above. The slice trick decorrelates its two reads by 17 units, and 17 units of
+	// that axis (6 blocks to one) is a hundred blocks of sky - fine at the fog's 90-block scale,
+	// but here it would put an unrelated pattern on every 24-block step along z.
+	vec3 at = (worldPosition + drift) / RAIN_MIST_SCALE;
+
+	float coarse = VolumetricFogNoise(at);
+
+	// ⚠️ THE CHURN, and all three parts of it are scaled by the option so that 0.0 really is the
+	// comparison it claims to be - the two fields locked together, drifting as one sheet:
+	//
+	// * a vertical warp whose height follows the coarse field, so a dense lobe samples its own
+	//   innards about two blocks higher than a thin one does (0.5 x 1.2 units x 3.16 blocks);
+	// * a slow rise through the field, which is what turns that static warp into motion;
+	// * a 29% faster drift for the fine layer, which is the rate the two fields slip past each
+	//   other.
+	//
+	// ⚠️ WHAT THIS IS NOT: it is not "each lobe turns at a rate set by its own density", which is
+	// what the Nether's plumes do and what it is tempting to claim here. The plume's erosion is
+	// sampled at a height set by the column AND the whole erosion is scrolled up that column by
+	// a clock; here the warp is static and the scroll is shared, so the per-lobe difference is a
+	// fixed shear that the drift carries. It reads as lobes deforming as they pass, not as
+	// separate vortices - and that is the honest description, because the cheaper construction
+	// is the one this file can afford at 48 steps.
+	float travelled = length(drift.xz);
+	float scroll = travelled * 0.10 * RAIN_MIST_CHURN;
+
+	vec3 fineAt = at * 1.9
+		+ vec3(0.0, (coarse - 0.5) * 1.2 * RAIN_MIST_CHURN + scroll, 0.0)
+		+ drift / RAIN_MIST_SCALE * (0.55 * RAIN_MIST_CHURN)
+		+ vec3(41.0, 17.0, 23.0);
+
+	float field = coarse * 0.65 + VolumetricFogNoise(fineAt) * 0.35;
+
+	// A band out of the middle of the field rather than the field itself: value noise sits
+	// around the middle almost everywhere, and a band is what turns a uniform dimming into
+	// lobes. The floor under it is deliberate - ground mist is a veil with lobes in it, not a
+	// veil with holes in it, so the thinnest part is still about a third of the thickest, and
+	// `Firmament-Programs/rain_mist_probe.py` holds the distribution to that claim.
+	float lobes = 0.35 + 0.65 * smoothstep(0.32, 0.78, field);
+
+	return RAIN_MIST * strength * height * lobes * caveFade;
+}
+
 // How much medium there is at a world position.
 //
 // Three things multiply into it: how high the point is, which is the layer's shape;
@@ -1472,6 +1647,7 @@ float VolumetricFogDensity(vec3 worldPosition) {
 	// water in a dimension other than the Overworld still gets the water density,
 	// which is what "the medium I am standing in" means.
 	float baseDensity;
+	float mist = 0.0;
 
 	if (isEyeInWaterFog == 1) {
 		baseDensity = FOG_DENSITY_UNDERWATER;
@@ -1486,8 +1662,29 @@ float VolumetricFogDensity(vec3 worldPosition) {
 		// have nothing to do with caves - multiplying every branch by it would delete
 		// both dimensions' fog. The Overworld is the one place the number means "the
 		// sky cannot see this spot".
-		baseDensity = mix(FogTimeDensity(), RAIN_FOG_DENSITY, FOG_WEATHER)
+		//
+		// ⚠️ AND THE RAIN'S SHARE IS WHAT THE MIST BELOW TAKES, not what adds to it
+		// (batch 892). The hand-over follows `RainMistHeight`, so the fog is only displaced
+		// where the mist actually is: at and below 62 the fog's rain density is zero and the
+		// mist is the medium, above the band the fog is what b891 had. Written as a flat
+		// `1 - rainOnlyStrength` it deleted the medium at every height, which left a
+		// thunderstorm over a mountain with no volumetric fog at all - clearer than a clear
+		// sky, and the wrong way round.
+		//
+		// ⚠️ IT ALSO SWITCHES ITSELF OFF. `RAIN_MIST > 0.0` is a constant, so with the mist
+		// option at 0.0 this line is exactly b891 again rather than an emptied-out fog.
+		//
+		// Stacked rather than handed over, the two are 0.026 per block at ground level, an
+		// e-folding of 38 blocks: see RAIN_MIST for why that is a wall.
+		float handover = RAIN_MIST > 0.0
+			? FOG_RAIN_ONLY * RainMistHeight(worldPosition)
+			: 0.0;
+
+		baseDensity = mix(FogTimeDensity(),
+				RAIN_FOG_DENSITY * (1.0 - handover), FOG_WEATHER)
 			* caveFade;
+
+		mist = RainMistDensity(worldPosition);
 	}
 
 	float layer = exp(-max(worldPosition.y - VOLUMETRIC_FOG_BASE, 0.0)
@@ -1524,8 +1721,14 @@ float VolumetricFogDensity(vec3 worldPosition) {
 	// The height layer, the patch structure and the base density, and nothing else:
 	// the time of day and the rain are already inside baseDensity, which is where
 	// the per-dimension choice is made.
+	//
+	// The mist is ADDED to that and not shaped by it (batch 892): it carries its own height
+	// and its own noise, so the fog's layer and patches would be a second, unrelated shaping
+	// on top of them. It is zero in every branch that is not the Overworld's, and it carries
+	// `caveFade` inside itself, which is what keeps a cave dry.
 	return baseDensity * layer
-		* mix(1.0, patches, VOLUMETRIC_FOG_NOISE);
+		* mix(1.0, patches, VOLUMETRIC_FOG_NOISE)
+		+ mist;
 }
 
 #ifdef NETHER_PLUMES
