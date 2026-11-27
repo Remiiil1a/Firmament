@@ -377,16 +377,12 @@ vec3 CloudWorldOffset() {
 }
 
 // The shape and the detail, read from the volume.
-float CloudShape(vec3 worldPos) {
-	return CloudShapePixel(worldPos + CloudWorldOffset(),
-		CLOUD_SHAPE_SPAN / CLOUD_VOLUME_CELLS);
-}
-
-float CloudDetail(vec3 worldPos) {
-	// NOTE: THE DETAIL IS OFFSET so it does not line up with the shape's own lattice.
-	return CloudDetailPixel(worldPos + CloudWorldOffset() + vec3(31.7, 17.3, 43.1),
-		CLOUD_DETAIL_SPAN / CLOUD_VOLUME_CELLS);
-}
+//
+// NOTE: BOTH WERE DELETED WITH THE READ PORT (2026-11-27), not because they were wrong
+// but because they had no callers since the cloud shadow was removed in b877 and they
+// read the volume in the OLD axis order. A dead function is harmless; a dead function
+// that disagrees with the live read about which axis is up is how the next reader ends
+// up copying the wrong one.
 
 // The field the two noise styles share.
 //
@@ -457,8 +453,15 @@ float CloudNoiseDensity(
 	float density;
 
 	if (detailed) {
+		// NOTE: THE SAME AXIS ORDER AS THE SHAPE READ, AND NO OFFSET (2026-11-27). The
+		// instrument's detail read is (x, z, y) at 12,800 blocks with nothing added to
+		// the position. The 31.7/17.3/43.1 that used to be here was this file's own way
+		// of keeping the detail lattice off the shape's, and dropping it is the one thing
+		// the port gives up: the instrument relies on the frequency ratio alone. If the
+		// erosion ever reads as if it were laid out by the shape's own lattice, this is
+		// the line that changed.
 		float detail = CloudDetailPixel(
-			drifted + vec3(31.7, 17.3, 43.1),
+			vec3(drifted.x, drifted.z, drifted.y),
 			CLOUD_DETAIL_SPAN / CLOUD_VOLUME_CELLS * scale);
 
 		shape = CloudRemap(shape, detail * CLOUD_DETAIL_STRENGTH, 1.0);

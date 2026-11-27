@@ -168,6 +168,27 @@ float CloudDetailPixel(vec3 worldPos, float cellSize) {
 // NOTE: THE SUM IS NORMALISED BY ITS WEIGHT SUM. Without it the field would span 0 to
 // about 1.65 and every threshold downstream, including the coverage option, would mean
 // something else. Sundial normalises for the same reason.
+//
+// ⚠️ THE READ IS THE CPU INSTRUMENT'S SINCE 2026-11-27, AND IT IS A PORT RATHER THAN A
+// REWRITE. `Firmament-Programs/cloudfield/pw.py::shape_octaves` is what the four
+// acceptance criteria measure, and until this was ported the pack rendered a different
+// construction: measured on the shipped bake, the two fields correlate 0.19 pointwise,
+// and the same cloud-share metric reads 46.2% on the instrument against 53.4% here.
+// Three things move with the port, and each has its reason in the instrument:
+//
+//   * THE VOLUME'S THIRD AXIS CARRIES HEIGHT. The position enters as (x, z, y), so the
+//     horizontal pair is the first two components and the rotation below mixes those.
+//     It used to be the second component.
+//   * THE LAYER IS PUSHED 300 BLOCKS UP the volume's own vertical structure. The
+//     vocabulary of the cloud is vertical, so without this the deck sits wherever the
+//     volume's origin happens to fall; the volume tiles every 16,000 blocks vertically,
+//     so that is not a small shift.
+//   * THE FIRST OCTAVE IS TWICE AS FINE ALONG HEIGHT. At 32,000 blocks across, one cell
+//     is 500 blocks tall, and a deck 1,000 thick is two cells of vertical structure.
+//     Sharpening only the first octave leaves the finer reads as they were.
+const float CLOUD_READ_Y_OFFSET = 300.0;
+const float CLOUD_READ_FIRST_OCTAVE_Y = 2.0;
+
 float CloudShapeOctaves(vec3 worldPos, float cellSize, int octaves,
 	float octaveScale, float octaveFade, float twist) {
 	float total = 0.0;
@@ -182,21 +203,49 @@ float CloudShapeOctaves(vec3 worldPos, float cellSize, int octaves,
 	float cosA = twistCos;
 	float sinA = twistSin;
 
-	vec3 position = worldPos;
+	// ⚠️ THE ANGLE INCREMENT GROWS, AND THAT IS THE SIXTH THING THE PORT CHANGED. The
+	// instrument applies twist, then 2*twist, then 3*twist ON TOP OF WHAT IS ALREADY
+	// ROTATED, so its cumulative angles are 0.61, 1.83 and 3.66 radians at the shipped
+	// twist. This loop used to rotate by twist every time, giving 0.61, 1.22 and 1.83.
+	// The difference matters: the whole reason the twist breaks the repeat is that the
+	// three reads point in three unrelated directions, and 0.61 / 1.22 / 1.83 are evenly
+	// spaced - a lattice rotated by a constant step is still a lattice.
+	//
+	// NOTE: STILL TWO TRANSCENDENTALS PER CALL, not two per octave. `step` is rotated by
+	// twist each iteration and `cosA/sinA` accumulate it, so the exponentiation is four
+	// multiplies and no sin or cos.
+	float stepCos = twistCos;
+	float stepSin = twistSin;
+
+	// NOTE: THE OFFSET IS PART OF THE POSITION, not added to each read, so the octave
+	// step negates and scales it with everything else. That is what the instrument does,
+	// and it is what makes the second read sample a different part of the volume instead
+	// of the same part again.
+	vec3 position = vec3(worldPos.x, worldPos.z, worldPos.y + CLOUD_READ_Y_OFFSET);
 
 	for (int octave = 0; octave < octaves; octave++) {
-		vec3 turned = vec3(position.x * cosA - position.z * sinA,
-			position.y,
-			position.x * sinA + position.z * cosA);
+		// NOTE: THE ROTATION MIXES THE FIRST TWO COMPONENTS because the vertical axis is
+		// the third one here. It is still a rotation about the world's vertical axis.
+		vec3 turned = vec3(position.x * cosA - position.y * sinA,
+			position.x * sinA + position.y * cosA,
+			position.z);
 
-		total += CloudShapePixel(turned, cellSize) * weight;
+		float sharp = (octave == 0) ? CLOUD_READ_FIRST_OCTAVE_Y : 1.0;
+		vec3 sampled = vec3(turned.x, turned.y, turned.z * sharp);
+
+		total += CloudShapePixel(sampled, cellSize) * weight;
 		weightSum += weight;
 
 		position = -position * octaveScale;
 		weight *= octaveFade;
 
-		float nextCos = cosA * twistCos - sinA * twistSin;
-		sinA = cosA * twistSin + sinA * twistCos;
+		// The increment grows by one twist, then the angle accumulates it.
+		float grewCos = stepCos * twistCos - stepSin * twistSin;
+		stepSin = stepCos * twistSin + stepSin * twistCos;
+		stepCos = grewCos;
+
+		float nextCos = cosA * stepCos - sinA * stepSin;
+		sinA = cosA * stepSin + sinA * stepCos;
 		cosA = nextCos;
 	}
 
