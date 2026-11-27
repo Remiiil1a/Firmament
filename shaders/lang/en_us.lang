@@ -497,7 +497,6 @@ screen.CLOUD_BLOCKY_SETTINGS=Blocky clouds
 screen.CLOUD_REALISTIC_SETTINGS=Realistic clouds
 screen.CLOUD_FANTASY_SETTINGS=Fantasy clouds
 screen.CLOUD_LIGHTING_SETTINGS=Lighting
-screen.CLOUD_SHADOW_SETTINGS=Cloud shadow
 
 option.VOLUMETRIC_CLOUD_REALISTIC_HEIGHT=Layer height
 option.VOLUMETRIC_CLOUD_REALISTIC_HEIGHT.comment=Where the realistic layer's \
@@ -623,7 +622,7 @@ screen.DEBUG_VIEWS=Debug views
 screen.DEV_TOOLS=Developer switches
 option.TAA=Temporal anti-aliasing
 option.CLOUD_DEBUG=Cloud lighting diagnostic [0 off | 1 direct | 2 transmittance | 3 phase]
-option.CLOUD_PHASE_FLAT=Cloud direct light (flat phase value)
+option.CLOUD_BLOCKY_PHASE_FLAT=Blocky cloud: direct light (flat phase value)
 option.CLOUD_PHASE_G=Cloud forward scattering
 option.VOLUMETRIC_CLOUD_DETAIL_WEIGHT=Detail strength
 option.VOLUMETRIC_CLOUD_DETAIL_WEIGHT.comment=How far the detail noise can \
@@ -640,7 +639,8 @@ option.CLOUD_PHASE_G.comment=How much the realistic and fantasy clouds scatter \
 	stays at 1.0. NOTE: the blocky style does not use this: its direct light is a \
 	flat value, because a phase function there made the brightness jump by a \
 	factor of forty when the sun handed over to the moon.
-option.CLOUD_TRANSMITTANCE_FLAT=Cloud direct light (flat transmittance)
+option.CLOUD_BLOCKY_TRANSMITTANCE_FLAT=Blocky cloud: light seen through the layer (flat)
+option.CLOUD_NOISE_TRANSMITTANCE_BASE=Noise cloud: light floor under the scattering
 option.CLOUD_LAYER_FALLOFF_BASE=Light at the cloud layer's bottom
 value.PBR_DEBUG.PBR_DEBUG_NONE=Off
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT=Height channel
@@ -1652,7 +1652,8 @@ value.DEBUG.DEBUG_WAVEINFO=Wave simulation state
 value.DEBUG.DEBUG_WAVEFIELD=Wave field
 value.DEBUG.DEBUG_MATERIAL=Material ID (cyan water, green glass)
 
-option.CLOUD_MULTIPLE_SCATTER=Scattering inside the cloud
+option.CLOUD_BLOCKY_MULTIPLE_SCATTER=Blocky cloud: how much scattering replaces the flat value
+option.CLOUD_NOISE_MULTIPLE_SCATTER=Noise cloud: scattering gain inside the cloud
 option.CLOUD_MULTIPLE_SCATTER_OCTAVES=Scattering passes
 option.CLOUD_MULTIPLE_SCATTER_FALLOFF=Scattering falloff
 option.VIGNETTE=Screen vignette

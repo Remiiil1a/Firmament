@@ -296,7 +296,7 @@
 // The Henyey-Greenstein anisotropy the realistic and fantasy styles scatter with.
 //
 // NOTE: THE BLOCKY STYLE DOES NOT USE THIS, and that is deliberate rather than an
-// oversight. Its direct light is a flat value (CLOUD_PHASE_FLAT in
+// oversight. Its direct light is a flat value (CLOUD_BLOCKY_PHASE_FLAT in
 // volumetric.glsl) because a phase function there made the light jump by a factor
 // of forty when the sun handed over to the moon - the two sit in different parts
 // of the sky, so the angle reverses rather than drifting. The two newer styles

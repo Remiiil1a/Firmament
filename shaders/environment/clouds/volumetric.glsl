@@ -210,7 +210,7 @@
 // It is deliberately not a phase function. What varies here is how much cloud
 // the light is crossing, not which way it is going - and the direction is
 // exactly what had to come out of this layer's lighting, see the note on
-// CLOUD_PHASE_FLAT. Nothing here may put it back.
+// CLOUD_BLOCKY_PHASE_FLAT. Nothing here may put it back.
 // The three settings come first, and they have to: a macro is expanded where it
 // is written, so the function below cannot be written above the bounds it counts
 // to. (Same rule as the includes elsewhere in the pack - the preprocessor reads
@@ -218,7 +218,16 @@
 //
 // How much of the bounces are used, against the flat transmittance the layer
 // applies on its own. At zero this is the layer as it was.
-#define CLOUD_MULTIPLE_SCATTER 1.0 // [0.0 0.25 0.5 0.75 1.0]
+//
+// NOTE: ONE NAME BECAME TWO, BECAUSE THE TWO BRANCHES MEANT DIFFERENT THINGS BY IT.
+// The blocky layer uses the value as the WEIGHT of a mix between its flat
+// transmittance and the computed one: 1.0 is "computed entirely", 0.0 is "flat
+// entirely". The noise styles ADD the bounces to a floor instead, so their value is
+// a GAIN on the computed term and 0.0 still leaves the floor showing. One number
+// drove both before, so the same slider position meant two different things
+// depending on the style the user had picked.
+#define CLOUD_BLOCKY_MULTIPLE_SCATTER 1.0 // [0.0 0.25 0.5 0.75 1.0]
+#define CLOUD_NOISE_MULTIPLE_SCATTER 1.0 // [0.0 0.25 0.5 0.75 1.0]
 
 // How many bounces to add up.
 #define CLOUD_MULTIPLE_SCATTER_OCTAVES 2 // [1 2 3]
@@ -267,7 +276,12 @@ float CloudMultipleScatter(float transmittance) {
 // NOTE: THE TWO NOISE STYLES DO NOT USE THIS (batch 853). They have a light march
 // that already varies with the sun's position, so a phase function adds to them
 // instead of fighting them - see CLOUD_PHASE_G in cloud_shape.glsl.
-#define CLOUD_PHASE_FLAT 1.10 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00 1.05 1.10 1.15 1.20 1.25 1.30 1.35 1.40 1.45 1.50 1.55 1.60 1.65 1.70 1.75 1.80 1.85 1.90 1.95 2.00]
+//
+// NOTE: THE NAME SAYS WHICH BRANCH SINCE THE SPLIT. It was `CLOUD_PHASE_FLAT`, which
+// read like the counterpart of `CLOUD_PHASE_G` and sat beside it on the page; it is
+// neither. `CLOUD_PHASE_G` is a Henyey-Greenstein asymmetry for the noise styles;
+// this is the blocky layer's flat substitute for any phase function at all.
+#define CLOUD_BLOCKY_PHASE_FLAT 1.10 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00 1.05 1.10 1.15 1.20 1.25 1.30 1.35 1.40 1.45 1.50 1.55 1.60 1.65 1.70 1.75 1.80 1.85 1.90 1.95 2.00]
 
 // How much light reaches the bottom of the layer, as a fraction of what reaches
 // the top. What is above a cell shades it, so the underside of a cloud deck is
@@ -290,7 +304,16 @@ float CloudMultipleScatter(float transmittance) {
 // What it costs is the difference between a thick cloud and a thin one: every
 // cell is now lit by the same amount of light regardless of what stands between
 // it and the sun. That is a flatter layer than before, deliberately.
-#define CLOUD_TRANSMITTANCE_FLAT 0.10 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
+//
+// NOTE: ONE NAME BECAME TWO, AND NEITHER OF THEM IS THE OTHER ONE'S TWIN. In the
+// blocky layer this number is the flat transmittance that the computed one is mixed
+// TOWARDS, so it only shows through as `CLOUD_BLOCKY_MULTIPLE_SCATTER` falls below
+// 1.0 - at the shipped 1.0 it is multiplied by zero and does nothing. In the noise
+// styles it is an ADDITIVE FLOOR under the scattering term, so it shows at every
+// setting, including the shipped one. Same number, different role; the names now say
+// which is which.
+#define CLOUD_BLOCKY_TRANSMITTANCE_FLAT 0.10 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
+#define CLOUD_NOISE_TRANSMITTANCE_BASE 0.10 // [0.00 0.05 0.10 0.15 0.20 0.25 0.30 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.75 0.80 0.85 0.90 0.95 1.00]
 
 // ⚠️ BATCH 822 REMOVED A `frameTimeCounter` DECLARATION THAT STOOD HERE. The
 // layer no longer reads it - it runs on the world's clock now, see CloudTime -
@@ -594,9 +617,9 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 		if (CLOUD_DEBUG == 1) {
 			return vec4(cloudLightDirect, 1.0);
 		} else if (CLOUD_DEBUG == 2) {
-			return vec4(vec3(CLOUD_TRANSMITTANCE_FLAT), 1.0);
+			return vec4(vec3(CLOUD_BLOCKY_TRANSMITTANCE_FLAT), 1.0);
 		} else {
-			return vec4(vec3(CLOUD_PHASE_FLAT), 1.0);
+			return vec4(vec3(CLOUD_BLOCKY_PHASE_FLAT), 1.0);
 		}
 	#endif
 
@@ -620,8 +643,9 @@ vec4 BlockyClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 
 	vec3 lit = layerLight * (
 		cloudLightAmbient * mix(0.55, 1.0, vertical)
-		+ cloudLightDirect * 0.5 * CLOUD_PHASE_FLAT
-			* mix(CLOUD_TRANSMITTANCE_FLAT, scattered, CLOUD_MULTIPLE_SCATTER));
+		+ cloudLightDirect * 0.5 * CLOUD_BLOCKY_PHASE_FLAT
+			* mix(CLOUD_BLOCKY_TRANSMITTANCE_FLAT, scattered,
+				CLOUD_BLOCKY_MULTIPLE_SCATTER));
 
 	float tau = density * slabLength * CLOUD_EXTINCTION;
 	float fade = 1.0 - smoothstep(
@@ -959,8 +983,8 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 			// questions: the phase says how much of the sun this ANGLE sees, and
 			// the powder says how much of it this DEPTH lets through.
 			vec3 direct = cloudLightDirect * phase * powder
-				* (CLOUD_TRANSMITTANCE_FLAT
-				+ multiple * CLOUD_MULTIPLE_SCATTER);
+				* (CLOUD_NOISE_TRANSMITTANCE_BASE
+				+ multiple * CLOUD_NOISE_MULTIPLE_SCATTER);
 
 			vec3 lit = layerLight * (
 				cloudLightAmbient * mix(0.55, 1.0, vertical) + direct);
