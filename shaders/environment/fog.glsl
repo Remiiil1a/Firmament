@@ -51,6 +51,22 @@ uniform int isEyeInWaterFog;
 
 // Whether to enable fog that hides the render distance border.
 #define BORDER_FOG
+
+// Whether to enable the distance haze at all - the term that makes far things fade towards the
+// sky instead of staying crisp to the horizon (batch 903).
+//
+// ⚠️ IT IS A SEPARATE SWITCH FROM `BORDER_FOG` ON PURPOSE, and the two answer different
+// questions. `BORDER_FOG` is the band in the last eight blocks before the render distance: it
+// exists to hide the seam where the loaded world stops, and turning it off is how a viewer says
+// "let me see the edge, I want to see the world stop". The atmosphere is the air itself: it is
+// what makes distance read as distance, and it is the reason the pack looks like it fills the
+// world with fog without marching through it - the term is closed-form. A viewer can want one
+// without the other in both directions, so they are two switches rather than one.
+//
+// The rain haze is NOT in here: it is weather rather than atmosphere, it is gated by
+// `RAIN_FOG_DENSITY`, and setting that to 0.0 turns it off.
+#define ATMOSPHERE_FOG
+
 // The strength of fog at noon. 
 #define ATMOSPHERE_FOG_STRENGTH_NOON 0.5 // [0.0 0.25 0.33 0.5 0.66 0.75 1.0]
 
@@ -128,7 +144,9 @@ vec4 FogV2(
 		borderFog = 0.0;
 	#endif
 
-	atmosphereFog = pow(reach, 3.0) * atmosphereFogCoefficient;
+	#ifdef ATMOSPHERE_FOG
+		atmosphereFog = pow(reach, 3.0) * atmosphereFogCoefficient;
+	#endif
 
 	// Transition the fog color in caves.
 	float caveFogTransition = smoothstep(

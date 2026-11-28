@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 902]
+option.PBR_DEBUG=Material debug view [build 903]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1547,6 +1547,8 @@ option.BORDER_FOG.comment=Fades the far edge of the render distance into the \
 	sky colour, so the world does not stop at a hard line, and covers the gap \
 	Distant Horizons terrain would leave.
 
+option.ATMOSPHERE_FOG=Distance air haze
+option.ATMOSPHERE_FOG.comment=The haze that makes distance read as distance, on its own switch. It is what fills the world past the volumetric march, and it is a formula rather than a raymarch, which is why it costs nothing to have on. Off, the world stays crisp to the horizon and only the volumetric fog remains; the border band above is a separate switch because it answers a different question - hiding the edge where the world stops. The rain haze is not in here: that is weather, and its dial is the rain fog density.
 option.ATMOSPHERE_FOG_STRENGTH_NOON=Atmosphere thickness
 option.ATMOSPHERE_FOG_STRENGTH_NOON.comment=How thick the atmosphere is at \
 	noon: lower keeps distant terrain clear and contrasty for building, higher \
