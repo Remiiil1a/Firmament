@@ -64,6 +64,44 @@
 // The End's own sky, which is not an atmosphere at all.
 #include "sky/end.glsl"
 
+// Lightning, and how much of it reaches the eye (batch 894).
+//
+// ⚠️ THE BOLT LIGHTS THE WHOLE SKY, WHICH IS A DELIBERATE SIMPLIFICATION OF BLISS'S POINT
+// LIGHT. Bliss carries the bolt as a position and evaluates a distance falloff per fragment
+// (lib/lightning_stuff.glsl), which is right for a cloud deck and wrong for a dome: a flash
+// seen through cloud is the sky brightening, not a spot painted on it. What is kept is the
+// distance term, folded into the uniform in shaders.properties - the bolt's distance from the
+// eye is one number per frame, not one per fragment - so a bolt three hundred blocks away
+// lifts the sky less than one overhead.
+//
+// ⚠️ THE PULSE IS BUILT IN shaders.properties, NOT HERE: `smooth()` is the pack's temporal
+// filter, and the file where the weather uniforms are built is where it belongs. This file
+// spends the result. LIGHTNING_FLASH is the dial, and it is read there too, so one number
+// moves the sky and the ambient together rather than two numbers that drift apart.
+//
+// NOTE: THE SAME `EXTERNALLY_DEFINED_UNIFORMS` GUARD THE WEATHER WEIGHT HAS, and here it is a
+// live path rather than a dead one: the Voxy program includes this file, and it is handed only
+// the uniforms voxy.json names. `lightningBoltPosition` is not one of them, so under Voxy the
+// flash is a constant zero - which is the safe direction, because a bolt is a thing the terrain
+// pass has no way to place.
+#define LIGHTNING_FLASH 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]
+
+#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+	#define LIGHTNING_TERM 0.0
+#else
+	#if !defined(LIGHTNING_FLASH_DECLARED)
+		#define LIGHTNING_FLASH_DECLARED
+		uniform float lightningFlash;
+	#endif
+	#define LIGHTNING_TERM lightningFlash
+#endif
+
+// What a bolt adds to the sky, in linear RGB. Cool rather than white: that is what Bliss uses,
+// and it is what reads as a strike instead of as an exposure pop on a grey overcast.
+vec3 LightningSkyFlash() {
+	return vec3(0.9, 0.95, 1.0) * LIGHTNING_TERM;
+}
+
 // The color of the sky in the given direction, in linear RGB, with the End's giant axis
 // handed in by the caller.
 //
@@ -83,13 +121,16 @@ vec3 SkyColorWithEndAxis(vec3 worldDir, vec3 endAxis) {
 		// screen instead of guessed at.
 		return EndDebugColor();
 	#elif END_SKY == END_SKY_OFF
-		return SkyColorModel(worldDir);
+		// The flash is added at the two Overworld returns and NOT inside SkyColorModel, because
+		// the model is the atmosphere and the flash is a light that lands on it - and because
+		// the End's branch must not get one: there is no weather there to strike with.
+		return SkyColorModel(worldDir) + LightningSkyFlash();
 	#else
 		if (EndSkyDimension()) {
 			return EndSkyColorWithAxis(worldDir, endAxis);
 		}
 
-		return SkyColorModel(worldDir);
+		return SkyColorModel(worldDir) + LightningSkyFlash();
 	#endif
 }
 

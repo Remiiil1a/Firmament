@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 893]
+option.PBR_DEBUG=Material debug view [build 894]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1295,6 +1295,8 @@ option.RAIN_COLOR_SATURATION.comment=How much colour the particle itself \
 	carries. 1.0 is the texture's own pale blue-grey, 0.0 pure grey, and higher \
 	pushes what colour there is. Colour only, not opacity - for heavier or \
 	lighter rain use Rain drop size. Rain only - a snowflake is left as the resource pack draws it.
+option.LIGHTNING_FLASH=Lightning flash
+option.LIGHTNING_FLASH.comment=How bright a lightning strike is, on the sky and on everything the sky lights - the ground, the cloud deck and the rain mist. A strike lights the sky for about six frames rather than one: the bolt itself lasts two ticks, and what the eye reads is the afterglow. 0 turns the flash off; the bolt's own geometry is drawn by the game and is not affected by this setting.
 
 option.RAIN_DROP_AMOUNT=Rain drop amount
 option.RAIN_DROP_AMOUNT.comment=How many times the rain texture is tiled \

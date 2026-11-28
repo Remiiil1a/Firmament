@@ -362,10 +362,15 @@ const float CLOUD_EDGE_COVERAGE_GAIN = 0.29;
 // does the same thing with `CLOUD_WETNESS` and two edges, which is why its weather arrives
 // a minute late on purpose.
 //
-// ⚠️ RAIN AND THUNDER ARE THE SAME SIGNAL HERE. The loader exposes `rainStrength`, which
-// saturates at 1 for both, and no separate thunder level; a thunderstorm and a shower
-// therefore thicken the deck identically. The difference between them in this pack is the
-// light, not the amount.
+// ⚠️ RAIN AND THUNDER ARE THE SAME SIGNAL **HERE**, AND THEY ARE NOT THE SAME SIGNAL TO THE
+// LOADER. `rainStrength` saturates at 1 for a shower and for a thunderstorm alike, so this
+// thickening cannot tell them apart and does not try: both close the deck in by the same
+// amount. That is a property of this term, not of the pack - Iris does expose a separate
+// `thunderStrength` (non-zero only in a storm) and `lightningBoltPosition` (a bolt's position
+// while it renders), and the difference between a shower and a storm is carried by the light:
+// see LIGHTNING_FLASH in environment/sky.glsl and the ambient it adds. A batch that wanted a
+// storm to thicken the deck further would read `thunderStrength` here instead of inventing a
+// second rain ramp.
 //
 // ⚠️ THE DEFAULT IS MEASURED, NOT CHOSEN. Cloud share at coverage 0.4 on the shipped field,
 // from _chain/_checks/_raincheck.py (the four criteria's own metric):
