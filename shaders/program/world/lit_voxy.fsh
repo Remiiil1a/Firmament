@@ -70,26 +70,14 @@
 layout(location = 0) out vec4 out0;
 layout(location = 1) out vec2 out1;
 
-// ⚠️ THE FOG AND THE SKY ARE INCLUDED FOR BOTH BUILDS AS OF BATCH 898, and that is not
-// cosmetic. They used to sit inside the TRANSLUCENT block below, because the only thing that
-// asked for them was the water reflection - so the opaque build had neither `FogV2` nor
-// `SkyColor` in scope, and the fog call added at the bottom of this file would not have
-// compiled there. Voxy treats a patch that does not compile as a patch to drop, so the symptom
-// would have been no Voxy terrain at all, in clear weather, with nothing in the log pointing at
-// a fog line.
-//
-// Nothing in either file needs the TRANSLUCENT defines: fog.glsl reads its uniforms, and the
-// sky is built from the direction alone.
-#include "/environment/fog.glsl"
-#include "/environment/sky.glsl"
-
 #if defined(TRANSLUCENT)
 	#define opaqueDepth vxDepthTexOpaque
 	#define projectionMatrix vxProj
 	#define inverseProjectionMatrix vxProjInv
 
-	// Sky reflection, out of the includes above. What is left in this block is the part that
-	// really is translucent-only: the face encoding and the water lighting.
+	// Sky reflection
+	#include "/environment/fog.glsl"
+	#include "/environment/sky.glsl"
 
 	// The TBN reconstruction below is the same one the per-face encoding
 	// decodes from, so that a water face drawn here and the same face drawn by
@@ -231,44 +219,6 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 			worldNormal
 		);
 	#endif
-
-	// ⚠️ THE DISTANCE FOG, WHICH THIS PROGRAM DID NOT HAVE (batch 898). Every other terrain
-	// program asks `FogV2` for it; this one ended at `out0 = fragmentColor` and never did, so
-	// Voxy terrain was the one surface in the frame the haze could not touch - in any weather,
-	// not only in rain. The report that produced this is the one about rain: "the fog covers
-	// everything, but the pale Voxy terrain still reads through it". It was not reading through
-	// the fog; it was never fogged at all.
-	//
-	// The numbers and the order are `program/world/lit.fsh`'s own block, copied rather than
-	// reinvented, because two terrain paths that fog by different amounts are two paths that do
-	// not meet at a chunk border:
-	//
-	//   * `fogDistance` is the horizontal distance, or the vertical one when that is larger -
-	//     so looking straight down into fog is fogged like looking sideways into it;
-	//   * `skyFogStrength` is multiplied by the fog factor before the sky colour is computed, so
-	//     clear air costs no sky sample;
-	//   * the alpha is faded towards one with the same factor, so a translucent Voxy surface
-	//     disappears into the fog instead of showing what is behind it more clearly than the
-	//     solid terrain beside it.
-	float voxyFogDistance = max(
-		abs(cameraRelativePos.y),
-		length(cameraRelativePos.xz));
-
-	float voxySkyFogStrength;
-	vec4 voxyFog = FogV2(voxySkyFogStrength, voxyFogDistance, voxyFogDistance, skyLight);
-
-	fragmentColor.rgb = mix(fragmentColor.rgb, voxyFog.rgb, voxyFog.a);
-
-	voxySkyFogStrength *= voxyFog.a;
-
-	if (voxySkyFogStrength > 0.0) {
-		vec3 voxySky = SkyDither(
-			gl_FragCoord.xy,
-			SkyColor(normalize(cameraRelativePos)));
-		fragmentColor.rgb += voxySky * voxySkyFogStrength;
-	}
-
-	fragmentColor.a = mix(fragmentColor.a, 1.0, voxyFog.a);
 
 	out0 = fragmentColor;
 
