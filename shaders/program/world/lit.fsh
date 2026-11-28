@@ -450,6 +450,9 @@ uniform vec2 windowToNdc;
 	// See the matching outputs in /program/world/lit.vsh.
 	in vec2 weatherSpriteCoord;
 	in vec2 weatherSpriteScale;
+
+	// The trail's slope, in u per block of height. Constant across the quad.
+	in float weatherDropLean;
 #endif
 
 #define STANDARD 1
@@ -1221,6 +1224,34 @@ void main() {
 				+ abs(weatherTiledSample.g - weatherTiledSample.b);
 
 			weatherIsRain = weatherColour > 0.001;
+
+			// The lean (batch 904, rewritten in 905).
+			//
+			// ⚠️ IT IS APPLIED HERE, AFTER THE CHROMA TEST. It may only ever act on a rain drop,
+			// and the test above is the only thing that knows whether this fragment is one; the
+			// test also has to be measured on the untilted sample, or the coordinate would be
+			// asked to identify itself with the very change it is about to receive.
+			//
+			// ⚠️ THE SHEAR IS AGAINST THE FRAGMENT'S OWN HEIGHT, NOT AGAINST THE SPRITE'S v, and
+			// that is the whole difference between a drop that only *looks* slanted and one that
+			// travels along its slant. The game's animation is a scroll of v - the quads never
+			// move - so an offset against v, which is what 904 added in the vertex stage, slides
+			// with the very scroll it is meant to bend: the streak comes out slanted and still
+			// falls straight down, which is exactly what was reported. World height carries no
+			// part of that phase, so a drop's position obeys `u = const - lean * y`, and the
+			// scroll, which only ever changes y, carries it sideways by `lean` per block. The
+			// slope is a tangent in world space; environment/wind.glsl has the rest.
+			//
+			// The multiplication by RAIN_DROP_AMOUNT keeps the angle on screen: u spans one block
+			// of the quad before the tiling and 1/AMOUNT of it after, so the shear has to be
+			// scaled with it or a denser tiling would flatten the lean.
+			weatherRainCoord = vec2(
+				fract((weatherSpriteCoord.x
+					+ weatherDropLean * cameraRelativePos.y) * RAIN_DROP_AMOUNT),
+				weatherSpriteCoord.y);
+
+			weatherTiledTexCoord = texcoord
+				+ (weatherRainCoord - weatherSpriteCoord) * weatherSpriteScale;
 
 			// Snow keeps the coordinate it arrived with, which is also what
 			// RAIN_DROP_AMOUNT of 1.0 produces - the option is the identity at its

@@ -70,16 +70,17 @@ vec3 WindDisplacement(vec3 worldPos) {
 // and that is the whole point of the option: what a viewer sees falling should move the way the
 // mist they can see moves.
 //
-// ⚠️ THE ANGLE IS NOMINAL, AND THE CONSTANT BEHIND IT IS THE HONEST PART. A shear of
-// `tan(angle) * H` is a real angle only if H is the column's own height, and the weather quads
-// are the game's: nothing in this program knows how tall they are. H is therefore a constant
-// calibrated by eye against a vertical reference (a fence post is the obvious one), and the
-// slider reads as "how far towards 45 degrees" rather than as a protractor. Raising H leans
-// further at the same slider value.
+// ⚠️ THE ANGLE IS A REAL ANGLE, BECAUSE THE SHEAR IS MEASURED IN WORLD BLOCKS. The fragment
+// shears the sprite coordinate against the fragment's own height, so a drop's trail is a line of
+// slope `tan(angle)` in world space: 1.0 on the slider is 45 degrees whatever the game's texture
+// scale is and however tall the quad happens to be. Batch 904 sheared against the sprite's own v
+// instead, which is no more than a quarter of the quad's height per unit and carries the game's
+// animation phase with it; the angle it produced therefore depended on the quad's height, and,
+// worse, it produced no sideways travel at all - see the note under RAIN_DROP_WIND.
 //
-// The jitter is multiplicative rather than angular for the same reason: `tan` is nearly linear
-// over the range the slider covers, so scaling the lean by +-10% is the same as adding +-0.1 of
-// the angle, and it costs one multiply.
+// The jitter is multiplicative rather than angular: `tan` is nearly linear over the range the
+// slider covers, so scaling the lean by +-10% is the same as adding +-0.1 of the angle, and it
+// costs one multiply.
 #define RAIN_DROP_DEFLECTION 0.5 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
 
 // Each drop leans a little differently from the rest, by 0.1 of the deflection angle either way.
@@ -88,12 +89,17 @@ vec3 WindDisplacement(vec3 worldPos) {
 // that changes its angle every frame reads as flicker, and this pass goes through TAA.
 //#define RAIN_DROP_DEFLECTION_JITTER
 
-// How tall the column is taken to be, in blocks, for the shear above. See its note.
-const float RAIN_DROP_LEAN_HEIGHT = 4.0;
-
-// The mist's drift direction, as a flat unit vector. The two places in volumetric_fog.glsl that
-// carry the literal are the ground mist and the medium; this is the same one.
-const vec2 RAIN_DROP_WIND = vec2(0.85749293, 0.51449576); // normalize(vec2(1.0, 0.6))
+// The mist's drift direction, as a flat unit vector - and it is the NEGATED one, because what the
+// mist's drift moves is its sampling coordinate.
+//
+// `RainMistDensity` samples the mist's field at `(worldPosition + drift) / RAIN_MIST_SCALE`
+// (volumetric_fog.glsl:1670), and `windTheta.w` only ever grows (`shaders.properties`: `3.141 *
+// frameTimeCounter * 0.7`). Pushing the sample along +drift therefore drags the *pattern* along
+// -drift: what a viewer sees the mist do is travel towards `-normalize(vec3(1.0, 0.0, 0.6))`, and
+// that is the direction a drop has to lean. Batch 904 wrote down the literal as it appears in the
+// fog - the direction the sample is pushed, not the direction anything moves - and the author saw
+// the drops lean the wrong way at once.
+const vec2 RAIN_DROP_WIND = vec2(-0.85749293, -0.51449576); // -normalize(vec2(1.0, 0.6))
 
 // The rain-only weight, so that a blizzard's quads stay vertical.
 //
@@ -110,25 +116,34 @@ const vec2 RAIN_DROP_WIND = vec2(0.85749293, 0.51449576); // normalize(vec2(1.0,
 	#define RAIN_DROP_RAIN_ONLY rainOnlyStrength
 #endif
 
-// How far the head of a drop is pushed along the wind. `cameraRelativePos` is the quad's corner
-// in camera-relative world space (the footprint used by the jitter hash) and `spriteV` is the
-// sprite's own vertical coordinate, so the foot of the column does not move and the head leans.
-vec3 RainDropLean(vec3 cameraRelativePos, float spriteV) {
+// How far, per block of height, a drop's sprite is pushed along the quad's own u axis.
+//
+// `cameraRelativePos` is the quad's corner in camera-relative world space, used for the jitter's
+// footprint only. `quadUAxis` is the horizontal direction the sprite's u runs along in the world.
+// The caller works that out because only the vertex stage knows where the quad sits relative to
+// the camera, and the projection is load-bearing rather than a refinement: the game's weather
+// quads are camera-facing billboards, so a column the wind blows straight away from is seen
+// end-on and has to stay vertical. A dot product is what says so.
+//
+// The result is the slope of the trail in world space - blocks across per block down - which is
+// also what the fragment multiplies a height by. It is zero for snow, for a deflection of 0, and
+// for a column with no cross-wind, which all mean "do not touch this fragment".
+float RainDropLean(vec3 cameraRelativePos, vec2 quadUAxis) {
 	float deflection = clamp(RAIN_DROP_DEFLECTION, 0.0, 1.0)
 		* clamp(RAIN_DROP_RAIN_ONLY, 0.0, 1.0);
 
 	if (deflection <= 0.0) {
-		return vec3(0.0);
+		return 0.0;
 	}
 
-	float lean = tan(radians(45.0) * deflection) * RAIN_DROP_LEAN_HEIGHT;
+	float slope = tan(radians(45.0) * deflection) * dot(RAIN_DROP_WIND, quadUAxis);
 
 	#ifdef RAIN_DROP_DEFLECTION_JITTER
 		float h = fract(sin(dot(floor(cameraRelativePos.xz), vec2(12.9898, 78.233)))
 			* 43758.5453);
 
-		lean *= 1.0 + (h - 0.5) * 0.2;
+		slope *= 1.0 + (h - 0.5) * 0.2;
 	#endif
 
-	return vec3(RAIN_DROP_WIND.x, 0.0, RAIN_DROP_WIND.y) * (lean * spriteV);
+	return slope;
 }

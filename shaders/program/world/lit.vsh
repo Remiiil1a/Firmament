@@ -168,6 +168,12 @@ in vec4 at_tangent;
 	// matrix is still in hand, and carried across for RAIN_DROP_AMOUNT to use.
 	out vec2 weatherSpriteCoord;
 	out vec2 weatherSpriteScale;
+
+	// How far the sprite's u is pushed per block of height, in u per block - the slope of the
+	// trail. Worked out here because the quad's own orientation is only knowable here; see
+	// environment/wind.glsl::RainDropLean. Constant across the quad, so interpolating it is an
+	// identity.
+	out float weatherDropLean;
 #endif
 
 #if !defined(NEVER_RECEIVES_SHADOWS)
@@ -657,24 +663,27 @@ void main() {
 	// model matrix, which gives us camera-relative coordinates.
 	vec4 cameraRelativePos = gbufferModelViewInverse * viewPos;
 
-	// ⚠️ THE RAIN DROPS LEAN (batch 904). The shear is applied in camera-relative world space
-	// and the view position is rebuilt from it, because that is the space the wind in
-	// environment/wind.glsl is expressed in. `gl_MultiTexCoord0.y` is the sprite's own vertical
-	// coordinate - the same one the fragment stage reads as `weatherSpriteCoord.y` - so the foot
-	// of the column stays put and the head leans, which is what makes a drop read as falling
-	// sideways rather than as a quad that has been translated.
-	//
-	// Weather only: nothing else in this program may move because of it, and the shear itself is
-	// already zero for snow (RainDropLean multiplies by the rain-only weight) and at a
-	// deflection of 0.
+	// ⚠️ THE RAIN DROPS LEAN, AND NOTHING HERE MOVES (batch 904, rewritten in 905). The lean is a
+	// shear of the sprite coordinate, applied by the fragment stage - where the chroma test has
+	// already said whether this quad is rain at all - and the only thing this stage contributes is
+	// how much of the wind reaches this quad's sprite. Moving the vertices instead, which is what
+	// 904 did, cannot work: the game does not move its weather quads, it scrolls their texture, so
+	// a sheared quad draws a slanted streak that still travels straight down. That is the second
+	// thing the author reported, and the arithmetic is in environment/wind.glsl.
 	#if defined(WEATHER)
-		vec3 rainDropLean = RainDropLean(
-			cameraRelativePos.xyz, gl_MultiTexCoord0.y);
+		// A weather quad is a camera-facing billboard: its u axis is horizontal and square to the
+		// line from the camera to the column, which is what makes it computable here and not in
+		// the fragment stage. A quad the camera is standing inside has no such line, and takes no
+		// lean rather than a NaN.
+		vec2 weatherQuadRadial = cameraRelativePos.xz;
+		vec2 weatherQuadUAxis = vec2(0.0);
 
-		if (rainDropLean.x != 0.0 || rainDropLean.z != 0.0) {
-			cameraRelativePos.xyz += rainDropLean;
-			viewPos = gbufferModelView * cameraRelativePos;
+		if (dot(weatherQuadRadial, weatherQuadRadial) > 1.0e-6) {
+			weatherQuadRadial = normalize(weatherQuadRadial);
+			weatherQuadUAxis = vec2(-weatherQuadRadial.y, weatherQuadRadial.x);
 		}
+
+		weatherDropLean = RainDropLean(cameraRelativePos.xyz, weatherQuadUAxis);
 	#endif
 
 	// Colorwheel passes its own copies of these values and provides them for us
