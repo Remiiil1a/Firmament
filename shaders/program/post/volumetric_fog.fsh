@@ -1461,19 +1461,24 @@ void main() {
 			VOLUMETRIC_FOG_DISTANCE,
 			stepMid);
 
-		scatter += stepLight * (density * stepLength) * mediumTransmittance
+		// ⚠️ THE MIST IS LIT AND OCCLUDED ON ITS OWN TERMS (batches 901-902). The medium's
+		// `stepLight` is `fogAmbientColor * 0.5` plus what the sun gets through, which on an
+		// overcast day is a dark grey; a wisp that only brightened by that amount, and then had
+		// its own light attenuated by the extinction added in 901, read as dust rather than as
+		// mist. So the mist's scatter is scaled by RAIN_MIST_BRIGHTNESS - the stand-in for the
+		// multiple scattering this march does not integrate - and its absorption by
+		// RAIN_MIST_EXTINCTION, which ships at 0.35 rather than the physical 1.0 for the same
+		// reason. The air keeps both at exactly 1.0.
+		float airDensity = density - mistDensity;
+		float litDensity = airDensity + mistDensity * RAIN_MIST_BRIGHTNESS;
+
+		scatter += stepLight * (litDensity * stepLength) * mediumTransmittance
 			* farTaper;
 
-		// ⚠️ AND THE MIST TAKES LIGHT OUT (batch 901). Until this existed the medium could only
-		// brighten: a hill behind a wisp came out brighter than a hill without one, and never
-		// disappeared behind it - the report was that the references cover the near and middle
-		// distance completely while this pack only lightens it. Where the mist is, the scene
-		// behind it is now attenuated as well as lit, and its own light is attenuated by the
-		// mist in front of it, which is the same optical depth doing both jobs.
-		//
-		// `mistDensity` is exactly 0 outside the rain mist's band, and `exp(-0.0)` is exactly
-		// 1.0, so clear weather and snow stay bit-identical. The guard is a comparison rather
-		// than a variable holding the factor, because most steps of most rays are outside it.
+		// The occlusion half: where the mist is, the scene behind it is attenuated as well as
+		// lit, and its own light is attenuated by the mist in front of it - the same optical
+		// depth doing both jobs. `mistDensity` is exactly 0 outside the band and `exp(-0.0)` is
+		// exactly 1.0, so clear weather and snow stay bit-identical.
 		if (mistDensity > 0.0) {
 			float mistTransmittance = exp(
 				-mistDensity * stepLength * RAIN_MIST_EXTINCTION);

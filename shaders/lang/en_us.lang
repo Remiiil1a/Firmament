@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 901]
+option.PBR_DEBUG=Material debug view [build 902]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1335,6 +1335,10 @@ option.RAIN_MIST=Ground mist density
 option.RAIN_MIST.comment=How thick the mist is INSIDE a wisp, per block, on the same scale as the densities above. The mist is mostly empty air: about a fifth of the volume carries it and the rest is exactly zero, which is what makes it read as wisps you can see through rather than as a fog that got thicker - the previous version was a smooth veil, and the report that it looked like more rain fog was right. It HAND-OFFS with the rain fog rather than stacking on top of it: the more it rains, the more of the air's rain density the ground takes. 0 switches the mist off and puts the b891 rain fog back exactly.
 option.RAIN_MIST_CHURN=Ground mist churn
 option.RAIN_MIST_CHURN.comment=How much the mist churns rather than slides. 0 is the flat comparison: the two noise fields locked together, one sheet pushed along by the wind, which reads as a sheet moving. 1, the default, warps the fine layer by the coarse one's own density, lets the fine layer slip past it at 29% more speed, and rises slowly through the field - so lobes deform as they pass instead of sliding as one piece. It reads as deforming lobes, not as separate vortices. Best judged in a storm, close to the ground.
+option.RAIN_MIST_BRIGHTNESS=Mist brightness
+option.RAIN_MIST_BRIGHTNESS.comment=How brightly the mist scatters, as a multiple of what an overcast sky would give it. It is not a physical number: it stands in for the multiple scattering this march does not integrate, which is why real mist glows even when the sky behind it is darker than it is. 1.0 is no help at all, and the shipped 2.0 is what stops it reading as dust. 0.0 makes it invisible while it still occludes, which is the comparison.
+option.RAIN_MIST_EXTINCTION=Mist occlusion
+option.RAIN_MIST_EXTINCTION.comment=How much of what is behind the mist it takes out. 0.0 is no occlusion at all - the mist can only brighten, which is how this shipped before - and 1.0 is the physical value, the density being an optical depth per block. It ships at 0.35 because the medium's own scattering is dim on an overcast day: at 1.0 the wisps took more light out than they put back and the rain read as dirty air. Raise it for soup, lower it for vapour.
 option.RAIN_MIST_DEBUG=Rain mist debug view
 option.RAIN_MIST_DEBUG.comment=Fills the mist layer solid, with no noise in it. A comparison rather than a setting: if the picture does not change with this on, the pass is not drawing the mist at all and the fault is not in the noise.
 option.FOG_DENSITY_UNDERWATER=Underwater density

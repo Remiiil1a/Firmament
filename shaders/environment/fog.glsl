@@ -94,6 +94,28 @@ vec4 FogV2(
 	//
 	// NOT under the switch: the rain haze below, which is weather rather than the edge, and the
 	// blindness / underwater / lava branches, which are not distance fog at all.
+	// ⚠️ THE BAND AND THE HAZE ARE TWO DIFFERENT THINGS (batches 900-902).
+	//
+	// b900 put BOTH terms under `BORDER_FOG`. That fixed the LOD saturation, but it made the
+	// switch mean "no distance fog anywhere" - and with it off the only atmosphere left was the
+	// volumetric march's 96 blocks, so the far field ended in a visible edge. The author's
+	// report of "a strange cutting-off" is that edge.
+	//
+	// So the division is the one the option's own name describes:
+	//
+	//   * `borderFog` is the EDGE - the last eight blocks before `borderFogDistance`, the band
+	//     that hides the seam where the loaded world stops. `BORDER_FOG` owns it, on every path
+	//     that asks (the deferred pass, where vanilla / Voxy / DH terrain all get their fog, the
+	//     four AFTER_DEFERRED programs, and the water reflection);
+	//   * `atmosphereFog` is the AIR - the haze that makes distance read as distance, and it is
+	//     ALWAYS on. That is what fills the world past the march's reach, and it is how the
+	//     reference packs look like they sample everything when they do not: their atmosphere is
+	//     a closed-form formula, not a raymarch (Bliss: `deferred.fsh:313`'s
+	//     `calculateAtmosphere`, `composite3.fsh:401`'s linear distance fog; its actual marches
+	//     are 32 and 12 blocks long, `composite2.fsh:284,380`).
+	//
+	// NOT under the switch, either: the rain haze below (weather, not an edge) and the
+	// blindness / underwater / lava branches (not distance fog at all).
 	float borderFog;
 	float atmosphereFog = 0.0;
 
@@ -102,11 +124,11 @@ vec4 FogV2(
 			borderFogDistance - 8,
 			borderFogDistance,
 			borderReach);
-
-		atmosphereFog = pow(reach, 3.0) * atmosphereFogCoefficient;
 	#else
 		borderFog = 0.0;
 	#endif
+
+	atmosphereFog = pow(reach, 3.0) * atmosphereFogCoefficient;
 
 	// Transition the fog color in caves.
 	float caveFogTransition = smoothstep(

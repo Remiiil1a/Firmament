@@ -468,20 +468,34 @@ const float RAIN_MIST_WISP_IN = 0.62;
 const float RAIN_MIST_WISP_OUT = 0.72;
 const vec3 RAIN_MIST_SCALE = vec3(12.0, 5.0, 12.0);
 
-// How much light the mist takes out on its way to the eye, per block of its own density
-// (batch 901).
+// How much of the light the mist takes out of what is behind it, per block of its own density
+// (batch 902).
 //
-// ⚠️ UNTIL THIS EXISTED THE MIST COULD ONLY BRIGHTEN. The march adds `density * stepLength` of
-// scattered light and multiplies nothing out of the scene, so a hill behind a wisp came out
-// brighter than a hill without one and never disappeared behind it - the report was "the
-// references cover the near and middle distance completely, ours only lightens it". That is
-// what this makes. 1.0 is not a taste: the density is already an optical depth per block in the
-// same units as every other density in this file, so an extinction of 1.0 per unit density is
-// saying "this is the thing that blocks light", which is what mist is.
+// ⚠️ IT SHIPPED AT 1.0 AND THE REPORT WAS "IT LOOKS LIKE DUST, NOT MIST". 1.0 is the honest
+// number - the density is already an optical depth per block - but honesty is not the whole
+// story, because this medium's own scattering is dim: `stepLight` is `fogAmbientColor * 0.5`
+// plus whatever the sun gets through, and on an overcast day that is a dark grey. A wisp
+// therefore took 60-85% of a BRIGHTER background out and put back a darker grey, and the net
+// picture was dirty air rather than wet air. Two dials fix that, and this is the first: how much
+// it hides. 0.35 keeps a visible occlusion (a wisp at 0.1 per block takes about a third of what
+// is behind it over ten blocks) without turning the medium into a shadow.
 //
-// It is applied to the MIST ONLY and not to the air around it, so clear weather is untouched:
-// `mistDensity` is exactly zero when there is no rain, and `exp(-0.0)` is 1.0.
-const float RAIN_MIST_EXTINCTION = 1.0;
+// 0.0 restores b900 exactly, 1.0 is the physical value, and 2.0 is smoke.
+#define RAIN_MIST_EXTINCTION 0.35 // [0.0 0.1 0.2 0.35 0.5 0.75 1.0 1.5 2.0]
+
+// How brightly the mist SCATTERS, as a multiple of what the medium's `stepLight` would give it
+// (batch 902).
+//
+// ⚠️ THIS IS NOT A PHYSICAL QUANTITY AND IT SHOULD NOT PRETEND TO BE ONE. It stands in for the
+// multiple scattering this march does not integrate: light that has bounced inside a dense wisp
+// several times before leaving it, which is why real mist reads as glowing vapour even when the
+// sky behind it is darker than it. Without it the mist could only ever be as bright as one
+// scattering event from an overcast ambient, and the extinction above would darken it further.
+//
+// It is applied to the mist's own contribution and to nothing else, so the air, the snow and
+// every other weather are untouched. 1.0 is "no help"; 0.0 makes the mist invisible while it
+// still occludes, which is the comparison that shows what this dial does.
+#define RAIN_MIST_BRIGHTNESS 2.0 // [0.0 0.5 1.0 1.5 2.0 3.0 4.0]
 
 // How thick the medium is under water, per block.
 //
