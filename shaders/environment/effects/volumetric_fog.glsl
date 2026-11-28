@@ -381,51 +381,72 @@ vec3 VolumetricFogTint() {
 // height curve cannot be both - so this is a density of its own, added at the END of
 // VolumetricFogDensity rather than scaled into the fog's.
 //
-// ⚠️ THE RAIN HANDS OVER TO IT RATHER THAN ADDING TO IT, and that is the one piece of
+// ⚠️ THE RAIN HANDS OVER TO IT RATHER THAN ADDING TO IT, and this is the one piece of
 // arithmetic here worth reading twice. `RAIN_FOG_DENSITY` and this answer to the same
-// weather, and at the shipped values a ground-level ray would get 0.010 + 0.016 = 0.026 per
-// block - an e-folding of 38 blocks, which is a flat grey wall. The lobes below would then be
-// a 30% modulation on that wall, and structure seen through a wall is not what a viewer reads
-// as mist. So the fog's rain term carries `1 - rainOnlyStrength` over the mist's own height
-// (see VolumetricFogDensity) and the two trade places instead of stacking: 0.016 of mist in
-// rain, 0.010 of fog in snow and above the band, and the sum never exceeds the larger of the
-// two.
+// weather, and stacked the near-ground layer would carry the fog's 0.010 AND up to 0.100
+// inside a wisp - an e-folding of nine blocks, which is a white-out rather than a mist. So the
+// fog's rain term carries `1 - rainOnlyStrength` over the mist's own height (see
+// VolumetricFogDensity) and the two trade places instead of stacking: the mist in rain, the
+// fog in snow and above the band, and the sum never exceeds the larger of the two.
+//
+// ⚠️ AND IT IS SPARSE RATHER THAN STRONG, which is the whole of what batch 893 changed and is
+// worth keeping in front of a reader. 892 shipped a smooth veil: 0.016 per block times a field
+// that never fell below a third of it, so the thinnest part of the screen was still 18% of the
+// thickest. The fog pass does not attenuate the scene in air - it ADDS `density * stepLength`
+// of light per step - and a view ray integrates 96 blocks of that, so the field's own structure
+// averaged itself out along the ray and what reached the screen was a flat lift. The author's
+// report was exactly right: "no rolling mist, only heavier rain fog".
+//
+// The answer is not more density but a field that is mostly EMPTY: a window that puts most of
+// the volume at zero and the density it does have into patches small enough to be resolved.
+// `Firmament-Programs/mist_preview.py` renders both fields from one camera and prints the
+// numbers. The veil: p10 0.18, contrast (std/mean of the integrated density) 0.49. The sparse
+// field: p10 0.002 - clear air - median 0.22, p90 1.36, contrast 1.17, and 7x the
+// frame-to-frame change when the wind moves it.
 //
 // 0.0 switches the mist off and leaves the fog exactly as b891 shipped it.
-//
-// ⚠️ THE DEFAULT IS 0.016 RATHER THAN THE PLAN'S 0.012, and the reason is the number the
-// probe measured rather than a change of mind about the look: the option scales the LOBE
-// PEAK, and the lobes average 0.6 of it (p50 0.57, p10 0.36), so 0.012 was a mean density of
-// 0.006 per block - a 44% veil over the whole 96-block march, which is a haze rather than a
-// mist. 0.016 puts the mean near 0.010 and the veil at 54%, which is the target this effect
-// was written to hit; `Firmament-Programs/rain_mist_probe.py` prints the table and reads this
-// line back so the two cannot drift apart.
-#define RAIN_MIST 0.016 // [0.0 0.002 0.004 0.006 0.008 0.010 0.012 0.016 0.020 0.030]
+#define RAIN_MIST 0.100 // [0.0 0.02 0.04 0.06 0.08 0.10 0.14 0.18 0.25]
 
 // How much the mist churns rather than slides, 0 to 1 (batch 892).
 //
-// ⚠️ THIS IS THE OPTION THAT DECIDES WHETHER IT READS AS MIST OR AS A TEXTURE BEING PANNED,
-// and the pack had already learned this once, on the Nether's plumes (batches 823-824): "the
-// denser a column is, the further up it the erosion is sampled, so every column churns at its
-// own rate instead of the whole world sharing one sheet of noise going past". A half-speed
-// octave does not do that - octaves read at fixed coordinates stay isotropic, so the field
-// gets busier without getting more turbulent.
+// ⚠️ WHAT IT DOES IS WRITTEN OUT IN RainMistDensity AND IT IS NOT THE PLUMES' MECHANISM: a
+// static warp carried by the drift, not a per-column rotation. The note there is the honest
+// one; what is left for this note is why it exists at all. A half-speed octave produces no
+// motion - octaves read at fixed coordinates stay isotropic, so the field gets busier without
+// getting more turbulent - which this pack learned on its Nether plumes in batches 823-824.
 //
-// What this number scales is that same displacement one level cheaper: the fine read is
-// offset vertically by the coarse read's own value, so each lobe's innards turn at a rate set
-// by its own density. 0.0 is the plain drifting sheet, kept so the two can be compared in
-// game without a rebuild.
+// 0.0 locks the two reads together so that the comparison can be made in game instead of
+// argued about here.
 #define RAIN_MIST_CHURN 1.0 // [0.0 0.25 0.5 0.75 1.0]
 
+// The debug view: ignore the noise and fill the layer solid (batch 893).
+//
+// ⚠️ IT EXISTS BECAUSE OF THE REPORT THAT PRODUCED IT. Nothing in the chain can see a missed
+// effect - the shader compiles, the density integrates, the table is right - so "the mist is
+// there but you cannot see it" and "the mist is not drawn at all" look identical from the
+// outside, and the previous batch was shipped on the wrong one of those two answers. With this
+// on, the layer is a solid RAIN_MIST band: if the picture does not change, the fault is in the
+// pass and not in the field, and no amount of retuning the noise would have found it.
+//
+// OFF by default. Turning it on is a comparison, not a setting.
+//#define RAIN_MIST_DEBUG
+
 // The mist's own shape, and constants rather than options on purpose: these are what the
-// effect IS, and each came out of the measurement in PLAN_rain_effects.md R3 rather than from
-// dialling by eye. The base is the fog's own 62 so the mist ends where the fog begins instead
-// of crossing it; an e-folding of 6 leaves 5% at y = 80, which is the ~18 blocks of a ground
-// layer; and the 4:1 squash - 24 wide, 6 tall - is what makes a lobe wider than it is high,
-// which is what ground mist does and a cloud does not.
+// effect IS. The base is the fog's own 62 so the mist ends where the fog begins instead of
+// crossing it; an e-folding of 6 leaves 5% at y = 80, which is the ~18 blocks of a ground
+// layer; 12 wide against 5 tall is what makes a wisp wider than it is high, which is what
+// ground mist does and a cloud does not.
+//
+// ⚠️ THE TWO NUMBERS THAT MATTER MOST ARE THE WISP WINDOW, and they are the ones batch 893
+// moved: a window near the top of the field's range is what turns a veil into wisps. Value
+// noise sits around the middle almost everywhere, so 0.62 to 0.72 leaves about a fifth of the
+// volume carrying mist and puts the rest at EXACTLY zero - which is what makes the gaps in
+// `mist_preview.py` read as air rather than as thinner mist.
 const float RAIN_MIST_BASE = 62.0;
 const float RAIN_MIST_HEIGHT = 6.0;
-const vec3 RAIN_MIST_SCALE = vec3(24.0, 6.0, 24.0);
+const float RAIN_MIST_WISP_IN = 0.62;
+const float RAIN_MIST_WISP_OUT = 0.72;
+const vec3 RAIN_MIST_SCALE = vec3(12.0, 5.0, 12.0);
 
 // How thick the medium is under water, per block.
 //
@@ -1572,8 +1593,8 @@ float RainMistDensity(vec3 worldPosition) {
 
 	// Height is the y axis of the 2D field rather than its slice axis, which is the fog's own
 	// arrangement above. The slice trick decorrelates its two reads by 17 units, and 17 units of
-	// that axis (6 blocks to one) is a hundred blocks of sky - fine at the fog's 90-block scale,
-	// but here it would put an unrelated pattern on every 24-block step along z.
+	// that axis (5 blocks to one) is 85 blocks of sky - fine at the fog's 90-block scale, but
+	// here it would put an unrelated pattern on every 12-block step along z.
 	vec3 at = (worldPosition + drift) / RAIN_MIST_SCALE;
 
 	float coarse = VolumetricFogNoise(at);
@@ -1581,8 +1602,9 @@ float RainMistDensity(vec3 worldPosition) {
 	// ⚠️ THE CHURN, and all three parts of it are scaled by the option so that 0.0 really is the
 	// comparison it claims to be - the two fields locked together, drifting as one sheet:
 	//
-	// * a vertical warp whose height follows the coarse field, so a dense lobe samples its own
-	//   innards about two blocks higher than a thin one does (0.5 x 1.2 units x 3.16 blocks);
+	// * a vertical warp whose height follows the coarse field, so a dense wisp samples its own
+	//   innards about a block and a half higher than a thin one does (0.5 x 1.2 units x 2.6
+	//   blocks);
 	// * a slow rise through the field, which is what turns that static warp into motion;
 	// * a 29% faster drift for the fine layer, which is the rate the two fields slip past each
 	//   other.
@@ -1604,14 +1626,21 @@ float RainMistDensity(vec3 worldPosition) {
 
 	float field = coarse * 0.65 + VolumetricFogNoise(fineAt) * 0.35;
 
-	// A band out of the middle of the field rather than the field itself: value noise sits
-	// around the middle almost everywhere, and a band is what turns a uniform dimming into
-	// lobes. The floor under it is deliberate - ground mist is a veil with lobes in it, not a
-	// veil with holes in it, so the thinnest part is still about a third of the thickest, and
-	// `Firmament-Programs/rain_mist_probe.py` holds the distribution to that claim.
-	float lobes = 0.35 + 0.65 * smoothstep(0.32, 0.78, field);
+	// ⚠️ A WINDOW, AND NOT A BAND WITH A FLOOR. 892 shipped `0.35 + 0.65 * smoothstep(...)`,
+	// which is a veil by construction: the thinnest part of the screen was still a third of the
+	// thickest, so there was no AIR between anything and the eye had nothing to read as a
+	// shape. This one is exactly zero over most of the volume and goes to the full value over a
+	// tenth of the field's range, which is what a wisp is - a separable lump with clear air
+	// around it. The measurement behind it is in the note on RAIN_MIST.
+	float wisp = smoothstep(RAIN_MIST_WISP_IN, RAIN_MIST_WISP_OUT, field);
 
-	return RAIN_MIST * strength * height * lobes * caveFade;
+	#ifdef RAIN_MIST_DEBUG
+		// The whole layer with no noise in it: a solid band that cannot be missed if the pass
+		// is drawing this density at all. See the note on the option.
+		wisp = 1.0;
+	#endif
+
+	return RAIN_MIST * strength * height * wisp * caveFade;
 }
 
 // How much medium there is at a world position.
