@@ -451,9 +451,10 @@ vec3 VolumetricFogTint() {
 
 // The mist's own shape, and constants rather than options on purpose: these are what the
 // effect IS. The base is the fog's own 62 so the mist ends where the fog begins instead of
-// crossing it; an e-folding of 6 leaves 5% at y = 80, which is the ~18 blocks of a ground
-// layer; 12 wide against 5 tall is what makes a wisp wider than it is high, which is what
-// ground mist does and a cloud does not.
+// crossing it, and the TOP is that base plus the thirty-two blocks the author asked it to
+// spread over (batch 897); the EDGE is how far above the base the bottom feathers, so the
+// sea-level plane is not a razor. 12 wide against 5 tall is what makes a wisp wider than it is
+// high, which is what ground mist does and a cloud does not.
 //
 // ⚠️ THE TWO NUMBERS THAT MATTER MOST ARE THE WISP WINDOW, and they are the ones batch 893
 // moved: a window near the top of the field's range is what turns a veil into wisps. Value
@@ -461,8 +462,8 @@ vec3 VolumetricFogTint() {
 // volume carrying mist and puts the rest at EXACTLY zero - which is what makes the gaps in
 // `mist_preview.py` read as air rather than as thinner mist.
 const float RAIN_MIST_BASE = 62.0;
-const float RAIN_MIST_HEIGHT = 6.0;
-const float RAIN_MIST_FLOOR = 40.0;
+const float RAIN_MIST_TOP = 94.0;
+const float RAIN_MIST_EDGE = 4.0;
 const float RAIN_MIST_WISP_IN = 0.62;
 const float RAIN_MIST_WISP_OUT = 0.72;
 const vec3 RAIN_MIST_SCALE = vec3(12.0, 5.0, 12.0);
@@ -1555,29 +1556,36 @@ float FogTimeDensity() {
 	return mix(FOG_DENSITY_NIGHT, FOG_DENSITY_MORNING, t);
 }
 
-// How much of the mist's layer there is at a height: 1 at and below its base, then an
-// e-folding of RAIN_MIST_HEIGHT.
+// How much of the mist's layer there is at a height (batch 897).
 //
-// ⚠️ IT HAS A BOTTOM AS OF b896. The e-folding alone is flat below the base, so the slab ran
-// all the way to bedrock and a ravine opened in the ground was full of rain mist - the report
-// was that the mist could be seen inside caves and canyons from the surface. The floor is a
-// `smoothstep` from 40 to the base: the air below y=40 carries none, and the band a valley
-// floor sits in thins out towards it.
+// ⚠️ THE MIST LIVES ABOVE SEA LEVEL AND ONLY ABOVE IT. The instruction was "generate it at
+// y >= 62 only, spreading thirty-two blocks upward". Before this the layer was an e-folding
+// above 62 and FLAT BELOW it, so it ran to bedrock and a ravine opened in the ground was full
+// of rain mist; b896 put a floor under it at 40, which was a guess at where the ground stops
+// and wrong everywhere below sea level. 62 is not a guess - it is the pack's own
+// VOLUMETRIC_FOG_BASE and the level every density in this file is measured from.
 //
-// ⚠️ IT IS A HEIGHT FLOOR AND NOT A CAVE TEST, and the difference is worth stating: the pass
-// cannot ask whether the sky reaches a sample point - `caveFade` is built from the eye's sky
-// light, so it knows the player is underground and nothing more. A ravine whose floor is at
-// surface level therefore still shows mist in it. Detecting that would need a per-sample sky
-// test the march does not have.
+// The two edges are shaped rather than stepped:
+//
+//   * the bottom rises from zero at 62 to full four blocks above it, so the sea-level plane is
+//     a feather rather than a razor: a hard step there would read as a horizontal sheet the
+//     moment a view ray crossed it;
+//   * the top falls from full to zero across the thirty-two blocks above the base, so the
+//     layer ends at y = 94 with no tail to it.
+//
+// ⚠️ IT IS STILL NOT A CAVE TEST, and the difference is worth stating: the pass cannot ask
+// whether the sky reaches a sample point - `caveFade` is built from the eye's sky light, so it
+// knows the player is underground and nothing more. A ravine whose floor is above sea level
+// still shows mist in it; below sea level it no longer can.
 //
 // Shared with VolumetricFogDensity rather than written twice, and that is not tidiness: it is
 // what makes the rain's hand-over follow the mist's own layer (see the branch there). Two
 // copies of a curve are two curves the moment one of them is edited.
 float RainMistHeight(vec3 worldPosition) {
-	float above = max(worldPosition.y - RAIN_MIST_BASE, 0.0);
-	float below = smoothstep(RAIN_MIST_FLOOR, RAIN_MIST_BASE, worldPosition.y);
+	float bottom = smoothstep(RAIN_MIST_BASE, RAIN_MIST_BASE + RAIN_MIST_EDGE, worldPosition.y);
+	float top = 1.0 - smoothstep(RAIN_MIST_BASE, RAIN_MIST_TOP, worldPosition.y);
 
-	return exp(-above / RAIN_MIST_HEIGHT) * below;
+	return bottom * top;
 }
 
 // The mist that lies on the ground while it rains. See RAIN_MIST above for what it is for,
@@ -1611,8 +1619,8 @@ float RainMistDensity(vec3 worldPosition) {
 
 	// 1% of the shipped density is under a fifth of a percent of haze over a hundred blocks, so
 	// this is where the fetches get skipped. It is worth being exact about which steps that is:
-	// a ray that climbs leaves the band within about ten blocks and saves everything after, and
-	// a horizontal one never leaves it and saves nothing. So this pays for the upper half of the
+	// a ray that climbs leaves the thirty-two-block band and saves everything above it, and a
+	// horizontal one never leaves it and saves nothing. So this pays for the upper half of the
 	// view, not for "most steps".
 	float height = RainMistHeight(worldPosition);
 
