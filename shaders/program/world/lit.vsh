@@ -168,12 +168,6 @@ in vec4 at_tangent;
 	// matrix is still in hand, and carried across for RAIN_DROP_AMOUNT to use.
 	out vec2 weatherSpriteCoord;
 	out vec2 weatherSpriteScale;
-
-	// How far the sprite's u is pushed per block of height, in u per block - the slope of the
-	// trail. Worked out here because the quad's own orientation is only knowable here; see
-	// environment/wind.glsl::RainDropLean. Constant across the quad, so interpolating it is an
-	// identity.
-	out float weatherDropLean;
 #endif
 
 #if !defined(NEVER_RECEIVES_SHADOWS)
@@ -663,13 +657,26 @@ void main() {
 	// model matrix, which gives us camera-relative coordinates.
 	vec4 cameraRelativePos = gbufferModelViewInverse * viewPos;
 
-	// ⚠️ THE RAIN DROPS LEAN, AND NOTHING HERE MOVES (batch 904, rewritten in 905). The lean is a
-	// shear of the sprite coordinate, applied by the fragment stage - where the chroma test has
-	// already said whether this quad is rain at all - and the only thing this stage contributes is
-	// how much of the wind reaches this quad's sprite. Moving the vertices instead, which is what
-	// 904 did, cannot work: the game does not move its weather quads, it scrolls their texture, so
-	// a sheared quad draws a slanted streak that still travels straight down. That is the second
-	// thing the author reported, and the arithmetic is in environment/wind.glsl.
+	// ⚠️ THE RAIN DROPS LEAN, AND IT IS THE VERTICES THAT LEAN (batch 906). The sprite coordinate
+	// is not touched: this displaces the quad's edges along its own u axis by an amount that
+	// depends on the vertex's height, which shears the quad inside the plane it already lies in.
+	//
+	// Two earlier attempts are worth remembering, because both are tempting and both are wrong:
+	//
+	// * 904 sheared the vertices by the sprite's own v (`gl_MultiTexCoord0.y`). That v contains
+	//   the game's scroll (`vOffset`), so the quad moved sideways every tick by as much as the
+	//   animation carried it - the shear cancelled the very motion it was meant to bend, and the
+	//   drop kept falling straight down.
+	// * 905 sheared the sprite coordinate in the fragment stage instead, with a `fract` to keep
+	//   the sample on the sprite. That does make the drop travel, but a 1-block-wide sprite cannot
+	//   hold a 22-degree streak: every wrap cuts the drop, and the author got a sky full of short
+	//   dashes.
+	//
+	// Moving the edges works where both fail, and it is what Bliss does (all_particles.vsh: the
+	// lower vertices are translated, the upper ones are not). The v axis then runs along the
+	// sheared quad, so the game's own vertical scroll carries the drop along the slant - the
+	// streak and its direction of travel are the same line - and the texture is sampled exactly
+	// where it always was, so nothing is cut.
 	#if defined(WEATHER)
 		// A weather quad is a camera-facing billboard: its u axis is horizontal and square to the
 		// line from the camera to the column, which is what makes it computable here and not in
@@ -683,7 +690,25 @@ void main() {
 			weatherQuadUAxis = vec2(-weatherQuadRadial.y, weatherQuadRadial.x);
 		}
 
-		weatherDropLean = RainDropLean(cameraRelativePos.xyz, weatherQuadUAxis);
+		float rainDropLean = RainDropLean(cameraRelativePos.xyz, weatherQuadUAxis);
+
+		if (rainDropLean != 0.0) {
+			// ⚠️ THE SIGN IS THE OPPOSITE OF THE OBVIOUS ONE. A drop travels ALONG the wind, so the
+			// edge furthest down the shaft has to be pushed furthest along it - which means the
+			// displacement must shrink as height grows, hence the minus. (905's fragment form
+			// added `slope * height` to the sample and travelled the right way with a plus; the
+			// two forms are one sign apart, and this is where it shows.)
+			//
+			// Anchored on the camera's own height, so the displacement is bounded by the quad's
+			// height and the rain field stays where the player is: shearing by absolute world
+			// height would carry the whole field 60 blocks sideways and leave the player standing
+			// in clear air.
+			vec3 displacement = vec3(weatherQuadUAxis.x, 0.0, weatherQuadUAxis.y)
+				* (-rainDropLean * cameraRelativePos.y);
+
+			cameraRelativePos.xyz += displacement;
+			viewPos = gbufferModelView * cameraRelativePos;
+		}
 	#endif
 
 	// Colorwheel passes its own copies of these values and provides them for us

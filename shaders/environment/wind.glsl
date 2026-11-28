@@ -60,7 +60,7 @@ vec3 WindDisplacement(vec3 worldPos) {
 
 
 // ---------------------------------------------------------------------------
-// The rain drops lean into this wind (batch 904)
+// The rain drops lean into this wind (batch 904, mechanism settled in 906)
 // ---------------------------------------------------------------------------
 //
 // ⚠️ THE DROPS DO NOT HAVE A WIND OF THEIR OWN. The mist drifts on a literal direction,
@@ -70,13 +70,20 @@ vec3 WindDisplacement(vec3 worldPos) {
 // and that is the whole point of the option: what a viewer sees falling should move the way the
 // mist they can see moves.
 //
-// ⚠️ THE ANGLE IS A REAL ANGLE, BECAUSE THE SHEAR IS MEASURED IN WORLD BLOCKS. The fragment
-// shears the sprite coordinate against the fragment's own height, so a drop's trail is a line of
-// slope `tan(angle)` in world space: 1.0 on the slider is 45 degrees whatever the game's texture
-// scale is and however tall the quad happens to be. Batch 904 sheared against the sprite's own v
-// instead, which is no more than a quarter of the quad's height per unit and carries the game's
-// animation phase with it; the angle it produced therefore depended on the quad's height, and,
-// worse, it produced no sideways travel at all - see the note under RAIN_DROP_WIND.
+// ⚠️ THE ANGLE IS A REAL ANGLE, BECAUSE THE SHEAR IS MEASURED IN WORLD BLOCKS. The value below
+// is a slope in blocks across per block down, and the vertex stage multiplies it by the vertex's
+// height to displace the quad's edges along the quad's own u axis: 1.0 on the slider is 45
+// degrees, whatever the game's texture scale is and however tall the quad happens to be.
+//
+// ⚠️ AND IT MOVES THE GEOMETRY, WHICH IS THE ONLY PLACE THE LEAN CAN LIVE. The game does not
+// animate its weather quads; it scrolls their texture, at 0.25 of a v per block of height. The v
+// axis is the axis the scroll runs along, so the only way to make a drop *travel* at an angle is
+// to make that axis itself slanted - and the only way to do that without cutting the drop up is
+// to slant the quad. Batch 904 sheared the vertices by the sprite's own v (which carries the
+// game's scroll, so the shear cancelled the motion), and 905 sheared the sprite coordinate in
+// the fragment (which travels, but a 1-block-wide sprite has to wrap, and the wrap cuts every
+// drop). Bliss has the mechanism right and this is its shape: vertices move, texture coordinates
+// are the game's.
 //
 // The jitter is multiplicative rather than angular: `tan` is nearly linear over the range the
 // slider covers, so scaling the lean by +-10% is the same as adding +-0.1 of the angle, and it
@@ -116,7 +123,7 @@ const vec2 RAIN_DROP_WIND = vec2(-0.85749293, -0.51449576); // -normalize(vec2(1
 	#define RAIN_DROP_RAIN_ONLY rainOnlyStrength
 #endif
 
-// How far, per block of height, a drop's sprite is pushed along the quad's own u axis.
+// The lean's slope: how far, per block of height, the quad's edge is pushed along its own u axis.
 //
 // `cameraRelativePos` is the quad's corner in camera-relative world space, used for the jitter's
 // footprint only. `quadUAxis` is the horizontal direction the sprite's u runs along in the world.
@@ -125,9 +132,9 @@ const vec2 RAIN_DROP_WIND = vec2(-0.85749293, -0.51449576); // -normalize(vec2(1
 // quads are camera-facing billboards, so a column the wind blows straight away from is seen
 // end-on and has to stay vertical. A dot product is what says so.
 //
-// The result is the slope of the trail in world space - blocks across per block down - which is
-// also what the fragment multiplies a height by. It is zero for snow, for a deflection of 0, and
-// for a column with no cross-wind, which all mean "do not touch this fragment".
+// The result is a slope in blocks across per block down; the caller multiplies it by a height to
+// get the displacement. It is zero for snow, for a deflection of 0, and for a column with no
+// cross-wind, which all mean "do not touch this quad".
 float RainDropLean(vec3 cameraRelativePos, vec2 quadUAxis) {
 	float deflection = clamp(RAIN_DROP_DEFLECTION, 0.0, 1.0)
 		* clamp(RAIN_DROP_RAIN_ONLY, 0.0, 1.0);
