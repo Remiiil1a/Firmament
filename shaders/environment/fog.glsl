@@ -107,13 +107,20 @@ vec4 FogV2(
 	// distance at which the haze is 1 - 1/e, about two thirds of the way to its
 	// full strength.
 	//
+	// ⚠️ 55 AND NOT 96 (batch 895). At 96 the haze only reached 63% by the end of the march,
+	// so rain left the middle distance clear and the boundary fog did the work at the horizon -
+	// the opposite of the paragraph above. At 55 the same weight gives 60% at fifty blocks, 84%
+	// at a hundred and 95% at a hundred and sixty: a view that closes in as the rain builds,
+	// rather than one with a clear middle and a grey edge. The number is an e-folding, not a
+	// cut-off - nothing about the term stops at 55 blocks.
+	//
 	// Gated by the cave transition, the smoothstepped skylight the pack's own
 	// atmosphere coefficient is gated by as well - fogInCaveAdjustment in
 	// shaders.properties, which is the smoothstep polynomial applied to a
 	// clamped eyeSkylight and multiplies that coefficient: rain does not thicken
 	// the air inside a cave, and someone under cover sees the sky darken without
 	// the fog following it in.
-	const float RAIN_FOG_DISTANCE = 96.0;
+	const float RAIN_FOG_DISTANCE = 55.0;
 
 	atmosphereFog += (1.0 - exp(-fragDistance / RAIN_FOG_DISTANCE))
 		* rainFogAmount * caveFogTransition;
@@ -168,7 +175,16 @@ vec4 FogV2(
 		skyFogStrength = 0.0;
 	}
 
-	float fogFactor = min(borderFog + atmosphereFog, 1.0);
+	// ⚠️ THE TWO TERMS COMPOSE AS TRANSMITTANCES, NOT AS A SUM (batch 895). The border band and
+	// the atmosphere are two opacities in series along the same ray, so what reaches the eye is
+	// `(1 - border)(1 - atmosphere)` of the scene and the fog factor is one minus that. Adding
+	// them instead and clipping with min() is the same thing wherever either term is one and
+	// too dark in between - and it is wrong in the one place the two overlap, which is the band
+	// of world where the border fog is already climbing and the atmosphere is not yet finished.
+	// Each term is clamped before the product because a term above one would make the product
+	// negative and send the factor above one, which is a value no fog can have.
+	float fogFactor = 1.0
+		- (1.0 - clamp(borderFog, 0.0, 1.0)) * (1.0 - clamp(atmosphereFog, 0.0, 1.0));
 
 	// There used to be a cull here that zeroed the fog outright below 0.01 and
 	// only reached full by 0.015:
