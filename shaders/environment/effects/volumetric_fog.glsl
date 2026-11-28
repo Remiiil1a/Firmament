@@ -423,7 +423,7 @@ vec3 VolumetricFogTint() {
 // frame-to-frame change when the wind moves it.
 //
 // 0.0 switches the mist off and leaves the fog exactly as b891 shipped it.
-#define RAIN_MIST 0.100 // [0.0 0.02 0.04 0.06 0.08 0.10 0.14 0.18 0.25]
+#define RAIN_MIST 0.04 // [0.0 0.02 0.04 0.06 0.08 0.10 0.14 0.18 0.25]
 
 // How much the mist churns rather than slides, 0 to 1 (batch 892).
 //
@@ -550,7 +550,7 @@ const vec3 RAIN_MIST_SCALE = vec3(12.0, 5.0, 12.0);
 // so the distance is nearly free to change. Beyond it the pack's own fog still
 // fades the world out - that one is applied per fragment and has no distance
 // limit, so shortening this does not leave a hole in the distance.
-#define VOLUMETRIC_FOG_DISTANCE 96.0 // [32.0 48.0 64.0 96.0 128.0 192.0 256.0]
+#define VOLUMETRIC_FOG_DISTANCE 48.0 // [32.0 48.0 64.0 96.0 128.0 192.0 256.0]
 
 // The fraction of that distance over which the medium's density is faded to zero,
 // counted back from the far end (batch 601).
@@ -604,7 +604,7 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // 24 gave, for twice the march cost. 64 and 96 are on the slider for anyone who
 // wants what the author measured, and VOLUMETRIC_FOG_DENOISE is there to take
 // what is left.
-#define VOLUMETRIC_FOG_STEPS 48 // [8 12 16 24 32 48 64 96]
+#define VOLUMETRIC_FOG_STEPS 24 // [8 12 16 24 32 48 64 96]
 
 // How much structure the medium has.
 //

@@ -125,7 +125,7 @@
 // note above CLOUD_RAIN in cloud_density.glsl. Values from 0.15 up already read as a solid
 // lid, which is what the planar clouds' own 0.25 shift is for and is too much for a layer
 // that also has a thickness.
-#define VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT 0.10 // [0.0 0.02 0.04 0.06 0.08 0.10 0.12 0.15 0.20 0.25]
+#define VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT 0.15 // [0.0 0.02 0.04 0.06 0.08 0.10 0.12 0.15 0.20 0.25]
 
 // How many layers of noise the cloud's SHAPE is built from, and how many more
 // carve detail into it.
@@ -274,7 +274,7 @@
 // The fantasy style's rain increment - see the realistic one for what it is and how the
 // default was measured. Separate because the two styles are tuned by eye against different
 // pictures, not because the mechanism differs.
-#define VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT 0.10 // [0.0 0.02 0.04 0.06 0.08 0.10 0.12 0.15 0.20 0.25]
+#define VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT 0.20 // [0.0 0.02 0.04 0.06 0.08 0.10 0.12 0.15 0.20 0.25]
 
 // NOTE: TWO BASE OCTAVES, NOT THREE, and the detail layer defaults to OFF. That is
 // the difference between the two styles stated as numbers: a realistic cloud is

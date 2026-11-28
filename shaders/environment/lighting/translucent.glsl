@@ -97,7 +97,7 @@
 // RAYMARCH_STEPS when either is absent, so a program that sets only that one
 // keeps the behaviour it had.
 #define WATER_RAYMARCH_STEPS 24 // [8 12 16 20 24 32 40 48 64]
-#define SOLID_RAYMARCH_STEPS 24 // [8 12 16 20 24 32 40 48 64]
+#define SOLID_RAYMARCH_STEPS 12 // [8 12 16 20 24 32 40 48 64]
 
 // Screenspace terrain reflections
 #include "/lib/raytrace.glsl"

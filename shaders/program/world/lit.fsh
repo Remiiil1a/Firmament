@@ -448,9 +448,9 @@ uniform vec2 windowToNdc;
 	// vanilla particle for either one. SATURATION is the colour of the particle
 	// itself: 1.0 leaves the texture's own pale blue-grey alone, 0.0 takes the
 	// colour out of it, and above 1.0 pushes what colour there is.
-	#define RAIN_DROP_AMOUNT 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0 2.5 3.0 4.0 6.0 8.0]
+	#define RAIN_DROP_AMOUNT 3.0 // [0.5 0.75 1.0 1.25 1.5 2.0 2.5 3.0 4.0 6.0 8.0]
 	#define RAIN_DROP_SIZE 0.5 // [0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
-	#define RAIN_COLOR_SATURATION 1.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0 4.0]
+	#define RAIN_COLOR_SATURATION 0.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0 4.0]
 
 	// See the matching outputs in /program/world/lit.vsh.
 	in vec2 weatherSpriteCoord;

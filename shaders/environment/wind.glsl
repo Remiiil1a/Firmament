@@ -88,7 +88,7 @@ vec3 WindDisplacement(vec3 worldPos) {
 // The jitter is multiplicative rather than angular: `tan` is nearly linear over the range the
 // slider covers, so scaling the lean by +-10% is the same as adding +-0.1 of the angle, and it
 // costs one multiply.
-#define RAIN_DROP_DEFLECTION 0.5 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
+#define RAIN_DROP_DEFLECTION 0.8 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
 
 // Each drop leans a little differently from the rest, by 0.1 of the deflection angle either way.
 //

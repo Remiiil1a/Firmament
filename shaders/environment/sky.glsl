@@ -147,7 +147,7 @@ vec3 SkyColor(vec3 worldDir) {
 // gradient - it really helped fix the otherwise obvious banding.
 vec3 SkyDither(vec2 fragCoord, vec3 skyColor) {
 	// Intensity of sky dithering.
-	#define SKY_DITHER 0.075 // [0.0 0.025 0.05 0.075 0.1 0.125 0.15]
+	#define SKY_DITHER 0.1 // [0.0 0.025 0.05 0.075 0.1 0.125 0.15]
 
 	float ditherFactor = SKY_DITHER;
 	
