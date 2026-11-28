@@ -468,6 +468,21 @@ const float RAIN_MIST_WISP_IN = 0.62;
 const float RAIN_MIST_WISP_OUT = 0.72;
 const vec3 RAIN_MIST_SCALE = vec3(12.0, 5.0, 12.0);
 
+// How much light the mist takes out on its way to the eye, per block of its own density
+// (batch 901).
+//
+// ⚠️ UNTIL THIS EXISTED THE MIST COULD ONLY BRIGHTEN. The march adds `density * stepLength` of
+// scattered light and multiplies nothing out of the scene, so a hill behind a wisp came out
+// brighter than a hill without one and never disappeared behind it - the report was "the
+// references cover the near and middle distance completely, ours only lightens it". That is
+// what this makes. 1.0 is not a taste: the density is already an optical depth per block in the
+// same units as every other density in this file, so an extinction of 1.0 per unit density is
+// saying "this is the thing that blocks light", which is what mist is.
+//
+// It is applied to the MIST ONLY and not to the air around it, so clear weather is untouched:
+// `mistDensity` is exactly zero when there is no rain, and `exp(-0.0)` is 1.0.
+const float RAIN_MIST_EXTINCTION = 1.0;
+
 // How thick the medium is under water, per block.
 //
 // Its own density and NOT a multiple of the air's (batch 590). Water is not air:
@@ -1699,7 +1714,7 @@ float RainMistDensity(vec3 worldPosition) {
 // its base rather than below it: at and under VOLUMETRIC_FOG_BASE the density is the
 // full value and it falls off upwards from there, so the caves under the base do not
 // end up with the thickest fog in the world.
-float VolumetricFogDensity(vec3 worldPosition) {
+float VolumetricFogDensity(vec3 worldPosition, out float mistDensity) {
 	// ONE BRANCH PER DIMENSION, and each of the three has a reason to be its own
 	// because the three places are not the same medium (batch 590):
 	//
@@ -1719,7 +1734,11 @@ float VolumetricFogDensity(vec3 worldPosition) {
 	// water in a dimension other than the Overworld still gets the water density,
 	// which is what "the medium I am standing in" means.
 	float baseDensity;
-	float mist = 0.0;
+
+	// The mist comes back through an out parameter because the march needs it on its own: the
+	// density above is what ADDS light, the mist density is what TAKES it away. See
+	// RAIN_MIST_EXTINCTION.
+	mistDensity = 0.0;
 
 	if (isEyeInWaterFog == 1) {
 		baseDensity = FOG_DENSITY_UNDERWATER;
@@ -1760,7 +1779,7 @@ float VolumetricFogDensity(vec3 worldPosition) {
 				RAIN_FOG_DENSITY * (1.0 - handover), FOG_WEATHER)
 			* caveFade;
 
-		mist = RainMistDensity(worldPosition);
+		mistDensity = RainMistDensity(worldPosition);
 	}
 
 	float layer = exp(-max(worldPosition.y - VOLUMETRIC_FOG_BASE, 0.0)
@@ -1804,7 +1823,7 @@ float VolumetricFogDensity(vec3 worldPosition) {
 	// `caveFade` inside itself, which is what keeps a cave dry.
 	return baseDensity * layer
 		* mix(1.0, patches, VOLUMETRIC_FOG_NOISE)
-		+ mist;
+		+ mistDensity;
 }
 
 #ifdef NETHER_PLUMES

@@ -1141,7 +1141,8 @@ void main() {
 		// edge. Making the saving real would mean deciding how thin is nothing, and
 		// that is a decision about how the fog looks rather than about how it costs.
 		// What is fixed is the claim, not the branch.
-		float density = VolumetricFogDensity(cameraPosition + samplePos);
+		float mistDensity;
+		float density = VolumetricFogDensity(cameraPosition + samplePos, mistDensity);
 
 		if (density <= 0.0) {
 			continue;
@@ -1462,6 +1463,24 @@ void main() {
 
 		scatter += stepLight * (density * stepLength) * mediumTransmittance
 			* farTaper;
+
+		// ⚠️ AND THE MIST TAKES LIGHT OUT (batch 901). Until this existed the medium could only
+		// brighten: a hill behind a wisp came out brighter than a hill without one, and never
+		// disappeared behind it - the report was that the references cover the near and middle
+		// distance completely while this pack only lightens it. Where the mist is, the scene
+		// behind it is now attenuated as well as lit, and its own light is attenuated by the
+		// mist in front of it, which is the same optical depth doing both jobs.
+		//
+		// `mistDensity` is exactly 0 outside the rain mist's band, and `exp(-0.0)` is exactly
+		// 1.0, so clear weather and snow stay bit-identical. The guard is a comparison rather
+		// than a variable holding the factor, because most steps of most rays are outside it.
+		if (mistDensity > 0.0) {
+			float mistTransmittance = exp(
+				-mistDensity * stepLength * RAIN_MIST_EXTINCTION);
+
+			absorbance *= mistTransmittance;
+			mediumTransmittance *= mistTransmittance;
+		}
 
 		mediumTransmittance *= WaterAbsorption(
 			isEyeInWaterFog == 1 ? stepLength * (1.0 / 16.0) : 0.0);
