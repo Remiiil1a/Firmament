@@ -174,8 +174,13 @@ uniform mat4 gbufferModelView;
 	#define APPLY_FOG
 #endif
 
-#if defined(TRANSLUCENT) || defined(APPLY_FOG)
-	#include "/environment/fog.glsl"
+#if defined(TRANSLUCENT) || defined(APPLY_FOG) || defined(WEATHER)
+	// The weather program wants the sky for its colour only (batch 907), so it is the one caller
+	// that takes sky.glsl without fog.glsl; the file carries its own include guard and is
+	// self-contained, which is what makes asking it for one function legitimate.
+	#if defined(TRANSLUCENT) || defined(APPLY_FOG)
+		#include "/environment/fog.glsl"
+	#endif
 
 	// Sky reflection
 	#include "/environment/sky.glsl"
@@ -1573,9 +1578,44 @@ void main() {
 		#if !defined(NO_GTEXTURE)
 			float weatherDropTexels = weatherSpriteScale.x * textureSize(gtexture, 0).x;
 
-			float weatherDropMask = step(
-				abs(fract(weatherDropTexels * weatherRainCoord.x) - 0.5),
-				clamp(RAIN_DROP_AMOUNT * RAIN_DROP_SIZE, 0.0, 1.0) * 0.5);
+			// The band is a fraction of the texel period, `RAIN_DROP_SIZE` of it, so half of it
+			// is the distance from the middle of the texel that the band reaches.
+			float weatherDropBand = clamp(RAIN_DROP_AMOUNT * RAIN_DROP_SIZE, 0.0, 1.0);
+			float weatherDropHalfWidth = weatherDropBand * 0.5;
+
+			// Where this fragment sits inside its texel, as a distance from the middle of it:
+			// 0 is the centre, 0.5 is the seam.
+			float weatherDropAxis = abs(fract(weatherDropTexels * weatherRainCoord.x) - 0.5);
+
+			// One screen pixel, in the units the axis above is measured in - which is exactly
+			// what the derivative gives.
+			//
+			// ⚠️ THE WRAP IS HARMLESS. `fract` makes the derivative meaningless on the one pixel
+			// that straddles the seam, and that pixel sits at the axis's maximum, where the mask
+			// is zero for every band narrower than the whole period; the one case that keeps it
+			// is answered by the `>= 1.0` branch below.
+			float weatherDropPixel = max(fwidth(weatherDropAxis), 1.0 / 512.0);
+
+			// ⚠️ THE EDGE IS SMOOTH, AND THE FEATHER IS ONE PIXEL RATHER THAN A FRACTION OF THE
+			// BAND. A hard `step()` is a discontinuity by construction - that is the hard pixel
+			// that could be seen - and a feather proportional to the band would leave a band a
+			// tenth of a texel wide as hard as a wide one. One pixel is the width of the thing
+			// that can actually show an edge, so it is the only honest unit here.
+			//
+			// ⚠️ AND A BAND NARROWER THAN A PIXEL FADES INSTEAD OF BREAKING. RAIN_DROP_SIZE's
+			// bottom settings ask for a band a tenth of a texel wide, which is a fraction of a
+			// pixel at any ordinary distance; a hard test then keeps whichever fragments happen
+			// to land inside it and drops their neighbours, which reads as a dashed line. Scaling
+			// by the band's width in pixels turns that into one continuous line at a fraction of
+			// the alpha - the faint line that was asked for - and it is also what keeps distant
+			// rain from shimmering.
+			float weatherDropMask = weatherDropBand >= 1.0
+				? 1.0
+				: (1.0 - smoothstep(
+						weatherDropHalfWidth - weatherDropPixel,
+						weatherDropHalfWidth + weatherDropPixel,
+						weatherDropAxis))
+					* clamp(2.0 * weatherDropHalfWidth / weatherDropPixel, 0.0, 1.0);
 
 			// A sprite of no width gives no texel period to measure the band in,
 			// and the band then collapses to a constant that happens to sit on
@@ -1607,6 +1647,36 @@ void main() {
 		surfaceColor.rgb = weatherIsRain
 			? mix(vec3(weatherLuma), surfaceColor.rgb, RAIN_COLOR_SATURATION)
 			: surfaceColor.rgb;
+
+		// The sky the drop is seen against, and the light of a strike (batch 907).
+		//
+		// ⚠️ A DROP IS A LENS, NOT A WHITE STREAK. What a viewer sees through a raindrop is the
+		// sky behind it, which is why rain at sunset should be warm and rain under an overcast
+		// noon should be the colour it already was. The tint is taken from the pack's one sky
+		// entry point, along the fragment's own view direction - the direction the player is
+		// looking through the drop - and divided by its BRIGHTEST CHANNEL rather than by its
+		// luminance: that keeps the hue and bounds every channel to 1, so a dark night sky cannot
+		// turn into an arbitrarily strong blue, and a grey sky cannot brighten a drop above what
+		// the particle texture and the lightmap already gave it. Half strength, because a drop
+		// also scatters its own colour.
+		//
+		// ⚠️ AND AT `LIGHTNING_FLASH` 0 THE FLASH ADDS EXACTLY NOTHING. The uniform is
+		// `lightningPulse * lightningReach * LIGHTNING_FLASH` in shaders.properties, so a
+		// configuration with the option at 0 is this batch's predecessor to the bit - which is
+		// what the author asked for. `LIGHTNING_TERM` is the pack's guarded name for it: under a
+		// Voxy build, which is handed only the uniforms its json names, it is the constant 0.
+		//
+		// Rain only, like the three options above: a flake keeps the colour the resource pack
+		// gave it and is not lit by a bolt.
+		if (weatherIsRain) {
+			vec3 weatherSky = SkyColor(normalize(cameraRelativePos));
+			float weatherSkyPeak = max(max(weatherSky.r, weatherSky.g), weatherSky.b);
+
+			surfaceColor.rgb *= mix(
+				vec3(1.0), weatherSky / max(weatherSkyPeak, 1.0e-3), 0.5);
+
+			surfaceColor.rgb += vec3(0.9, 0.95, 1.0) * (LIGHTNING_TERM * 0.6);
+		}
 	#endif
 
 	#endif
