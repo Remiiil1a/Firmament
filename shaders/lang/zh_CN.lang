@@ -223,7 +223,7 @@ option.PBR_HAND_ITEMS.comment=手里的物品或方块是否也使用 PBR 材质
 option.PBR_ENTITIES=实体的 PBR
 option.PBR_ENTITIES.comment=生物等实体是否使用 PBR 材质。这一项是实验性质：只有方块图集被 Iris 与 OptiFine 构建材质贴图，因此实体也可能被套上某个方块的材质数据。验证方法：开启后看着一只生物，在材质调试视图里选「遮蔽通道」——一片均匀的画面说明该实体没有绑定材质数据，应当把它关回去。
 
-option.PBR_DEBUG=材质调试视图 [build 903]
+option.PBR_DEBUG=材质调试视图 [build 904]
 option.DEFERRED_DEBUG= 延迟趟对照视图（几何 vs 后期）
 option.DEFERRED_DEBUG.comment=屏幕左半边显示几何程序写下的原样，右半边显示这一趟写回去的。只有右边单独出现才说明问题：几何没有它，是这一趟造的。两边都有是正常情况，说明不了什么。和另一个对照视图一次只开一个。
 option.TAA_DEBUG= 时间抗锯齿对照视图
@@ -519,6 +519,10 @@ option.GODRAYS_STRENGTH.comment=体积光的亮度，相对于本包原本画出
 
 option.RAIN_COLOR_SATURATION=雨滴颜色饱和度
 option.RAIN_COLOR_SATURATION.comment=雨滴本身的颜色浓度。1.0 是贴图原来的淡蓝灰，0.0 是纯灰，调高会把那点颜色推得更明显。只改颜色、不改浓淡——想让雨更实或更虚，用「雨滴粗细」。只作用于雨——雪花按资源包原本的样子画。
+option.RAIN_DROP_DEFLECTION=雨滴偏转强度
+option.RAIN_DROP_DEFLECTION.comment=雨滴向哪个方向倾，以及倾多少——从竖直到接近 45 度，方向就是滚动雨雾漂移的那个方向。角度是名义值：剪切量用的是一个固定的柱高，因为这个顶点阶段并不知道游戏发来的雨柱有多高，所以把它当“向 45 度靠近多少”来读，而不是量角器。
+option.RAIN_DROP_DEFLECTION_JITTER=雨滴偏转角度偏移
+option.RAIN_DROP_DEFLECTION_JITTER.comment=每一滴的倾斜角都跟其它滴略微不同，幅度是偏转角的十分之一。偏移用滴自己的位置哈希出来，所以同一滴在帧与帧之间角度不变，不会闪。雪不受这两项影响。
 option.LIGHTNING_FLASH=闪电亮度
 option.LIGHTNING_FLASH.comment=一次落雷有多亮，作用在天空上，也作用在所有被天光照亮的东西上——地面、云层、地面雨雾。一次落雷照亮天空约六帧而不是一帧：闪电本身只活两个 tick，眼睛读到的是余辉。0 等于关掉闪光；雷电图元是游戏自己画的，不受这一项影响。
 

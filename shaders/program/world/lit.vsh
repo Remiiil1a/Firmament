@@ -281,13 +281,18 @@ out vec3 fieldWorldPos;
 // uniform - but is what TaaJitter() returns.
 #include "/lib/taa.glsl"
 
+// The wind, for the foliage below and for the rain drops above it (batch 904).
+//
+// ⚠️ IT IS INCLUDED OUT HERE NOW, NOT ONLY INSIDE THE FOLIAGE GUARD. The weather program raises
+// no waving foliage, so an include inside that guard never reached it and the drop lean added in
+// b904 had no function to call. `WindDisplacement` needs nothing that the foliage guard provides;
+// `WaveFoliage` below is what does, and it stays where it was.
+#include "/environment/wind.glsl"
+
 #if defined(HAS_WAVING_FOLIAGE)
 	#define WAVING_FOLIAGE // Waving foliage (optional but basically free).
 
 	uniform vec3 cameraPosition;
-
-	// WindDisplacement
-	#include "/environment/wind.glsl"
 
 	void WaveFoliage(uint materialID, inout vec4 cameraRelativePos) {
 		// at_midBlock.xyz is the offset from this vertex to the centre of its
@@ -651,6 +656,26 @@ void main() {
 	// So the inverse of the view matrix times the model view matrix is the
 	// model matrix, which gives us camera-relative coordinates.
 	vec4 cameraRelativePos = gbufferModelViewInverse * viewPos;
+
+	// ⚠️ THE RAIN DROPS LEAN (batch 904). The shear is applied in camera-relative world space
+	// and the view position is rebuilt from it, because that is the space the wind in
+	// environment/wind.glsl is expressed in. `gl_MultiTexCoord0.y` is the sprite's own vertical
+	// coordinate - the same one the fragment stage reads as `weatherSpriteCoord.y` - so the foot
+	// of the column stays put and the head leans, which is what makes a drop read as falling
+	// sideways rather than as a quad that has been translated.
+	//
+	// Weather only: nothing else in this program may move because of it, and the shear itself is
+	// already zero for snow (RainDropLean multiplies by the rain-only weight) and at a
+	// deflection of 0.
+	#if defined(WEATHER)
+		vec3 rainDropLean = RainDropLean(
+			cameraRelativePos.xyz, gl_MultiTexCoord0.y);
+
+		if (rainDropLean.x != 0.0 || rainDropLean.z != 0.0) {
+			cameraRelativePos.xyz += rainDropLean;
+			viewPos = gbufferModelView * cameraRelativePos;
+		}
+	#endif
 
 	// Colorwheel passes its own copies of these values and provides them for us
 	// in the material shader we evaluate in the fragment shader, so there is no
