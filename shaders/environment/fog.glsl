@@ -60,18 +60,53 @@ vec4 FogV2(
 	float borderFragDistance,
 	float skyLightStrength
 ) {
+	// ⚠️ THE DISTANCE IS CLAMPED TO THE BORDER (batch 900), and this is what makes the fog on
+	// level-of-detail terrain behave like the fog on the border rather than saturating on it.
+	//
+	// `borderFogDistance` is the vanilla render distance unless a LOD mod says otherwise, and
+	// Voxy never says otherwise: its `#if defined(VOXY)` branch in shaders.properties is dead,
+	// because nothing in this pack or in Iris defines `VOXY`. So Voxy's terrain, which is drawn
+	// out to two or three times the vanilla distance, was fed a `fragDistance` far past the
+	// distance the two terms are normalised to: the band `smoothstep(D-8, D, d)` was 1.0 for
+	// everything past D, and the cubic term `(0.60 d / D)^3` passed 1.0 at about 2.1 D and was
+	// clipped there. The whole LOD region was therefore fully fogged - and neither switch could
+	// clear it, because turning one term off left the other at 1.0. That is exactly the report:
+	// `BORDER_FOG` off did nothing, and the noon strength to 0 did nothing either.
+	//
+	// Clamping here means nothing past the border can carry more fog than the border does. It
+	// changes no vanilla pixel, because vanilla terrain never goes past `borderFogDistance`.
+	float reach = min(fragDistance, borderFogDistance);
+	float borderReach = min(borderFragDistance, borderFogDistance);
+
+	// ⚠️ AND ONE SWITCH NOW OWNS THE WHOLE EDGE (batch 900). The cubic term was unconditional --
+	// `ATMOSPHERE_FOG_STRENGTH_NOON` only scales the noon share of it
+	// (`mix(1.0, strength, noonFogProgress)` in shaders.properties), so at any other hour it kept
+	// its full strength and the switch could not clear the edge on any surface, Voxy included.
+	// With both terms under the same `#ifdef`, turning `BORDER_FOG` off removes the distance fog
+	// outright, on every path that asks for it: the deferred pass (which is where vanilla, Voxy
+	// and Distant Horizons terrain all get it), the four AFTER_DEFERRED programs, and the water
+	// reflection.
+	//
+	// Bliss does the same thing in one switch (`composite3.fsh:578`, `#if defined BorderFog`),
+	// and it also normalises its band to the LOD render distance when one is in use
+	// (`composite3.fsh:421-424`). The clamp above is the part of that we can have without
+	// knowing Voxy's render distance, which is a per-player setting this pack cannot read.
+	//
+	// NOT under the switch: the rain haze below, which is weather rather than the edge, and the
+	// blindness / underwater / lava branches, which are not distance fog at all.
 	float borderFog;
+	float atmosphereFog = 0.0;
 
 	#ifdef BORDER_FOG
 		borderFog = smoothstep(
 			borderFogDistance - 8,
 			borderFogDistance,
-			borderFragDistance);
+			borderReach);
+
+		atmosphereFog = pow(reach, 3.0) * atmosphereFogCoefficient;
 	#else
 		borderFog = 0.0;
 	#endif
-
-	float atmosphereFog = pow(fragDistance, 3.0) * atmosphereFogCoefficient;
 
 	// Transition the fog color in caves.
 	float caveFogTransition = smoothstep(
@@ -122,7 +157,10 @@ vec4 FogV2(
 	// the fog following it in.
 	const float RAIN_FOG_DISTANCE = 55.0;
 
-	atmosphereFog += (1.0 - exp(-fragDistance / RAIN_FOG_DISTANCE))
+	// The reach, not the raw distance: past the border it would ride to its ceiling and hide
+	// everything the LOD mods draw, which is the same saturation the clamp above removes from
+	// the other two terms.
+	atmosphereFog += (1.0 - exp(-reach / RAIN_FOG_DISTANCE))
 		* rainFogAmount * caveFogTransition;
 
 	// The End is deliberately not given a fog colour of its own here.
