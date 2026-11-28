@@ -151,6 +151,24 @@ const vec2 pcfDisk[16] = vec2[16](
 	#define FOG_RAIN_ONLY rainOnlyStrength
 #endif
 
+// The mist's own weight, and the second weather weight this file reads (batch 896). It is
+// separate from the rain-only weight above because the two answer different questions: the rain
+// weight is "is water landing" and it lags, which is what a wet surface should do; this one is
+// "is the air misty" and it clears with the weather. See its note in shaders.properties.
+//
+// The guard is the same shape as the two above and for the same reason - under Voxy the name is
+// not handed over, so it is a constant rather than a uniform that reads zero for reasons nobody
+// can see.
+#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+	#define FOG_MIST_WEIGHT 0.0
+#else
+	#if !defined(RAIN_MIST_STRENGTH_DECLARED)
+		#define RAIN_MIST_STRENGTH_DECLARED
+		uniform float rainMistStrength;
+	#endif
+	#define FOG_MIST_WEIGHT rainMistStrength
+#endif
+
 // How much of the Overworld's medium there is, by whether the sky reaches it at all:
 // one out in the open, zero in a cave (batch 596).
 //
@@ -444,6 +462,7 @@ vec3 VolumetricFogTint() {
 // `mist_preview.py` read as air rather than as thinner mist.
 const float RAIN_MIST_BASE = 62.0;
 const float RAIN_MIST_HEIGHT = 6.0;
+const float RAIN_MIST_FLOOR = 40.0;
 const float RAIN_MIST_WISP_IN = 0.62;
 const float RAIN_MIST_WISP_OUT = 0.72;
 const vec3 RAIN_MIST_SCALE = vec3(12.0, 5.0, 12.0);
@@ -1537,14 +1556,28 @@ float FogTimeDensity() {
 }
 
 // How much of the mist's layer there is at a height: 1 at and below its base, then an
-// e-folding of RAIN_MIST_HEIGHT, with the max() every other height term in this file has so
-// that a valley floor is at full density rather than thinner the deeper it goes.
+// e-folding of RAIN_MIST_HEIGHT.
+//
+// ⚠️ IT HAS A BOTTOM AS OF b896. The e-folding alone is flat below the base, so the slab ran
+// all the way to bedrock and a ravine opened in the ground was full of rain mist - the report
+// was that the mist could be seen inside caves and canyons from the surface. The floor is a
+// `smoothstep` from 40 to the base: the air below y=40 carries none, and the band a valley
+// floor sits in thins out towards it.
+//
+// ⚠️ IT IS A HEIGHT FLOOR AND NOT A CAVE TEST, and the difference is worth stating: the pass
+// cannot ask whether the sky reaches a sample point - `caveFade` is built from the eye's sky
+// light, so it knows the player is underground and nothing more. A ravine whose floor is at
+// surface level therefore still shows mist in it. Detecting that would need a per-sample sky
+// test the march does not have.
 //
 // Shared with VolumetricFogDensity rather than written twice, and that is not tidiness: it is
 // what makes the rain's hand-over follow the mist's own layer (see the branch there). Two
 // copies of a curve are two curves the moment one of them is edited.
 float RainMistHeight(vec3 worldPosition) {
-	return exp(-max(worldPosition.y - RAIN_MIST_BASE, 0.0) / RAIN_MIST_HEIGHT);
+	float above = max(worldPosition.y - RAIN_MIST_BASE, 0.0);
+	float below = smoothstep(RAIN_MIST_FLOOR, RAIN_MIST_BASE, worldPosition.y);
+
+	return exp(-above / RAIN_MIST_HEIGHT) * below;
 }
 
 // The mist that lies on the ground while it rains. See RAIN_MIST above for what it is for,
@@ -1564,8 +1597,10 @@ float RainMistDensity(vec3 worldPosition) {
 	}
 
 	// Squared, where the fog's rain term is linear: a drizzle should not float a mist, and
-	// the square is what keeps the first half of the rain's ramp nearly free of one.
-	float strength = FOG_RAIN_ONLY * FOG_RAIN_ONLY;
+	// the square is what keeps the first half of the rain's ramp nearly free of one. It is the
+	// MIST's weight and not the rain's as of b896 - see FOG_MIST_WEIGHT above for why the two
+	// are separate.
+	float strength = FOG_MIST_WEIGHT * FOG_MIST_WEIGHT;
 
 	// Clear weather, and snow. `rainOnlyStrength` is rain alone, so a blizzard leaves this at
 	// exactly zero and the fog keeps the density b891 gave it - which is the whole reason the
@@ -1700,13 +1735,17 @@ float VolumetricFogDensity(vec3 worldPosition) {
 		// thunderstorm over a mountain with no volumetric fog at all - clearer than a clear
 		// sky, and the wrong way round.
 		//
+		// ⚠️ IT RUNS ON THE MIST'S WEIGHT (b896), so the fog takes its rain density back at the
+		// same speed the mist gives it up. On the rain weight the two would cross over a longer
+		// fade than either of them is on screen for.
+		//
 		// ⚠️ IT ALSO SWITCHES ITSELF OFF. `RAIN_MIST > 0.0` is a constant, so with the mist
 		// option at 0.0 this line is exactly b891 again rather than an emptied-out fog.
 		//
 		// Stacked rather than handed over, the two are 0.026 per block at ground level, an
 		// e-folding of 38 blocks: see RAIN_MIST for why that is a wall.
 		float handover = RAIN_MIST > 0.0
-			? FOG_RAIN_ONLY * RainMistHeight(worldPosition)
+			? FOG_MIST_WEIGHT * RainMistHeight(worldPosition)
 			: 0.0;
 
 		baseDensity = mix(FogTimeDensity(),
