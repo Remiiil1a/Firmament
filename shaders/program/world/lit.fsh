@@ -441,7 +441,8 @@ uniform vec2 windowToNdc;
 #endif
 
 #if defined(WEATHER)
-	// Rain particle options. Snow is drawn by the same program and none of the three apply to it - see the note where the weather coordinate is chosen, below.
+	// Rain particle options. Snow is drawn by the same program and neither applies to it - see
+	// the note where the weather coordinate is chosen, below.
 	//
 	// Declared behind this guard rather than in a shared file, for the reason
 	// WAVING_FOLIAGE is declared beside its own: only this program draws
@@ -454,12 +455,24 @@ uniform vec2 windowToNdc;
 	// used, so the drops stay the same thickness on screen as AMOUNT changes
 	// and the two controls stay independent of each other. Snow is drawn by
 	// this program too, so both act on snow as well, and 1.0 is the untouched
-	// vanilla particle for either one. SATURATION is the colour of the particle
-	// itself: 1.0 leaves the texture's own pale blue-grey alone, 0.0 takes the
-	// colour out of it, and above 1.0 pushes what colour there is.
+	// vanilla particle for either one.
 	#define RAIN_DROP_AMOUNT 3.0 // [0.5 0.75 1.0 1.25 1.5 2.0 2.5 3.0 4.0 6.0 8.0]
 	#define RAIN_DROP_SIZE 0.5 // [0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
-	#define RAIN_COLOR_SATURATION 0.0 // [0.0 0.25 0.5 0.75 1.0 1.25 1.5 2.0 3.0 4.0]
+
+	// ⚠️ HOW BRIGHT A DROP IS, AGAINST THE SKY IT TRANSMITS (batch 924).
+	//
+	// The drop's colour is the sky behind it (see the override in main()), and this is the one
+	// number on top of that: a raindrop is a lens as well as a window, so it is a little
+	// brighter than the sky it shows. 1.5 is not a taste, it is Bliss's rain read back through
+	// this pack's blend: Bliss brightens the picture by RAIN_SNOW_BRIGHTNESS = 0.2 wherever a
+	// drop is (`dimensions/composite3.fsh:635`), which under this pack's alpha blend -
+	// `alpha * drop + (1 - alpha) * background` - needs `drop = background * (1 + 0.2 / alpha)`.
+	// At the alphas this program leaves (the texture's own, halved: about 0.2 to 0.5) that is
+	// 1.4 to 2.0, and 1.5 is the cautious end of it.
+	//
+	// What it is NOT: a dial for how heavy the rain looks. That is RAIN_DROP_AMOUNT and
+	// RAIN_DROP_SIZE, and how dark the rain WAS is the bug this replaces.
+	const float WEATHER_DROP_BRIGHTNESS = 1.5;
 
 	// See the matching outputs in /program/world/lit.vsh.
 	in vec2 weatherSpriteCoord;
@@ -1649,54 +1662,27 @@ void main() {
 				: 1.0;
 		#endif
 
-		// Rain colour saturation.
+		// ⚠️ A DROP'S COLOUR IS THE SKY IT TRANSMITS, AND THAT IS SET AFTER THE LIGHTING
+		// (batch 924). What stood here was the particle's own colour with its saturation mixed
+		// and the sky's hue multiplied into it - and then the whole thing was lit like a
+		// surface, which in rain is a dark surface (the sun is dimmed and the lightmap is the
+		// weather quad's own, in whatever shade the column stands). The author's report is the
+		// arithmetic of that: the drops came out BLACK against a bright overcast, which is the
+		// opposite of the semi-transparent water the reference packs draw - Bliss does not draw
+		// a drop at all, it brightens the finished picture wherever one is, and Sundial writes
+		// the drop into a mask and adds it in a later pass. Both of those are "a drop shows the
+		// light behind it", and neither can come out darker than the scene.
 		//
-		// The particle textures are a pale blue-grey, and against a dark scene
-		// rain reads as a blue haze rather than as water. This mixes the colour
-		// towards its own luminance to take that out, and away from it to push
-		// what colour there is. The weights are Rec. 709's, the same grey the
-		// rest of the pack measures against.
+		// This path can only choose a colour and an alpha, so it chooses the colour the drop is
+		// a window onto - the sky along the view direction, which is what b907's tint was
+		// already reaching for, now as the colour rather than as a factor - and lets the alpha
+		// do the transparency. Setting it after the lighting, rather than before, is the whole
+		// fix: nothing downstream may multiply it by a surface's light any more.
 		//
-		// It is applied to the sampled colour, which the surface tint has
-		// already been folded into, so a coloured tint on the particle is
-		// carried along with it rather than left behind.
-		//
-		// Rain only, like the two options above: a flake keeps the colour the
-		// resource pack gave it.
-		float weatherLuma = dot(surfaceColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-		surfaceColor.rgb = weatherIsRain
-			? mix(vec3(weatherLuma), surfaceColor.rgb, RAIN_COLOR_SATURATION)
-			: surfaceColor.rgb;
-
-		// The sky the drop is seen against, and the light of a strike (batch 907).
-		//
-		// ⚠️ A DROP IS A LENS, NOT A WHITE STREAK. What a viewer sees through a raindrop is the
-		// sky behind it, which is why rain at sunset should be warm and rain under an overcast
-		// noon should be the colour it already was. The tint is taken from the pack's one sky
-		// entry point, along the fragment's own view direction - the direction the player is
-		// looking through the drop - and divided by its BRIGHTEST CHANNEL rather than by its
-		// luminance: that keeps the hue and bounds every channel to 1, so a dark night sky cannot
-		// turn into an arbitrarily strong blue, and a grey sky cannot brighten a drop above what
-		// the particle texture and the lightmap already gave it. Half strength, because a drop
-		// also scatters its own colour.
-		//
-		// ⚠️ AND AT `LIGHTNING_FLASH` 0 THE FLASH ADDS EXACTLY NOTHING. The uniform is
-		// `lightningPulse * lightningReach * LIGHTNING_FLASH` in shaders.properties, so a
-		// configuration with the option at 0 is this batch's predecessor to the bit - which is
-		// what the author asked for. `LIGHTNING_TERM` is the pack's guarded name for it: under a
-		// Voxy build, which is handed only the uniforms its json names, it is the constant 0.
-		//
-		// Rain only, like the three options above: a flake keeps the colour the resource pack
-		// gave it and is not lit by a bolt.
-		if (weatherIsRain) {
-			vec3 weatherSky = SkyColor(normalize(cameraRelativePos));
-			float weatherSkyPeak = max(max(weatherSky.r, weatherSky.g), weatherSky.b);
-
-			surfaceColor.rgb *= mix(
-				vec3(1.0), weatherSky / max(weatherSkyPeak, 1.0e-3), 0.5);
-
-			surfaceColor.rgb += vec3(0.9, 0.95, 1.0) * (LIGHTNING_TERM * 0.6);
-		}
+		// The flash of a strike comes with it: SkyColor carries it (batch 894 puts it at the two
+		// Overworld returns of SkyColorWithEndAxis), so the explicit term b907 added is gone
+		// with the lighting, and `LIGHTNING_FLASH = 0` still removes it from the drops as it
+		// removes it from everything else.
 	#endif
 
 	#endif
@@ -2528,6 +2514,27 @@ void main() {
 			#endif
 		#else
 			fragmentColor.rgb = DiffuseLighting(surface);
+		#endif
+
+		#if defined(WEATHER)
+			// ⚠️ THE RAIN DROP'S COLOUR, SET WHERE NO LIGHTING CAN REACH IT (batch 924).
+			//
+			// A drop is transparent water: what a viewer sees through it is the sky behind it,
+			// so that - and not a shaded surface - is what this fragment is given. The note where
+			// the alpha is decided says why the lighting had to be taken out of this path and
+			// what the reference packs do instead; the short of it is that a lit drop in rain is
+			// a dark drop, which is what the author reported as black rain.
+			//
+			// `weatherIsRain` keeps snow out of it: a flake is an opaque thing and is lit like
+			// one, which is also what it was before this batch.
+			//
+			// The sky is read along the direction the fragment is seen in, so the drops take the
+			// colour of whatever part of the sky stands behind them - warm at sunset, grey under
+			// an overcast - and the brightness multiplier is the note at the constant.
+			if (weatherIsRain) {
+				fragmentColor.rgb = WEATHER_DROP_BRIGHTNESS
+					* SkyColor(normalize(cameraRelativePos));
+			}
 		#endif
 
 		// Emission, from both of the sources that can provide it.

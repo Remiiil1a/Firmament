@@ -1361,10 +1361,12 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 //
 // And it stays a constant while the seven around it become sliders, because
 // this pack has no colour option to follow: every colour-bearing option it has -
-// RAIN_COLOR_SATURATION, END_STAR_TINT, LIGHT_TINT_STRENGTH - is a scalar that
+// END_STAR_TINT, LIGHT_TINT_STRENGTH - is a scalar that
 // moves a colour the shader already holds, and colorwheel.properties is the
 // loader's OIT configuration rather than a colour picker. Inventing a picker for
 // one constant would be a convention of one. See batch 525.
+// (RAIN_COLOR_SATURATION was the third of those and is gone in batch 924: the rain drop's colour
+// is the sky now, so there is no particle colour left for a scalar to move.)
 const vec3 NETHER_PLUME_COLOR = vec3(1.00, 0.32, 0.09);
 const float NETHER_PLUME_ABSORPTION = 2.0;
 

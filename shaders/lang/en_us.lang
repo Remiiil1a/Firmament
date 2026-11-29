@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 923]
+option.PBR_DEBUG=Material debug view [build 924]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1298,11 +1298,6 @@ option.GODRAYS_STRENGTH.comment=How bright the light shafts are, as a multiple \
 	are five times that. 2.0 is what it shipped at before v1.0.3, and 1.0 is below \
 	that again; both are still on the slider.
 
-option.RAIN_COLOR_SATURATION=Rain colour saturation
-option.RAIN_COLOR_SATURATION.comment=How much colour the particle itself \
-	carries. 1.0 is the texture's own pale blue-grey, 0.0 pure grey, and higher \
-	pushes what colour there is. Colour only, not opacity - for heavier or \
-	lighter rain use Rain drop size. Rain only - a snowflake is left as the resource pack draws it.
 option.RAIN_DROP_DEFLECTION=Rain drop deflection
 option.RAIN_DROP_DEFLECTION.comment=How far the drops lean, from straight down to about 45 degrees, along the same direction the rolling rain mist drifts on. The angle is nominal: the shear is a fixed lean height because this program does not know how tall the game's weather quads are, so read the slider as how far towards 45 degrees rather than as a protractor.
 option.RAIN_DROP_DEFLECTION_JITTER=Rain drop deflection variation
