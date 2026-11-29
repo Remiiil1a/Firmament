@@ -2157,7 +2157,44 @@ void main() {
 					}
 				}
 
-				if (handHits > 0.0) {
+				// BATCH 921: WHETHER THE TRACE FOUND THE WORLD, ASKED OF THE TRACE.
+				//
+				// What stood at the sky fallback below was
+				// `dot(handEnvironment, handEnvironment) < 1.0e-8` - the sky was used when the
+				// AVERAGE OF THE HITS WAS BLACK, which is the same defect batch 725 found on
+				// the world's path and fixed there: a gate whose input is the value it gates.
+				// "There is nothing to reflect" is a question for the trace, which answers it
+				// with a bool; the colour of what was hit is CONTENT, and content is allowed
+				// to be zero.
+				//
+				// b725 fixed only the world's copy of this because there the flag already had
+				// a name of its own (`reflectionHitOut`, a parameter of the function it was
+				// in). Here the trace's answer is consumed inside the loop - `if (Raytrace(...))`
+				// - and never kept, so the pixel-level question was re-derived from the colour
+				// instead, and the two paths have disagreed ever since.
+				//
+				// It is not a smaller version of the same thing because the threshold is
+				// tighter (|environment| < 1e-4 here, a luminance floor of 0.02 there): the
+				// band only holds hits that are essentially black, which is to say the
+				// DARKEST content there is, and what it is answered with is the SKY. The
+				// reflected term jumps from the hit's 0.00007 to the sky's 0.15 - a factor of
+				// 2165 - and the composition switches from `+=` to `mix` as it does so, so the
+				// pixel also stops being an addition. `_team_bfog/item_reflection_chain_921.py`
+				// sweeps it: as shipped the map from hit colour to output is not monotone, and
+				// on a pale item it is a 0.15 step instead.
+				//
+				// TWO PIXELS THAT SHOULD AGREE. With PBR_SSR_SAMPLES at 3, a pixel whose three
+				// draws all missed and a pixel whose draws landed on a black surface get
+				// opposite answers from the same picture - one keeps the sky, the other keeps
+				// nothing - so the artifact is a dither pattern rather than a shape, which is
+				// what a neighbouring-pixel disagreement looks like.
+				//
+				// A MISS IS STILL A MISS, AND IT STILL GETS THE SKY: that is what the note
+				// above promises ("a pixel with no hit keeps what it already had") and it is
+				// the only thing that changes here.
+				bool handTraced = handHits > 0.0;
+
+				if (handTraced) {
 					handEnvironment /= handHits;
 				}
 
@@ -2179,7 +2216,14 @@ void main() {
 				// are combined differently below, and that difference is the whole of batch 916.
 				bool handUsedSky = false;
 
-				if (dot(handEnvironment, handEnvironment) < 1.0e-8) {
+				// BATCH 921: the trace's own answer, not the environment's brightness. See the
+				// note on `handTraced` above - a hit is a hit at any brightness, and only a
+				// miss has no world to show.
+				//
+				// One consequence worth naming: `handHitFade` reaches zero at the very edge of
+				// the screen, so a hit there now contributes nothing instead of flipping the
+				// pixel to the sky. The fade stays a fade, which is what it is for.
+				if (!handTraced) {
 					vec3 handWorldReflected =
 						mat3(gbufferModelViewInverse) * normalize(handViewReflected);
 
@@ -2352,7 +2396,16 @@ void main() {
 						}
 					}
 
-					if (entityHits > 0.0) {
+					// BATCH 921: THE SAME QUESTION AS THE HAND'S, AND THE SAME ANSWER FROM THE
+					// SAME PLACE. What follows this was
+					// `dot(entityEnvironment, entityEnvironment) < 1.0e-8` - a dark hit read as
+					// no hit, which is batch 725's defect and the hand's note above is the
+					// whole argument: existence comes from the trace, content is allowed to be
+					// zero. A dropped item's reflection is where the author would have seen it
+					// first, because the sky it falls back to is not gated by metalness here.
+					bool entityTraced = entityHits > 0.0;
+
+					if (entityTraced) {
 						entityEnvironment /= entityHits;
 					}
 
@@ -2434,7 +2487,8 @@ void main() {
 					//
 					// Both are already in scope: skyLight is computed above, and
 					// reflections.glsl is included at the top of this file.
-					if (dot(entityEnvironment, entityEnvironment) < 1.0e-8) {
+					// BATCH 921: the trace's own answer. See the hand's note above.
+					if (!entityTraced) {
 						vec3 entityWorldReflected =
 							mat3(gbufferModelViewInverse) * normalize(entityViewReflected);
 
