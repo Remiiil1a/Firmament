@@ -707,7 +707,8 @@ void main() {
 		? underwaterFogIntensity * WaterFogHue()
 		: fogSunColor * VolumetricFogTint();
 
-	// HOW THE MEDIUM SCATTERS, BY THE ANGLE BETWEEN THE RAY AND THE SUN (batch 582).
+	// HOW THE MEDIUM SCATTERS, BY THE ANGLE BETWEEN THE RAY AND THE LIGHT (batch 582;
+	// the light rather than the sun from batch 920 - see the selection below).
 	//
 	// Until this existed the fog's brightness did not depend on WHERE THE CAMERA
 	// WAS LOOKING AT ALL: one colour, times a shadow test, and the shafts were
@@ -738,9 +739,62 @@ void main() {
 	// compensate.
 	float cosSun = dot(rayDirection, worldSunVector);
 
+	// WHICH BODY THE LOBE POINTS AT, AND WHY IT IS NOT THE DIRECTION THE SHADOW MAP
+	// READS (batch 920).
+	//
+	// `cosSun` was used directly until this batch, so the phase was built around the
+	// sun's direction at every hour. That is exact from sunrise to sunset and wrong
+	// for the whole night: after dark the medium is lit by the moon - its colour is
+	// the moon's, because `fogSunColor` follows `directLightSurface`, which picks
+	// the moon whenever the sun is down - and the shadow map is drawn from the moon
+	// too, while the sun this phase pointed at was below the horizon on the opposite
+	// side of the sky. Looking at the moon therefore read the BACK of the forward
+	// lobe: 0.32 where it should be 3.77, which is 11.7-fold AND reversed - the
+	// fog was darkest towards the only light in the sky and brightest away from it.
+	// (godray_phase_probe.py in Firmament-Programs prints that table.)
+	//
+	// The moon is `-worldSunVector` rather than a uniform of its own, because that is
+	// how the rest of the pack already treats it and it is true by construction: the
+	// mod builds `moonPosition` as the sun's position negated, and this pack's own sky
+	// leans on it - /environment/sky/gradient.glsl:99 calls the sign what makes the
+	// moon the sun's antipode, and /environment/sky/minishita.glsl:396-402 derives
+	// `muMoon = -muSun` instead of measuring the angle twice. So one dot product
+	// answers both bodies and the selection is one comparison.
+	//
+	// THE OBVIOUS ALTERNATIVE IS NOT THIS, and it is worth writing down because an
+	// earlier plan for the batch named it: `worldLightVector` (built in
+	// shaders.properties from `shadowLightPosition`) is the direction the shadow map
+	// is drawn for, so it does follow the moon - but it SWITCHES, and it does not
+	// switch at the horizon. Iris takes the sun while `getSunAngle() <= 0.5` and the
+	// moon after, which puts the change about 780 ticks past sunset: the sun at
+	// y = -0.2, some 39 seconds after it has set (Iris issue #2980, and BATCH_LOG.md
+	// 28 measured the same switch in this pack's clouds, which is why they stopped
+	// reading that uniform). At that moment the light is the moon's at full strength,
+	// so a phase built on it would turn 180 degrees in one frame - and nothing smooth
+	// can mask that, because the switch happens at -0.2 and any mask would have to
+	// spell -0.2 out.
+	//
+	// SO THE HANDOVER HERE IS THE HORIZON, WHERE IT IS FREE. The pack's own light
+	// colour goes through that crossing already: `lightTransitionFade` in
+	// shaders.properties is `pow(min(1.0, 66.0 * abs(worldSunVector.y)), 2.0)`, so
+	// `directLightSurface` - and with it `fogSunColor` - is EXACTLY zero at the
+	// horizon and rises again as the moon gains height. The sun term below is that
+	// colour times this phase, so turning the lobe exactly where its colour is zero
+	// leaves the product continuous with nothing to mask. (That is also why
+	// `lightTransitionFade` cannot do the masking by itself: it has already reached
+	// 1.0 by y = -0.2. See the note in the hand-over of the clouds, which had the
+	// same problem and solved it by not reading the uniform at all.)
+	//
+	// `> 0.0` and not `>= 0.0` to agree with the `if(worldSunVector.y > 0.0, ...)`
+	// that built that colour: at exactly zero this takes the moon, which is the
+	// branch the colour takes too, and both are zero there either way.
+	//
+	// Not an option: a dial here would be a dial for which body is in the sky.
+	float cosLight = worldSunVector.y > 0.0 ? cosSun : -cosSun;
+
 	float hgForward = (1.0 - FOG_PHASE_G * FOG_PHASE_G)
 		/ pow(1.0 + FOG_PHASE_G * FOG_PHASE_G
-			- 2.0 * FOG_PHASE_G * cosSun, 1.5);
+			- 2.0 * FOG_PHASE_G * cosLight, 1.5);
 
 	// A little of the light comes back towards the eye from the other side, and
 	// without it the medium is darkest exactly opposite the sun - which reads as the
@@ -751,9 +805,9 @@ void main() {
 	// visible from the sun's side and not from behind.
 	float hgBack = (1.0 - FOG_PHASE_G_BACK * FOG_PHASE_G_BACK)
 		/ pow(1.0 + FOG_PHASE_G_BACK * FOG_PHASE_G_BACK
-			+ 2.0 * FOG_PHASE_G_BACK * cosSun, 1.5);
+			+ 2.0 * FOG_PHASE_G_BACK * cosLight, 1.5);
 
-	float sunPhase = mix(hgForward, hgBack, 0.06);
+	float lightPhase = mix(hgForward, hgBack, 0.06);
 
 	// The cloud transmittance that used to be worked out here was taken back out
 	// in b318: read once per pixel, at one point along the ray, it made the
@@ -1397,12 +1451,12 @@ void main() {
 		// split is the whole reason the phase is worth having (batch 582). An
 		// ambient term is light that arrived at the medium from every direction
 		// before it was scattered towards the eye, so it has no angle to the sun to
-		// depend on - weighting it by `sunPhase` would make the sky's own light
+		// depend on - weighting it by `lightPhase` would make the sky's own light
 		// directional, which is the one thing it is not. Bliss separates them the
 		// same way: its `shadows*sunPhase` multiplies the light term and its
 		// `AmbientColor` is added outside the angle entirely.
 		vec3 stepLight = fogAmbientColor * 0.5
-			+ mediumColor * (sunVisibility * sunPhase);
+			+ mediumColor * (sunVisibility * lightPhase);
 
 		// HOW MUCH OF THIS STEP'S LIGHT ACTUALLY REACHES THE EYE (batch 599).
 		//
