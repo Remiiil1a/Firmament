@@ -304,28 +304,37 @@ bool Raytrace(
 		// depth buffer, but otherwise we can remain in NDC space as much as
 		// possible as we need the NDC position to get the view position.
 		vec2 screenPos2D = ndcPos.xy * 0.5 + 0.5;
-		ndcPos.z = texture(depthBuffer, screenPos2D).x * 2.0 - 1.0;
+		float sampledDepth = texture(depthBuffer, screenPos2D).x;
+		ndcPos.z = sampledDepth * 2.0 - 1.0;
 		vec4 homogenousPos = gbufferProjectionInverse * vec4(ndcPos, 1.0);
 		float sampledViewZ = homogenousPos.z / homogenousPos.w;
 
-		// Intersections are odd because the Z values are all negative. What we
-		// want is:
-		// minZ > sampledViewZ > maxZ
+		// ⚠️ A SKY PIXEL IS NOT A SURFACE (batch 918).
 		//
-		// in other words the sampled surface lies between the depth the ray was
-		// at before this step and the depth it reached, plus the thickness on
-		// the far side. Both bounds are built above, which is why neither of
-		// them is widened again here.
+		// The test below asks whether the sampled surface lies between the ray's last two steps. The
+		// far plane does: a ray takes longer and longer steps (2, 6, 14, 30, 62, 126, 254, 510, 1022
+		// blocks ...), so eventually one step starts inside the world and ends past the far plane -
+		// and on a pixel whose depth is 1.0, the far plane IS the "surface" that step straddles. The
+		// ray then reports a hit, the caller samples the colour buffer at that position, and what is
+		// in the colour buffer on a sky pixel is the drawn sky: the dome, the stars, and the sun and
+		// the moon, which are textured quads.
 		//
-		// The screen position is checked along with the depth, and it fails the
-		// same way: the depth this reads can be a level-of-detail renderer's own
-		// texture, which holds nothing past the edge of what it drew, and a trace
-		// through that produces a position that is not a number. A hit is a
-		// position the caller will sample a colour buffer at, and sampling at a
-		// coordinate that is not a number is undefined - which is a black pixel.
-		// See the same guard at the end of RefractTrace, which is where it was
-		// first found.
-		if (minZ > sampledViewZ && sampledViewZ > maxZ
+		// That is how a held piece of netherite came to show a sun with rays on it. The hole was in
+		// every caller of this function; water hid it, because water draws its own sun.
+		//
+		// Depth is exactly 1.0 on the far plane, so the hit test simply requires that there is
+		// something there. A sky pixel does not register, the march carries on past it - a
+		// reflection can cross the sky and still find terrain behind a gap - and the caller's own
+		// miss path, the sky evaluated analytically, is what it gets if nothing else is hit.
+		//
+		// The screen position is checked along with the depth, and it fails the same way: the depth
+		// this reads can be a level-of-detail renderer's own texture, which holds nothing past the
+		// edge of what it drew, and a trace through that produces a position that is not a number. A
+		// hit is a position the caller will sample a colour buffer at, and sampling at a coordinate
+		// that is not a number is undefined - which is a black pixel. See the same guard at the end
+		// of RefractTrace, which is where it was first found.
+		if (sampledDepth < 1.0
+			&& minZ > sampledViewZ && sampledViewZ > maxZ
 			&& screenPos2D.x >= 0.0 && screenPos2D.x <= 1.0
 			&& screenPos2D.y >= 0.0 && screenPos2D.y <= 1.0) {
 			// This was a successful hit. Save it so that we will at least
