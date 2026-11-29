@@ -135,6 +135,29 @@ uniform vec2 windowToNdc;
 // reflectionHitDistanceOut: how far from the fragment the hit was, in blocks, and
 // zero where there was no hit. Used by the same debug view to mark the hits
 // that are near enough to be this block's own geometry.
+// The sky in one direction, with the cloud layer composited into it (batch 910, restructured 912).
+//
+// ⚠️ ONE FUNCTION RATHER THAN TWO TERMS, BECAUSE OF HOW THE CONE WORKS. b910 mixed the clouds into
+// the finished sky term, after the four cone taps had been averaged - which left the clouds sharp
+// on a surface whose every other reflection is blurred by its own roughness, and the author saw a
+// mirror image of them on rough metal. A cone is an average over directions, so anything that is
+// part of the sky has to be sampled per direction and averaged with it: this function is the
+// direction, and the caller's five taps do the averaging.
+//
+// The End is excluded because it has neither clouds nor this atmosphere - it is a star field and a
+// nebula, and SkyColor is already told which dimension it is in by the pack's own predicate.
+vec3 SkyReflectionColor(vec3 worldDir) {
+	#if defined(SSR_CLOUD_REFLECTION)
+		if (!EndSkyDimension()) {
+			vec4 cloud = CloudReflectionSample(worldDir);
+
+			return mix(SkyColor(worldDir), cloud.rgb, cloud.a);
+		}
+	#endif
+
+	return SkyColor(worldDir);
+}
+
 vec3 EnvironmentReflection(
 	vec3 viewPos,
 	float skyLight,
@@ -305,7 +328,11 @@ vec3 EnvironmentReflection(
 		// surfaces the reflection gate lets through run any of this. Below the
 		// threshold the taps would land on top of each other and cost four
 		// evaluations to say the same thing.
-		vec3 skyReflection = SkyColor(worldReflected);
+		// ⚠️ EVERY TAP IS THE SKY *AND* THE CLOUDS (batch 912). SkyReflectionColor is the sky with the
+		// cloud map composited in, so the average below blurs the clouds by exactly as much as it
+		// blurs the sky - which is what a rough surface should do and what b910 failed to do, because
+		// it mixed the clouds in after the average had already been taken.
+		vec3 skyReflection = SkyReflectionColor(worldReflected);
 
 		if (blurPixels >= 0.75) {
 			// Any vector that is not parallel to the reflected one will do to
@@ -318,29 +345,12 @@ vec3 EnvironmentReflection(
 
 			skyReflection = (
 				skyReflection
-				+ SkyColor(normalize(worldReflected + coneTangent * coneAngle))
-				+ SkyColor(normalize(worldReflected - coneTangent * coneAngle))
-				+ SkyColor(normalize(worldReflected + coneBitangent * coneAngle))
-				+ SkyColor(normalize(worldReflected - coneBitangent * coneAngle))
+				+ SkyReflectionColor(normalize(worldReflected + coneTangent * coneAngle))
+				+ SkyReflectionColor(normalize(worldReflected - coneTangent * coneAngle))
+				+ SkyReflectionColor(normalize(worldReflected + coneBitangent * coneAngle))
+				+ SkyReflectionColor(normalize(worldReflected - coneBitangent * coneAngle))
 			) * 0.2;
 		}
-
-		// ⚠️ THE CLOUDS IN A PBR SURFACE'S SKY (b910). The sky term above is atmosphere only, for
-		// the same reason the translucent path's was: SkyColor has no cloud layer in it and the
-		// traced buffer was copied before the layer was composited. The map is the one the deferred
-		// pass fills; both this and the translucent reader sample it along the direction they
-		// already reflect, so a cloud lands in the same place in both.
-		//
-		// It is mixed after the cone taps rather than into each of them: the map is two texels
-		// blurred on its own (see CloudReflectionSample), which is already wider than the cone a
-		// rough surface puts on the sky, and five more fetches would buy nothing.
-		#if defined(SSR_CLOUD_REFLECTION)
-			if (!EndSkyDimension()) {
-				vec4 cloudReflection = CloudReflectionSample(worldReflected);
-
-				skyReflection = mix(skyReflection, cloudReflection.rgb, cloudReflection.a);
-			}
-		#endif
 
 		// Faded out by how much of the sky this fragment can actually see, so
 		// that a cave floor or an interior does not reflect a sky that is not

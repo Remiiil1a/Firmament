@@ -96,6 +96,17 @@
 // surface does not turn into a dozen fetches spread across the whole map.
 #define CLOUD_PANORAMA_MAX_SPREAD 16.0
 
+// ⚠️ THE FLOOR, AND WHY THERE HAS TO BE ONE (batch 912). The map is world-anchored and equirectangular,
+// so its u axis wraps at one fixed meridian - due west, because u is atan(z, x) - and the cloud march
+// that fills it dithers on gl_FragCoord, so the columns either side of that meridian have unrelated
+// dither phases. Their content therefore differs by more than neighbouring directions should, and
+// with a blur that shrinks to nothing when the map is read one texel to one pixel, that difference
+// is a line. The author found it at the compass point the arithmetic predicts. Two texels of floor
+// is what turns a one-texel discontinuity into a three-texel gradient, which is what a map this
+// coarse can hide; the honest cure - making the march's dither a function of the direction rather
+// than of the pixel - is not available from outside the march.
+#define CLOUD_PANORAMA_MIN_SPREAD 2.0
+
 // texel -> world direction: the inverse of CloudPanoramaUV below, and the file's reason for being
 // one function over two copies.
 vec3 CloudPanoramaDirection(vec2 uv) {
@@ -180,8 +191,8 @@ vec2 CloudPanoramaUV(vec3 worldDir) {
 		// texels: on a screen where one texel is a pixel it is the same 3x3, and where one texel is
 		// thirty pixels wide it averages a thirty-texel disc and the plates dissolve into a gradient.
 		vec2 texelsPerPixel = fwidth(uv) * vec2(CLOUD_PANORAMA_WIDTH, CLOUD_PANORAMA_HEIGHT);
-		float spread = clamp(max(texelsPerPixel.x, texelsPerPixel.y), 0.0,
-			CLOUD_PANORAMA_MAX_SPREAD);
+		float spread = clamp(max(texelsPerPixel.x, texelsPerPixel.y),
+			CLOUD_PANORAMA_MIN_SPREAD, CLOUD_PANORAMA_MAX_SPREAD);
 
 		ivec2 base = ivec2(floor(position));
 		vec2 fraction = position - vec2(base);
