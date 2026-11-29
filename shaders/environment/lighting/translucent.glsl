@@ -74,42 +74,6 @@
 	// rather than a plain define; the use is in lit.fsh.
 #endif
 
-// Whether the reflection includes the cloud layer, one switch per surface class (batch 909).
-//
-// ⚠️ WHY THREE AND NOT ONE. The two reference packs have one switch each, because in both of them
-// ice and glass are the same material and the same program: Bliss puts block.301 (glass) and
-// block.319 (ice) in one MATERIALS value (`block.properties:655,708`, `all_translucent.vsh:203`),
-// and Sundial has a single translucent gbuffer (`programs/gbuffers/Water.frag`). This pack tells
-// them apart already - ICE is 5 and GLASS is 6 in /environment/materialIDs.glsl - and the author
-// asked for a switch per surface, so here they are.
-//
-// The third one is not a surface but a path: the screen-space trace's miss, where the reflected ray
-// leaves the frame or finds nothing and falls back to the sky. Water is the surface that lives
-// there, which is why it is the class the third switch governs.
-//
-// All three are on by default: the feature was asked for, and a switch that starts off is a switch
-// that has to be found before the pack can be judged.
-//
-// ⚠️ The cloud comes from a low-resolution direction map, not from a march along each reflected
-// ray - see /environment/clouds/cloud_panorama.glsl. It is a soft, slowly varying thing, so a
-// 256x256 map of it is enough, and it is one fetch per reflective fragment instead of sixteen
-// steps.
-#define ICE_CLOUD_REFLECTION
-#define GLASS_CLOUD_REFLECTION
-#define SSR_CLOUD_REFLECTION
-
-// ⚠️ ONE PLAIN `#ifdef` PER OPTION, AND THAT IS NOT A STYLE CHOICE (batch 910). b909 registered
-// these three with a single `#if defined(A) || defined(B) || defined(C)` block, and none of them
-// appeared in the menu. The pack's own log (BATCH_LOG.md:7060) has the rule: a bare boolean is
-// registered by an `#ifdef` of its own name, and a compound condition is not a reference the
-// scanner recognises. So each name gets its own block, exactly the shape GLASS_REFLECTIONS above
-// uses - and the blocks are deliberately empty, because they exist to be seen, not to do anything.
-#ifdef ICE_CLOUD_REFLECTION
-#endif
-#ifdef GLASS_CLOUD_REFLECTION
-#endif
-#ifdef SSR_CLOUD_REFLECTION
-#endif
 
 // How many steps each of the two reflection tracers may take (batch 807).
 //

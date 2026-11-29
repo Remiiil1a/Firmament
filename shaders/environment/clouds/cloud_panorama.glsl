@@ -31,6 +31,50 @@
 #ifndef CLOUD_PANORAMA_INCLUDED
 #define CLOUD_PANORAMA_INCLUDED
 
+// Whether the reflection includes the cloud layer, one switch per surface class (batch 909).
+//
+// ⚠️ THESE LIVE HERE, NOT IN translucent.glsl, AND THAT IS A BUG FIX (batch 911). b909 declared
+// them in environment/lighting/translucent.glsl, which is the reader for water, ice and glass -
+// but the LAB-PBR reader is environment/lighting/environment_reflection.glsl, included by
+// composite1, and composite1 does not include translucent.glsl at all. So in that program the
+// three names were undefined, the `#if defined(...)` around the mix was false, and the whole block
+// compiled away: the pack was green and the switch did nothing. Both readers include this file, so
+// this is the one place the names reach both of them.
+//
+// ⚠️ AND EACH GETS A PLAIN `#ifdef` (batch 910). Iris registers a bare boolean through an `#ifdef`
+// of its own name; a compound `#if defined(A) || defined(B)` is not a reference its scanner reads,
+// which is why the menu showed none of them at first. The blocks below are deliberately empty.
+//
+// ⚠️ WHY THREE AND NOT ONE. The two reference packs have one switch each, because in both of them
+// ice and glass are the same material and the same program: Bliss puts block.301 (glass) and
+// block.319 (ice) in one MATERIALS value (`block.properties:655,708`, `all_translucent.vsh:203`),
+// and Sundial has a single translucent gbuffer (`programs/gbuffers/Water.frag`). This pack tells
+// them apart already - ICE is 5 and GLASS is 6 in /environment/materialIDs.glsl - and the author
+// asked for a switch per surface, so here they are.
+//
+// The third one is not a surface but a path: the screen-space trace's miss, where the reflected ray
+// leaves the frame or finds nothing and falls back to the sky. Water is the surface that lives
+// there, which is why it is the class the third switch governs.
+//
+// All three are on by default: the feature was asked for, and a switch that starts off is a switch
+// that has to be found before the pack can be judged.
+//
+// ⚠️ The cloud comes from a low-resolution direction map, not from a march along each reflected
+// ray - see /environment/clouds/cloud_panorama.glsl. It is a soft, slowly varying thing, so a
+// 256x256 map of it is enough, and it is one fetch per reflective fragment instead of sixteen
+// steps.
+
+#define ICE_CLOUD_REFLECTION
+#define GLASS_CLOUD_REFLECTION
+#define SSR_CLOUD_REFLECTION
+
+#ifdef ICE_CLOUD_REFLECTION
+#endif
+#ifdef GLASS_CLOUD_REFLECTION
+#endif
+#ifdef SSR_CLOUD_REFLECTION
+#endif
+
 // The tile, in texels of colortex9, and its size. The origin is the bottom-left corner, the same
 // way gl_FragCoord counts, because the writer compares against gl_FragCoord and the reader only
 // ever uses texelFetch - so the two agree without either having to flip anything.
@@ -46,6 +90,11 @@
 // (already horizon-heavy compared to linear in angle), and smaller numbers lean harder. 0.75 keeps
 // the top tenth of the sky in the top few per cent of the map.
 #define CLOUD_PANORAMA_WARP 0.75
+
+// The widest the reader's blur may get, in texels per pixel. A reflection magnified past this is
+// asking for a gradient rather than for structure, and the taps stop growing so that a grazing
+// surface does not turn into a dozen fetches spread across the whole map.
+#define CLOUD_PANORAMA_MAX_SPREAD 16.0
 
 // texel -> world direction: the inverse of CloudPanoramaUV below, and the file's reason for being
 // one function over two copies.
@@ -122,24 +171,46 @@ vec2 CloudPanoramaUV(vec3 worldDir) {
 		vec2 uv = clamp(CloudPanoramaUV(worldDir), 0.0, 1.0);
 		vec2 position = uv * vec2(CLOUD_PANORAMA_WIDTH - 1, CLOUD_PANORAMA_HEIGHT - 1);
 
+		// ⚠️ HOW MANY TEXELS ONE PIXEL COVERS (batch 911), which is the whole of the poor man's mip
+		// chain this map gets. A reflection can magnify the map enormously - a still surface seen at
+		// a grazing angle puts a handful of texels across the whole screen - and at that
+		// magnification no amount of bilinear helps, because the taps around a texel change in
+		// whole texels as the pixel crosses a boundary and the picture is left as a grid of plates.
+		// The author saw exactly that. So the blur below is sized in TEXELS PER PIXEL rather than in
+		// texels: on a screen where one texel is a pixel it is the same 3x3, and where one texel is
+		// thirty pixels wide it averages a thirty-texel disc and the plates dissolve into a gradient.
+		vec2 texelsPerPixel = fwidth(uv) * vec2(CLOUD_PANORAMA_WIDTH, CLOUD_PANORAMA_HEIGHT);
+		float spread = clamp(max(texelsPerPixel.x, texelsPerPixel.y), 0.0,
+			CLOUD_PANORAMA_MAX_SPREAD);
+
 		ivec2 base = ivec2(floor(position));
 		vec2 fraction = position - vec2(base);
 		ivec2 low = CloudReflectionNeighbour(base, ivec2(0, 0));
 		ivec2 high = CloudReflectionNeighbour(base, ivec2(1, 1));
 
-		vec4 bilinear = mix(
+		// The bilinear tap at the pixel's own position.
+		vec4 sum = mix(
 			mix(CloudReflectionTap(ivec2(low.x, low.y)),
 				CloudReflectionTap(ivec2(high.x, low.y)), fraction.x),
 			mix(CloudReflectionTap(ivec2(low.x, high.y)),
 				CloudReflectionTap(high), fraction.x),
-			fraction.y);
+			fraction.y) * 0.36;
 
-		vec4 neighbours = CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(1, 0)))
-			+ CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(-1, 0)))
-			+ CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(0, 1)))
-			+ CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(0, -1)));
+		// Eight taps around it at the radius this pixel covers: a texel apart when the map is
+		// magnified one to one, `spread` texels apart when it is magnified thirty to one.
+		int near = max(1, int(round(spread)));
+		int far = max(1, int(round(spread * 0.7071)));
 
-		return bilinear * 0.5 + neighbours * 0.125;
+		sum += CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(near, 0))) * 0.08;
+		sum += CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(-near, 0))) * 0.08;
+		sum += CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(0, near))) * 0.08;
+		sum += CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(0, -near))) * 0.08;
+		sum += CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(far, far))) * 0.08;
+		sum += CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(far, -far))) * 0.08;
+		sum += CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(-far, far))) * 0.08;
+		sum += CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(-far, -far))) * 0.08;
+
+		return sum;
 	}
 #else
 	#define CloudReflectionSample(dir) vec4(0.0)
