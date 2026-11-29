@@ -955,31 +955,28 @@ vec4 TranslucentLighting(
 		// The mix is the same one the visible sky uses - `mix(sky, cloud.rgb, cloud.a)` - so a
 		// cloud reads the same in a reflection as it does overhead, and an empty part of the map
 		// (opacity 0) leaves the sky untouched.
-		#if defined(ICE_CLOUD_REFLECTION) || defined(GLASS_CLOUD_REFLECTION) \
-			|| defined(SSR_CLOUD_REFLECTION)
-			bool cloudReflectionAllowed = false;
+		// ⚠️ WATER'S CLOUDS ARE NOT AN OPTION (batch 915). b914 wired this block behind
+		// `SSR_CLOUD_REFLECTION` for every class, which meant the switch also turned the clouds off
+		// in water - and water is the surface this whole feature exists for, with no switch of its
+		// own to turn them back on. The author caught it. So water is unconditional now and only
+		// ice and glass answer to a switch, which is what the two switches were named for.
+		bool cloudReflectionAllowed = materialID != ICE && materialID != GLASS
+			&& materialID != STAINED_GLASS;
 
-			#if defined(ICE_CLOUD_REFLECTION)
-				cloudReflectionAllowed = cloudReflectionAllowed || materialID == ICE;
-			#endif
-
-			#if defined(GLASS_CLOUD_REFLECTION)
-				cloudReflectionAllowed = cloudReflectionAllowed
-					|| materialID == GLASS || materialID == STAINED_GLASS;
-			#endif
-
-			#if defined(SSR_CLOUD_REFLECTION)
-				cloudReflectionAllowed = cloudReflectionAllowed
-					|| (materialID != ICE && materialID != GLASS
-						&& materialID != STAINED_GLASS);
-			#endif
-
-			if (cloudReflectionAllowed) {
-				vec4 cloudReflection = CloudReflectionSample(skyDirection);
-
-				skyReflection = mix(skyReflection, cloudReflection.rgb, cloudReflection.a);
-			}
+		#if defined(ICE_CLOUD_REFLECTION)
+			cloudReflectionAllowed = cloudReflectionAllowed || materialID == ICE;
 		#endif
+
+		#if defined(GLASS_CLOUD_REFLECTION)
+			cloudReflectionAllowed = cloudReflectionAllowed
+				|| materialID == GLASS || materialID == STAINED_GLASS;
+		#endif
+
+		if (cloudReflectionAllowed) {
+			vec4 cloudReflection = CloudReflectionSample(skyDirection);
+
+			skyReflection = mix(skyReflection, cloudReflection.rgb, cloudReflection.a);
+		}
 
 		#if !defined(EXTERNALLY_DEFINED_UNIFORMS)
 			// The sun and the moon are added on top, on water only. The sky model

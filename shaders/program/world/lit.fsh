@@ -2205,7 +2205,17 @@ void main() {
 						handEnvironment = SkyReflectionColor(handWorldReflected);
 					#endif
 
-					handEnvironment *= EndSkyDimension() ? 1.0 : PbrSkyExposure(skyLight);
+					// ⚠️ AND ONLY A MATERIAL THAT DECLARES A SPECULAR RESPONSE GETS IT (batch 915).
+					// b914 gave every held item the sky, and the author saw the whole item lift by a
+					// wash of white - which is exactly what the note on the entity path warned about
+					// for dielectrics. Bliss has no wash to fix because its held item reflects
+					// through the same deferred specular as the terrain, weighted by the material's
+					// own labPBR specular value: a vanilla texture has no `_s` map, its specular is
+					// zero, and so it reflects no sky at all. Metalness is the same gate here, since a
+					// metal's specular is its own colour and everything else in this pack scales by it
+					// anyway - and it is soft, so a half-metal gets half the sky rather than none.
+					handEnvironment *= clamp(handMetalness, 0.0, 1.0)
+						* (EndSkyDimension() ? 1.0 : PbrSkyExposure(skyLight));
 				}
 
 				float handNdotV = max(dot(pbrNormal, viewDirection), 1.0e-4);
