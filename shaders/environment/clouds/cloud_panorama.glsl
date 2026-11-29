@@ -1,11 +1,11 @@
-// The cloud reflection panorama (batch 909).
+// The cloud reflection panorama (batch 909; filtering and a horizon-weighted layout in 910).
 //
 // ⚠️ WHY THIS EXISTS AT ALL. The pack has reflections on water, ice and glass, and every one of
-// them is a sky term plus a trace into colortex4 (environment/lighting/translucent.glsl:881-885 and
-// :1369-1372). The sky term is SkyColor, which is atmosphere and has no clouds in it; and the trace
+// them is a sky term plus a trace into colortex4 (environment/lighting/translucent.glsl:888-892 and
+// :1420-1425). The sky term is SkyColor, which is atmosphere and has no clouds in it; and the trace
 // cannot supply them either, because the cloud layer is composited in the deferred pass
 // (program/post/copy_and_fog.fsh:503) AFTER that pass has written the copy of the frame the trace
-// reads. So a mirror in this pack shows a cloudless sky, by construction rather than by accident.
+// reads. So a mirror in this pack showed a cloudless sky, by construction rather than by accident.
 //
 // ⚠️ WHY A PANORAMA AND NOT A MARCH. VolumetricClouds is behind CLOUD_MARCH_AVAILABLE
 // (environment/clouds/volumetric.glsl:124), which only the deferred program defines - the
@@ -13,32 +13,47 @@
 // surface program and running it per reflective pixel. This is the shape Bliss uses instead
 // (dimensions/deferred.fsh:329-364): the pass that already owns the march rasterises the sky into a
 // small direction map, and a reflection is one lookup by direction
-// (lib/specular.glsl:403, lib/sky_gradient.glsl:132). Sundial's opposite choice - marching the real
-// cloud field along every reflected ray (programs/composite/Composite0.frag:261-264) - is the one
-// that costs the most, and this pack has just made its other marches cheaper.
+// (lib/specular.glsl:403, lib/sky_gradient.glsl:132).
 //
 // ⚠️ THE MAPPING IS THE CONTRACT. The writer (copy_and_fog.fsh) turns a texel into a world
 // direction through CloudPanoramaDirection, and the reader (translucent.glsl) turns a world
 // direction back into a texel through CloudPanoramaUV. The two have to be the same function
 // written twice, which is exactly the kind of pair that drifts, so both live here and nothing else
-// may spell the arithmetic out.
+// may spell the arithmetic out. _chain\_checks\_cloudpanorama.py drives them against each other.
 //
-// The layout is equirectangular: u is the azimuth, v is the elevation, which stretches the poles.
-// That is fine for a lookup of a soft, low-frequency thing; it would not be fine for stars.
+// ⚠️ THE VERTICAL LAYOUT IS NOT LINEAR IN ANGLE (batch 910), AND THAT IS DELIBERATE. With v linear
+// in elevation every texel covers the same slice of sky, which spends the same resolution on the
+// zenith as on the horizon - and the horizon is where a reflection spends its texels: a water
+// surface seen from above reflects mostly near-horizontal directions, compressed into a few degrees
+// by perspective, while the zenith appears only directly under the player. So v is warped by
+// |sin(elevation)| ^ CLOUD_PANORAMA_WARP, which packs the map into the horizon band and spends
+// little on what is overhead. The author asked for exactly this after seeing the first version.
 #ifndef CLOUD_PANORAMA_INCLUDED
 #define CLOUD_PANORAMA_INCLUDED
 
 // The tile, in texels of colortex9, and its size. The origin is the bottom-left corner, the same
 // way gl_FragCoord counts, because the writer compares against gl_FragCoord and the reader only
 // ever uses texelFetch - so the two agree without either having to flip anything.
-#define CLOUD_PANORAMA_SIZE 256
+// ⚠️ WIDER THAN IT IS TALL (batch 910). The azimuth axis is where the texels are short: 360 degrees
+// across a full frame is 1.4 degrees a column at 256, and a reflection spends its long dimension
+// along the horizon, so the width is the one worth doubling. The elevation axis is already the one
+// the warp concentrates.
+#define CLOUD_PANORAMA_WIDTH 512
+#define CLOUD_PANORAMA_HEIGHT 256
 #define CLOUD_PANORAMA_ORIGIN ivec2(0, 0)
+
+// How hard the vertical layout leans towards the horizon. 1.0 would be linear in sin(elevation)
+// (already horizon-heavy compared to linear in angle), and smaller numbers lean harder. 0.75 keeps
+// the top tenth of the sky in the top few per cent of the map.
+#define CLOUD_PANORAMA_WARP 0.75
 
 // texel -> world direction: the inverse of CloudPanoramaUV below, and the file's reason for being
 // one function over two copies.
 vec3 CloudPanoramaDirection(vec2 uv) {
 	float azimuth = (uv.x - 0.5) * 6.28318530718;
-	float elevation = (uv.y - 0.5) * 3.14159265359;
+	float warped = clamp((uv.y - 0.5) * 2.0, -1.0, 1.0);
+	float sine = sign(warped) * pow(abs(warped), 1.0 / CLOUD_PANORAMA_WARP);
+	float elevation = asin(clamp(sine, -1.0, 1.0));
 	float radius = cos(elevation);
 
 	return vec3(radius * cos(azimuth), sin(elevation), radius * sin(azimuth));
@@ -48,13 +63,15 @@ vec3 CloudPanoramaDirection(vec2 uv) {
 //
 // atan's range is [-pi, pi] and is folded into [0, 1] by the 0.5 offset rather than by a wrap, so
 // the seam sits at the middle of the azimuth axis and the two sides of it sample neighbouring
-// texels. A lookup never needs the seam to be continuous; it needs both sides to hold a cloud.
+// texels. The lookup wraps u across that seam by hand (see the sampler), so both sides hold a
+// cloud rather than a clamp.
 vec2 CloudPanoramaUV(vec3 worldDir) {
 	vec3 direction = normalize(worldDir);
 	float azimuth = atan(direction.z, direction.x);
-	float elevation = asin(clamp(direction.y, -1.0, 1.0));
+	float sine = clamp(direction.y, -1.0, 1.0);
+	float warped = sign(sine) * pow(abs(sine), CLOUD_PANORAMA_WARP);
 
-	return vec2(azimuth * 0.15915494309 + 0.5, elevation * 0.31830988618 + 0.5);
+	return vec2(azimuth * 0.15915494309 + 0.5, warped * 0.5 + 0.5);
 }
 
 // ⚠️ ONLY THE READER DECLARES THE SAMPLER. The writer has colortex9 as a RENDER TARGET, and a
@@ -68,19 +85,61 @@ vec2 CloudPanoramaUV(vec3 worldDir) {
 	// shaders.properties).
 	uniform sampler2D colortex9;
 
+	// ⚠️ THE FETCH IS FILTERED BY HAND (batch 910). `texelFetch` is nearest-neighbour, and a
+	// 256-texel map of the sky read with it produced exactly what the author saw: hard staircases
+	// where a cloud edge should be a gradient, and a texture that visibly crawled as the clouds
+	// moved, because a texel boundary crossing is a step rather than a slide. The buffer cannot be
+	// sampled with `texture()` - the tile is a corner of a full-screen attachment, so hardware
+	// filtering would reach outside it and blend with the zeros written elsewhere - so the taps are
+	// taken and mixed here.
+	//
+	// A bilinear tap plus four neighbours a texel out, which is a cheap 3x3 and, more to the point,
+	// twice the width of a lone bilinear. The march that fills the map dithers its ray, so a cloud
+	// silhouette moves slightly from one frame to the next; covering two texels of angle is what
+	// turns that from a flicker into a soft edge. It is not temporal accumulation - that would need
+	// the map written by a pass that can read its own output, which the deferred pass cannot do
+	// safely - but it is the part of the same job that can be done here.
+	//
+	// u wraps around the seam and v clamps at the poles, which is what the mapping means: the
+	// azimuth axis is a circle and the elevation axis is not.
+	vec4 CloudReflectionTap(ivec2 texel) {
+		return texelFetch(colortex9, CLOUD_PANORAMA_ORIGIN + texel, 0);
+	}
+
+	// One texel offset along an axis, wrapped in u and clamped in v.
+	ivec2 CloudReflectionNeighbour(ivec2 texel, ivec2 step) {
+		return ivec2(
+			(texel.x + step.x + CLOUD_PANORAMA_WIDTH) % CLOUD_PANORAMA_WIDTH,
+			clamp(texel.y + step.y, 0, CLOUD_PANORAMA_HEIGHT - 1));
+	}
+
 	// What the cloud layer looks like along `worldDir`, as (radiance, opacity) - the same pair
 	// VolumetricClouds returns, in the same order, so the caller mixes exactly as the visible sky
-	// does.
-	//
-	// A zero opacity is the panorama saying "no clouds this way", which is also what an unwritten
-	// or freshly cleared buffer reads as, so the feature failing is a sky with no clouds in it
-	// rather than a sky with a black hole in it.
+	// does. A zero opacity is the panorama saying "no clouds this way", which is also what an
+	// unwritten buffer reads as, so the feature failing is a sky without clouds rather than a sky
+	// with a black hole in it.
 	vec4 CloudReflectionSample(vec3 worldDir) {
 		vec2 uv = clamp(CloudPanoramaUV(worldDir), 0.0, 1.0);
-		ivec2 texel = CLOUD_PANORAMA_ORIGIN
-			+ ivec2(uv * float(CLOUD_PANORAMA_SIZE - 1));
+		vec2 position = uv * vec2(CLOUD_PANORAMA_WIDTH - 1, CLOUD_PANORAMA_HEIGHT - 1);
 
-		return texelFetch(colortex9, texel, 0);
+		ivec2 base = ivec2(floor(position));
+		vec2 fraction = position - vec2(base);
+		ivec2 low = CloudReflectionNeighbour(base, ivec2(0, 0));
+		ivec2 high = CloudReflectionNeighbour(base, ivec2(1, 1));
+
+		vec4 bilinear = mix(
+			mix(CloudReflectionTap(ivec2(low.x, low.y)),
+				CloudReflectionTap(ivec2(high.x, low.y)), fraction.x),
+			mix(CloudReflectionTap(ivec2(low.x, high.y)),
+				CloudReflectionTap(high), fraction.x),
+			fraction.y);
+
+		vec4 neighbours = CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(1, 0)))
+			+ CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(-1, 0)))
+			+ CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(0, 1)))
+			+ CloudReflectionTap(CloudReflectionNeighbour(base, ivec2(0, -1)));
+
+		return bilinear * 0.5 + neighbours * 0.125;
 	}
 #else
 	#define CloudReflectionSample(dir) vec4(0.0)

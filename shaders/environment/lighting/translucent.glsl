@@ -98,9 +98,17 @@
 #define GLASS_CLOUD_REFLECTION
 #define SSR_CLOUD_REFLECTION
 
-#if defined(ICE_CLOUD_REFLECTION) || defined(GLASS_CLOUD_REFLECTION) || defined(SSR_CLOUD_REFLECTION)
-	// Referenced the same way GLASS_REFLECTIONS is, so that each name is an option the menu can
-	// show rather than a bare define only the source knows about.
+// ⚠️ ONE PLAIN `#ifdef` PER OPTION, AND THAT IS NOT A STYLE CHOICE (batch 910). b909 registered
+// these three with a single `#if defined(A) || defined(B) || defined(C)` block, and none of them
+// appeared in the menu. The pack's own log (BATCH_LOG.md:7060) has the rule: a bare boolean is
+// registered by an `#ifdef` of its own name, and a compound condition is not a reference the
+// scanner recognises. So each name gets its own block, exactly the shape GLASS_REFLECTIONS above
+// uses - and the blocks are deliberately empty, because they exist to be seen, not to do anything.
+#ifdef ICE_CLOUD_REFLECTION
+#endif
+#ifdef GLASS_CLOUD_REFLECTION
+#endif
+#ifdef SSR_CLOUD_REFLECTION
 #endif
 
 // How many steps each of the two reflection tracers may take (batch 807).

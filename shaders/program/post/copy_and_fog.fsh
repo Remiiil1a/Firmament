@@ -87,7 +87,8 @@ const bool colortex4Clear = false;
 const int colortex2Format = RGBA8;
 const int colortex5Format = R8;
 
-// The cloud reflection panorama (batch 909) lives in colortex9, in the CLOUD_PANORAMA_SIZE tile at
+// The cloud reflection panorama (batch 909) lives in colortex9, in the CLOUD_PANORAMA_WIDTH by
+// CLOUD_PANORAMA_HEIGHT tile at
 // its origin - /environment/clouds/cloud_panorama.glsl is where the mapping and the reasoning are.
 //
 // ⚠️ IT IS NOT CLEARED BETWEEN FRAMES, AND THAT IS THE WHOLE MECHANISM. The pass that reads it is
@@ -656,10 +657,11 @@ void main() {
 		ivec2 cloudPanoramaTexel = ivec2(gl_FragCoord.xy) - CLOUD_PANORAMA_ORIGIN;
 
 		if (cloudPanoramaTexel.x >= 0 && cloudPanoramaTexel.y >= 0
-			&& cloudPanoramaTexel.x < CLOUD_PANORAMA_SIZE
-			&& cloudPanoramaTexel.y < CLOUD_PANORAMA_SIZE) {
+			&& cloudPanoramaTexel.x < CLOUD_PANORAMA_WIDTH
+			&& cloudPanoramaTexel.y < CLOUD_PANORAMA_HEIGHT) {
 			vec3 cloudPanoramaRay = CloudPanoramaDirection(
-				(vec2(cloudPanoramaTexel) + 0.5) / float(CLOUD_PANORAMA_SIZE));
+				(vec2(cloudPanoramaTexel) + 0.5)
+					/ vec2(CLOUD_PANORAMA_WIDTH, CLOUD_PANORAMA_HEIGHT));
 
 			gl_FragData[3] = VolumetricClouds(
 				cloudPanoramaRay, cameraPosition, shadowLightPosition);

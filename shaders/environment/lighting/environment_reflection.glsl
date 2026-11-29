@@ -67,6 +67,20 @@ uniform sampler2D colortex7;
 uniform sampler2D colortex8;
 uniform sampler2D depthtex1;
 
+// The cloud direction map (b910), for the sky a PBR surface reflects.
+//
+// ⚠️ THIS IS A SECOND READER, AND IT IS WHY THE THIRD SWITCH EXISTED BUT DID NOTHING. The
+// translucent reflections are computed in the gbuffer (environment/lighting/translucent.glsl); a
+// LAB-PBR surface's reflection is computed HERE, in composite1, from colortex7/colortex8 and
+// colortex4. b909 wired the clouds into the first path only, so with PBR materials on - which is
+// the configuration the author plays - nothing appeared to change. Same map, same switch, second
+// consumer.
+//
+// composite1 is the only program that includes this file and it does not write colortex9, so the
+// sampler may be declared here.
+#define CLOUD_PANORAMA_READ
+#include "/environment/clouds/cloud_panorama.glsl"
+
 // The depth of the surface each pixel shows with the translucents in it, and
 // the one with neither the translucents nor the hand.
 //
@@ -310,6 +324,23 @@ vec3 EnvironmentReflection(
 				+ SkyColor(normalize(worldReflected - coneBitangent * coneAngle))
 			) * 0.2;
 		}
+
+		// ⚠️ THE CLOUDS IN A PBR SURFACE'S SKY (b910). The sky term above is atmosphere only, for
+		// the same reason the translucent path's was: SkyColor has no cloud layer in it and the
+		// traced buffer was copied before the layer was composited. The map is the one the deferred
+		// pass fills; both this and the translucent reader sample it along the direction they
+		// already reflect, so a cloud lands in the same place in both.
+		//
+		// It is mixed after the cone taps rather than into each of them: the map is two texels
+		// blurred on its own (see CloudReflectionSample), which is already wider than the cone a
+		// rough surface puts on the sky, and five more fetches would buy nothing.
+		#if defined(SSR_CLOUD_REFLECTION)
+			if (!EndSkyDimension()) {
+				vec4 cloudReflection = CloudReflectionSample(worldReflected);
+
+				skyReflection = mix(skyReflection, cloudReflection.rgb, cloudReflection.a);
+			}
+		#endif
 
 		// Faded out by how much of the sky this fragment can actually see, so
 		// that a cave floor or an interior does not reflect a sky that is not
