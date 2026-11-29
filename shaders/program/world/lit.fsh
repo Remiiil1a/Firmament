@@ -2212,10 +2212,6 @@ void main() {
 				// averages five directions and its clouds blur with the sky, a mirror takes one. The
 				// half angle is the GGX alpha, atan(roughness squared), which is the same quantity
 				// PbrReflectionLod builds the traced half's blur from.
-				// Whether the term being composed is the sky rather than a piece of the world. The two
-				// are combined differently below, and that difference is the whole of batch 916.
-				bool handUsedSky = false;
-
 				// BATCH 921: the trace's own answer, not the environment's brightness. See the
 				// note on `handTraced` above - a hit is a hit at any brightness, and only a
 				// miss has no world to show.
@@ -2226,8 +2222,6 @@ void main() {
 				if (!handTraced) {
 					vec3 handWorldReflected =
 						mat3(gbufferModelViewInverse) * normalize(handViewReflected);
-
-					handUsedSky = true;
 
 					#if defined(PBR_ROUGH_REFLECTION)
 						float handCone = clamp(
@@ -2295,15 +2289,35 @@ void main() {
 				// A reflection is a share of the surface's appearance, not an extra: Bliss mixes
 				// (`mix(DarkenedDiffuseLighting, backgroundReflection, backgroundReflectMask)` and
 				// then `mix(result, that, F0)`), which is the same thing stated the other way round.
-				// So the sky half mixes, and the traced half keeps adding - it is a sample of THIS
-				// world at a place the lightmap already describes, it has shipped additively for
-				// dozens of batches, and a held item that hit the ground behind it has been right the
-				// whole time.
-				if (handUsedSky) {
-					fragmentColor.rgb = mix(fragmentColor.rgb, handEnvironment, handWeight);
-				} else {
+				//
+				// ⚠️ AND THE TRACED HALF HAS TO MIX TOO, WHICH IS BATCH 922 (batch 916 kept it
+				// additive). The argument above is not about the sky, it is about a REFLECTION, and
+				// the author's next report says exactly that: after b921 stopped qualifying the
+				// trace by its colour, the held item's reflection of every terrain and entity came
+				// out under a grey-white film. The film is the ITEM'S OWN COLOUR - an addition can
+				// only raise a pixel, so a hit on something dark adds nothing and the surface keeps
+				// its own shading, which on a pale metal is a flat pale wash laid over the whole
+				// reflected picture. A mirror has to be able to go DARK, and only a replacement can.
+				//
+				// So the composition is the world's, and it is the same switch: `composite1.fsh`
+				// resolves a reflection as `current * (1 - weight) + environment` under
+				// PBR_ENERGY_CONSERVATION and as `current += environment` without it. The held item
+				// now takes the same two shapes, which also makes the switch a live dial for this
+				// path: an author who prefers the old additive look turns it off and judges it in
+				// the menu rather than waiting for a build.
+				//
+				// The weight is clamped for the same reason the world's is: a mix with a weight
+				// above one would extrapolate past the environment. The shipped strengths keep it
+				// under one (0.75 at full metalness), so the clamp is inert at the defaults and
+				// only stops the sliders from turning a reflection into a light source.
+				#if PBR_ENERGY_CONSERVATION
+					fragmentColor.rgb = mix(
+						fragmentColor.rgb,
+						handEnvironment,
+						clamp(handWeight, vec3(0.0), vec3(1.0)));
+				#else
 					fragmentColor.rgb += handWeight * handEnvironment;
-				}
+				#endif
 			#endif
 
 			// An entity drawn after the deferred pass reflects here, the way the
@@ -2494,17 +2508,22 @@ void main() {
 
 						entityEnvironment = ItemSkyReflection(entityWorldReflected)
 							* (EndSkyDimension() ? 1.0 : PbrSkyExposure(skyLight));
-
-						// ⚠️ AND IT REPLACES A SHARE OF THE ITEM RATHER THAN GOING ON TOP (batch 916).
-						// The hand's note above is the whole argument and it applies here unchanged: the
-						// item's own shading already carries the sky, so adding the sky's radiance
-						// again is the white-in-daylight, red-at-dusk wash the author reported. A
-						// dropped item was simply quieter about it.
-						fragmentColor.rgb = mix(
-							fragmentColor.rgb, entityEnvironment, entityWeight);
-					} else {
-						fragmentColor.rgb += entityWeight * entityEnvironment;
 					}
+
+					// The composition is the hand's, and the hand's note is the whole argument
+					// (batch 922): a reflection replaces a share of the surface, whether what it
+					// found was the sky or a piece of the world, and it takes the same switch the
+					// world's own reflection takes. What stood here was `mix` for the sky and `+=`
+					// for the trace, and the addition is why the reflected world could never come
+					// out dark.
+					#if PBR_ENERGY_CONSERVATION
+						fragmentColor.rgb = mix(
+							fragmentColor.rgb,
+							entityEnvironment,
+							clamp(entityWeight, vec3(0.0), vec3(1.0)));
+					#else
+						fragmentColor.rgb += entityWeight * entityEnvironment;
+					#endif
 				}
 			#endif
 		#else
