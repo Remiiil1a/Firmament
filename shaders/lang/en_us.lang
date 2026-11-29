@@ -473,7 +473,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 913]
+option.PBR_DEBUG=Material debug view [build 914]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -666,6 +666,8 @@ option.LIGHT_VOLUME_DEBUG.comment=Two views for finding the layer the coloured \
 	field over a coloured world image means the writer works and the propagation \
 	is the fault; a black world image means nothing is being written at all.
 
+option.ICE_REFLECTIONS=Ice reflections
+option.ICE_REFLECTIONS.comment=Whether ice reflects. Water always does. Ice is the one surface where the mirror can be unwanted: a frozen ocean with every block reflecting the sky reads as a sheet of sky rather than as ice. It keeps the same Fresnel and the same sky-light fade the glass reflection has, so ice underground is not a mirror either way.
 option.GLASS_REFLECTIONS=Glass reflections
 option.GLASS_REFLECTIONS.comment=Whether glass and stained glass reflect the \
 	way water and ice do. Glass reflects about 4% of the light head on and nearly \
@@ -1050,8 +1052,8 @@ option.ICE_CLOUD_REFLECTION=Clouds in ice reflections
 option.ICE_CLOUD_REFLECTION.comment=Whether the clouds show up in the sky that ice reflects. A reflection of a cloudless sky is a reflection of a sky that is not there, so this is on by default; the clouds come from the same layer the sky is drawn with, at a low resolution, so they read as soft shapes rather than as detail.
 option.GLASS_CLOUD_REFLECTION=Clouds in glass reflections
 option.GLASS_CLOUD_REFLECTION.comment=Whether the clouds show up in the sky that glass reflects. Stained glass is included. Off leaves a pane reflecting the bare atmosphere, which is what every shader pack did before this was added.
-option.SSR_CLOUD_REFLECTION=Clouds in screen-space reflections
-option.SSR_CLOUD_REFLECTION.comment=Whether the clouds show up where a screen-space reflection ray finds nothing and falls back to the sky. This is the path water almost always takes, so where there is no terrain facing the water it is the whole of what the water reflects. Ice and glass have their own switches; this one governs everything else translucent.
+option.SSR_CLOUD_REFLECTION=Clouds in environment reflections
+option.SSR_CLOUD_REFLECTION.comment=Whether the sky a reflection falls back on has the cloud layer in it - the holder, the entities drawn after the deferred pass and the LAB-PBR materials, which share that fallback. It is not a screen-space effect: the clouds come from a direction map, and the reflection ray may miss the world entirely and still find them. Ice and glass have their own switches; this one governs everything else. This is the path water almost always takes, so where there is no terrain facing the water it is the whole of what the water reflects. Ice and glass have their own switches; this one governs everything else translucent.
 option.SCREENSPACE_REFLECTIONS=Screen-space reflections
 option.SCREENSPACE_REFLECTIONS.comment=Whether water, ice and glass reflect \
 	the world and not only the sky, by tracing the reflected ray through the \

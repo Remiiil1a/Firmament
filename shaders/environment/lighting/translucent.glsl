@@ -74,6 +74,19 @@
 	// rather than a plain define; the use is in lit.fsh.
 #endif
 
+// Whether ice reflects, the same sort of switch as the glass one above and on the same page
+// (batch 914). Water always has and always will; ice is the surface where the mirror can be
+// unwanted, because a frozen ocean with every block reflecting the sky stops being ice and becomes
+// a sheet of sky.
+//
+// The gate is in lit.fsh, where `reflective` is decided. Ice is still counted as waterOrIce there,
+// because that variable decides how a reflection FADES with sky light, which is a different
+// question from whether it exists at all.
+#define ICE_REFLECTIONS
+#ifdef ICE_REFLECTIONS
+	// Referenced with an #ifdef so that Iris registers it as an option; the use is in lit.fsh.
+#endif
+
 
 // How many steps each of the two reflection tracers may take (batch 807).
 //

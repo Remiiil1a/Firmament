@@ -135,29 +135,6 @@ uniform vec2 windowToNdc;
 // reflectionHitDistanceOut: how far from the fragment the hit was, in blocks, and
 // zero where there was no hit. Used by the same debug view to mark the hits
 // that are near enough to be this block's own geometry.
-// The sky in one direction, with the cloud layer composited into it (batch 910, restructured 912).
-//
-// ⚠️ ONE FUNCTION RATHER THAN TWO TERMS, BECAUSE OF HOW THE CONE WORKS. b910 mixed the clouds into
-// the finished sky term, after the four cone taps had been averaged - which left the clouds sharp
-// on a surface whose every other reflection is blurred by its own roughness, and the author saw a
-// mirror image of them on rough metal. A cone is an average over directions, so anything that is
-// part of the sky has to be sampled per direction and averaged with it: this function is the
-// direction, and the caller's five taps do the averaging.
-//
-// The End is excluded because it has neither clouds nor this atmosphere - it is a star field and a
-// nebula, and SkyColor is already told which dimension it is in by the pack's own predicate.
-vec3 SkyReflectionColor(vec3 worldDir) {
-	#if defined(SSR_CLOUD_REFLECTION)
-		if (!EndSkyDimension()) {
-			vec4 cloud = CloudReflectionSample(worldDir);
-
-			return mix(SkyColor(worldDir), cloud.rgb, cloud.a);
-		}
-	#endif
-
-	return SkyColor(worldDir);
-}
-
 vec3 EnvironmentReflection(
 	vec3 viewPos,
 	float skyLight,

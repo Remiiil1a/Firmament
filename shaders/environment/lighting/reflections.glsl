@@ -77,6 +77,43 @@
 // The alternative, refusing the reflection where the mapped normal faces away, was
 // considered and rejected: it turns a bright one-pixel line into a one-pixel band of
 // no reflection, which is the same artefact in a different colour.
+// The sky in one direction, with the cloud layer composited into it (batch 914).
+//
+// ⚠️ ONE DEFINITION FOR FOUR CALLERS, WHICH IS WHY IT LIVES HERE. The pack reflects the sky in four
+// places: the translucent pass (environment/lighting/translucent.glsl), the deferred PBR pass
+// (environment/lighting/environment_reflection.glsl), the held item and the entities drawn after
+// the deferred pass, both of which trace for themselves in program/world/lit.fsh because they are
+// drawn after the deferred pass has already run. b910 wired the clouds into one of them and b911
+// into a second; the two forward paths were still showing a cloudless sky, which is what the author
+// reported for held items. Putting the composite here means a fifth caller cannot forget it.
+//
+// ⚠️ AND IT IS THE DIRECTION, NOT THE FINISHED TERM, SO A CONE CAN AVERAGE IT. A rough surface
+// samples several directions and averages; if the clouds were mixed in after that, they would stay
+// a mirror image on a rough metal. Every caller that has a cone calls this once per tap.
+//
+// The End is excluded: it has neither clouds nor this atmosphere, and SkyColor is already told
+// which dimension it is in by the pack's own predicate.
+//
+// `CloudReflectionSample` is the stub returning zero unless the including program asked for the
+// panorama's sampler, which is what keeps this file usable by the pass that WRITES that buffer.
+// The sky model and the cloud direction map this file now reads (batch 914). Both are guarded
+// internally, so asking for them here costs nothing where the program already has them - and they
+// have to come before the helper below, which returns SkyColor.
+#include "/environment/sky.glsl"
+#include "/environment/clouds/cloud_panorama.glsl"
+
+vec3 SkyReflectionColor(vec3 worldDir) {
+	#if defined(SSR_CLOUD_REFLECTION)
+		if (!EndSkyDimension()) {
+			vec4 cloud = CloudReflectionSample(worldDir);
+
+			return mix(SkyColor(worldDir), cloud.rgb, cloud.a);
+		}
+	#endif
+
+	return SkyColor(worldDir);
+}
+
 vec3 PbrVisibleNormal(
 	vec3 mappedNormal,
 	vec3 faceNormal,
@@ -306,6 +343,14 @@ vec3 PbrVisibleNormal(
 // Bliss's and were tuned against its picture; exposing the cap would invite
 // tuning a number that is not the one that needs tuning.
 #define PBR_SSR_BLUR_MAX_LOD 6.0
+
+// The widest the sky half of a reflection's cone may get, in radians (batch 914).
+//
+// Half of a right angle is the practical ceiling: a surface rough enough to average more of the sky
+// than that is a surface whose reflection is its own ambient, and this pack has a separate, cheaper
+// answer for those - the diffuse term. The hand and entity paths use this; the deferred PBR path
+// derives its own cone from a pixel count and keeps its own ceiling.
+#define PBR_SKY_REFLECTION_MAX_CONE 0.78
 
 	
 // BATCH 782: THE NOISE TEXTURE, DECLARED HERE FOR THE SAME REASON AS

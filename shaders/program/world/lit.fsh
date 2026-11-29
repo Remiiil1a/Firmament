@@ -257,6 +257,15 @@ uniform vec2 windowToNdc;
 
 // Note: using #if defined instead of #ifdef to prevent this from being picked
 // up as a shader configuration option.
+//
+// ⚠️ ASK FOR THE CLOUD MAP'S SAMPLER HERE (batch 914). `reflections.glsl` below is what defines
+// SkyReflectionColor - the sky with the cloud layer composited into it - and it is shared by the
+// hand, the entities drawn after the deferred pass and the deferred PBR path. The sampler has to be
+// asked for before the first file that includes the panorama header, whichever that turns out to
+// be, or the stub wins and the whole cloud term compiles away: b910 made exactly that mistake one
+// translation unit over, and it cost a batch to find.
+#define CLOUD_PANORAMA_READ
+
 #if defined(TRANSLUCENT)
 	#include "/environment/lighting/translucent.glsl"
 #endif
@@ -1352,7 +1361,18 @@ void main() {
 
 		// Fade out reflections to zero as the skylight goes away, needed to
 		// avoid water being reflective underground which looks bad.
-		bool reflective = materialID == WATER || materialID == ICE;
+		// Whether ice reflects, on its own switch (batch 914). Water always has, and still does; ice
+		// and glass are the two surfaces an author may want without the mirror - a frozen ocean is
+		// the obvious one, where every ice block being a mirror turns the surface into a sheet of
+		// sky. The ice is left in `waterOrIce` below either way, because that variable decides how
+		// the reflection FADES with sky light, which is a different question from whether it exists.
+		#if defined(ICE_REFLECTIONS)
+			bool iceReflective = materialID == ICE;
+		#else
+			bool iceReflective = false;
+		#endif
+
+		bool reflective = materialID == WATER || iceReflective;
 
 		#ifdef GLASS_REFLECTIONS
 			// Glass and stained glass reflect with the same code, which is what
@@ -2069,15 +2089,20 @@ void main() {
 				vec3 handEnvironment = vec3(0.0);
 				float handHits = 0.0;
 
+				// Kept outside the loop for the sky fallback below, the way the entity path does:
+				// every draw is a sample of the same cone, so the last one is as good a direction
+				// as any to look up in.
+				vec3 handViewReflected = vec3(0.0, 0.0, 1.0);
+
 				for (int sampleIndex = 0; sampleIndex < handSamples; sampleIndex++) {
 					#ifdef PBR_ROUGH_REFLECTION
-						vec3 handViewReflected = handView * PbrReflectionDirectionJittered(
+						handViewReflected = handView * PbrReflectionDirectionJittered(
 							pbrNormal,
 							viewDirection,
 							pbr.roughness,
 							PbrReflectionNoisePair(float(sampleIndex)));
 					#else
-						vec3 handViewReflected = handView * PbrReflectionDirection(
+						handViewReflected = handView * PbrReflectionDirection(
 							pbrNormal,
 							viewDirection);
 					#endif
@@ -2134,6 +2159,53 @@ void main() {
 
 				if (handHits > 0.0) {
 					handEnvironment /= handHits;
+				}
+
+				// ⚠️ THE HELD ITEM REFLECTS THE SKY, CLOUDS INCLUDED (batch 914). It had no sky term
+				// at all: with nothing of the world behind it, a held metal reflected nothing, and
+				// nothing is not a colour the eye can tell from "the pack forgot". The note further
+				// down records why it was left out - a wash of sky over a dielectric reads as the
+				// item going pale - and that argument still holds for a stone pickaxe; it does not
+				// hold for the metals that are the reason this path exists. So the term is here, at
+				// the same place and with the same exposure gate the entity path uses one screen
+				// over, and the material's own weight decides how much of it is visible.
+				//
+				// ⚠️ THE CONE IS WHAT MAKES IT FOLLOW THE ROUGHNESS, and it is why the cloud layer had
+				// to live in the direction rather than in the finished term: a rough held item
+				// averages five directions and its clouds blur with the sky, a mirror takes one. The
+				// half angle is the GGX alpha, atan(roughness squared), which is the same quantity
+				// PbrReflectionLod builds the traced half's blur from.
+				if (dot(handEnvironment, handEnvironment) < 1.0e-8) {
+					vec3 handWorldReflected =
+						mat3(gbufferModelViewInverse) * normalize(handViewReflected);
+
+					#if defined(PBR_ROUGH_REFLECTION)
+						float handCone = clamp(
+							2.0 * atan(pbr.roughness * pbr.roughness),
+							0.0,
+							PBR_SKY_REFLECTION_MAX_CONE);
+						vec3 handAxis = abs(handWorldReflected.y) < 0.99
+							? vec3(0.0, 1.0, 0.0)
+							: vec3(1.0, 0.0, 0.0);
+						vec3 handTangent = normalize(cross(handAxis, handWorldReflected));
+						vec3 handBitangent = cross(handWorldReflected, handTangent);
+
+						handEnvironment = (
+							SkyReflectionColor(handWorldReflected)
+							+ SkyReflectionColor(normalize(
+								handWorldReflected + handTangent * handCone))
+							+ SkyReflectionColor(normalize(
+								handWorldReflected - handTangent * handCone))
+							+ SkyReflectionColor(normalize(
+								handWorldReflected + handBitangent * handCone))
+							+ SkyReflectionColor(normalize(
+								handWorldReflected - handBitangent * handCone))
+						) * 0.2;
+					#else
+						handEnvironment = SkyReflectionColor(handWorldReflected);
+					#endif
+
+					handEnvironment *= EndSkyDimension() ? 1.0 : PbrSkyExposure(skyLight);
 				}
 
 				float handNdotV = max(dot(pbrNormal, viewDirection), 1.0e-4);
@@ -2328,7 +2400,7 @@ void main() {
 						vec3 entityWorldReflected =
 							mat3(gbufferModelViewInverse) * normalize(entityViewReflected);
 
-						entityEnvironment = SkyColor(entityWorldReflected)
+						entityEnvironment = SkyReflectionColor(entityWorldReflected)
 							* (EndSkyDimension() ? 1.0 : PbrSkyExposure(skyLight));
 					}
 

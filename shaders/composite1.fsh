@@ -47,6 +47,14 @@
 // This pass runs before the final one, so all of this happens in linear HDR
 // light rather than on the tonemapped image.
 
+// ⚠️ ASK FOR THE CLOUD MAP'S SAMPLER BEFORE ANYTHING INCLUDES IT (batch 914). Both
+// environment/lighting/reflections.glsl (which defines SkyReflectionColor) and
+// environment/lighting/environment_reflection.glsl reach for the panorama header, and whichever
+// gets there first decides whether the real sampler or the zero-returning stub is baked in. The
+// stub would compile into a perfectly green chain and a sky with no clouds in it, which is the
+// mistake b910 made one file over.
+#define CLOUD_PANORAMA_READ
+
 #include "/lib/taa.glsl"
 
 // The history buffer keeps its contents between frames, so that there is
