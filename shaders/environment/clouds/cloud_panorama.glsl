@@ -182,16 +182,24 @@ vec2 CloudPanoramaUV(vec3 worldDir) {
 		vec2 uv = clamp(CloudPanoramaUV(worldDir), 0.0, 1.0);
 		vec2 position = uv * vec2(CLOUD_PANORAMA_WIDTH - 1, CLOUD_PANORAMA_HEIGHT - 1);
 
-		// ⚠️ HOW MANY TEXELS ONE PIXEL COVERS (batch 911), which is the whole of the poor man's mip
-		// chain this map gets. A reflection can magnify the map enormously - a still surface seen at
-		// a grazing angle puts a handful of texels across the whole screen - and at that
-		// magnification no amount of bilinear helps, because the taps around a texel change in
-		// whole texels as the pixel crosses a boundary and the picture is left as a grid of plates.
-		// The author saw exactly that. So the blur below is sized in TEXELS PER PIXEL rather than in
-		// texels: on a screen where one texel is a pixel it is the same 3x3, and where one texel is
-		// thirty pixels wide it averages a thirty-texel disc and the plates dissolve into a gradient.
-		vec2 texelsPerPixel = fwidth(uv) * vec2(CLOUD_PANORAMA_WIDTH, CLOUD_PANORAMA_HEIGHT);
-		float spread = clamp(max(texelsPerPixel.x, texelsPerPixel.y),
+		// ⚠️ THE FOOTPRINT IS MEASURED FROM THE DIRECTION, NOT FROM THE MAP COORDINATE (batch 913).
+		//
+		// b911 took `fwidth` of the map coordinate, which is the obvious thing and is wrong exactly
+		// where the map wraps. `CloudPanoramaUV` folds atan's range into [0, 1] by an offset rather
+		// than by a wrap, so across the meridian due west - where atan's branch cut sits - u steps
+		// from 1.0 to 0.0 in one pixel and `fwidth(u)` reads a whole period: 511 texels against the
+		// 0.16 a pixel actually covers there. The blur then maxed out along that one column and
+		// painted a blurred band down the meridian, which is the seam the author kept seeing after
+		// two batches of making the blur bigger. Those two batches were enlarging a blur that was
+		// already at its ceiling on the offending pixels.
+		//
+		// The direction vector has no branch cut - it is the thing the map is a picture of - so the
+		// angle a pixel covers, and from it the number of texels, is continuous everywhere,
+		// including the seam and the poles.
+		float angularPerPixel = length(fwidth(normalize(worldDir)));
+		float texelsPerPixel = angularPerPixel
+			* (float(CLOUD_PANORAMA_WIDTH) / 6.28318530718);
+		float spread = clamp(texelsPerPixel,
 			CLOUD_PANORAMA_MIN_SPREAD, CLOUD_PANORAMA_MAX_SPREAD);
 
 		ivec2 base = ivec2(floor(position));
