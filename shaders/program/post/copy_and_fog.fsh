@@ -87,6 +87,19 @@ const bool colortex4Clear = false;
 const int colortex2Format = RGBA8;
 const int colortex5Format = R8;
 
+// The cloud reflection panorama (batch 909) lives in colortex9, in the CLOUD_PANORAMA_SIZE tile at
+// its origin - /environment/clouds/cloud_panorama.glsl is where the mapping and the reasoning are.
+//
+// ⚠️ IT IS NOT CLEARED BETWEEN FRAMES, AND THAT IS THE WHOLE MECHANISM. The pass that reads it is
+// the translucent gbuffer, which runs BEFORE this one, so a reflection samples the previous frame's
+// panorama. A clear would leave every reflection looking into an empty buffer, which reads exactly
+// like "the option does nothing". The flag is declared here as well as in shaders.properties
+// because the two loaders read it from different places (see the note on colortex3Clear in
+// composite1.fsh).
+const int RGBA16F = 0;
+const int colortex9Format = RGBA16F;
+const bool colortex9Clear = false;
+
 // Water absorption configuration, has wide-reaching impacts across the
 // codebase.
 #include "/environment/water/absorption_settings.glsl"
@@ -176,6 +189,11 @@ uniform vec3 shadowLightPosition;
 // code that uses it, even when the two end up in the same file once the includes
 // are done.
 #include "/environment/clouds/volumetric.glsl"
+
+// The direction map the reflection reads clouds from (batch 909). It has to come after
+// volumetric.glsl, because the panorama is a march of that same cloud field, and after the
+// uniforms above, for the same reason that file does.
+#include "/environment/clouds/cloud_panorama.glsl"
 
 uniform sampler2D colortex2;
 uniform sampler2D colortex0;
@@ -583,7 +601,7 @@ void main() {
 	// They both store skylight.
 	gl_FragData[2] = vec4(vec3(skylight), 1.0);
 
-	/* DRAWBUFFERS:405 */
+	/* DRAWBUFFERS:4059 */
 #else
 	// This is the branch that does not apply fog: taken when the water
 	// absorption method is not the refraction-assisted one, or when VOXY is
@@ -619,6 +637,36 @@ void main() {
 
 	gl_FragData[1] = vec4(scene, 1.0);
 
-	/* DRAWBUFFERS:40 */
+	/* DRAWBUFFERS:409 */
 #endif
+
+	// ⚠️ THE CLOUD REFLECTION PANORAMA (batch 909). This program is the only one that can reach the
+	// cloud march, so it is the one that fills the direction map the reflections read - see
+	// /environment/clouds/cloud_panorama.glsl.
+	//
+	// It is written for EVERY fragment because this program now names colortex9 as a render target,
+	// and a fragment shader cannot leave one of its outputs undefined: outside the tile the value is
+	// a zero, and nothing ever reads that part of the buffer.
+	//
+	// The tile is filled from scratch every frame, so there is no accumulation here - a static
+	// camera sees a stable picture because the clouds are stable, not because anything is averaged.
+	// The march is dithered, so a still frame does carry a little grain; it is the TAA pass that
+	// resolves it, exactly as it does for the sky behind it.
+	#if defined(VOLUMETRIC_CLOUDS)
+		ivec2 cloudPanoramaTexel = ivec2(gl_FragCoord.xy) - CLOUD_PANORAMA_ORIGIN;
+
+		if (cloudPanoramaTexel.x >= 0 && cloudPanoramaTexel.y >= 0
+			&& cloudPanoramaTexel.x < CLOUD_PANORAMA_SIZE
+			&& cloudPanoramaTexel.y < CLOUD_PANORAMA_SIZE) {
+			vec3 cloudPanoramaRay = CloudPanoramaDirection(
+				(vec2(cloudPanoramaTexel) + 0.5) / float(CLOUD_PANORAMA_SIZE));
+
+			gl_FragData[3] = VolumetricClouds(
+				cloudPanoramaRay, cameraPosition, shadowLightPosition);
+		} else {
+			gl_FragData[3] = vec4(0.0);
+		}
+	#else
+		gl_FragData[3] = vec4(0.0);
+	#endif
 }

@@ -74,6 +74,35 @@
 	// rather than a plain define; the use is in lit.fsh.
 #endif
 
+// Whether the reflection includes the cloud layer, one switch per surface class (batch 909).
+//
+// ⚠️ WHY THREE AND NOT ONE. The two reference packs have one switch each, because in both of them
+// ice and glass are the same material and the same program: Bliss puts block.301 (glass) and
+// block.319 (ice) in one MATERIALS value (`block.properties:655,708`, `all_translucent.vsh:203`),
+// and Sundial has a single translucent gbuffer (`programs/gbuffers/Water.frag`). This pack tells
+// them apart already - ICE is 5 and GLASS is 6 in /environment/materialIDs.glsl - and the author
+// asked for a switch per surface, so here they are.
+//
+// The third one is not a surface but a path: the screen-space trace's miss, where the reflected ray
+// leaves the frame or finds nothing and falls back to the sky. Water is the surface that lives
+// there, which is why it is the class the third switch governs.
+//
+// All three are on by default: the feature was asked for, and a switch that starts off is a switch
+// that has to be found before the pack can be judged.
+//
+// ⚠️ The cloud comes from a low-resolution direction map, not from a march along each reflected
+// ray - see /environment/clouds/cloud_panorama.glsl. It is a soft, slowly varying thing, so a
+// 256x256 map of it is enough, and it is one fetch per reflective fragment instead of sixteen
+// steps.
+#define ICE_CLOUD_REFLECTION
+#define GLASS_CLOUD_REFLECTION
+#define SSR_CLOUD_REFLECTION
+
+#if defined(ICE_CLOUD_REFLECTION) || defined(GLASS_CLOUD_REFLECTION) || defined(SSR_CLOUD_REFLECTION)
+	// Referenced the same way GLASS_REFLECTIONS is, so that each name is an option the menu can
+	// show rather than a bare define only the source knows about.
+#endif
+
 // How many steps each of the two reflection tracers may take (batch 807).
 //
 // They are separate numbers because they are separate costs, and the difference
@@ -138,6 +167,14 @@ const float GLASS_F0 = 0.04;
 	uniform sampler2D colortex5;
 
 #endif
+
+// The cloud direction map the reflection samples (batch 909), and the mapping that gets from a
+// world direction to a texel of it. Both sides of that mapping live in the file below, so that the
+// pass which fills the map and the pass which reads it cannot spell the arithmetic out twice and
+// drift. `CLOUD_PANORAMA_READ` is what asks it for the sampler as well as the mapping: the pass
+// that WRITES the buffer must not declare it as a sampler, or the loader has to pick a side.
+#define CLOUD_PANORAMA_READ
+#include "/environment/clouds/cloud_panorama.glsl"
 
 #if !defined(EXTERNALLY_DEFINED_UNIFORMS)
 	// Color buffer to trace SSR in
@@ -878,6 +915,11 @@ vec4 TranslucentLighting(
 		//
 		// The test is EndSkyDimension rather than EndDimension because what
 		// matters is which sky SkyColor returns, and that is the same question.
+		// Which direction the sky term is taken along, kept in a variable because the cloud term
+		// below has to follow the same direction: a vertical face is reflected at the zenith a few
+		// lines down, and a cloud deck at the horizon under a zenith-blue sky would be two skies.
+		vec3 skyDirection = reflected;
+
 		vec3 skyReflection = SkyDither(
 			gl_FragCoord.xy,
 			EndSkyDimension()
@@ -904,10 +946,55 @@ vec4 TranslucentLighting(
 		// part way between the two, and the waves already tilt it; this is only for
 		// the case where the face normal carries no height at all.
 		if (abs(worldNormal.y) <= 1.0e-4) {
+			skyDirection = vec3(0.0, 1.0, 0.0);
+
 			skyReflection = SkyDither(
 				gl_FragCoord.xy,
 				SkyColor(vec3(0.0, 1.0, 0.0)));
 		}
+
+		// ⚠️ THE CLOUD LAYER IN THE REFLECTION (batch 909). The sky term above is atmosphere only -
+		// SkyColor has no clouds in it - and the traced buffer cannot supply them either, because
+		// the layer is composited after that buffer is copied. So a mirror in this pack showed a
+		// cloudless sky. The clouds now come from a direction map the deferred pass fills with the
+		// same VolumetricClouds the visible sky is drawn with, one frame earlier; the file is
+		// /environment/clouds/cloud_panorama.glsl and the reasoning for a map rather than a march
+		// is at its top.
+		//
+		// ⚠️ THE THREE SWITCHES ARE ONE PER SURFACE CLASS, and every class here is already told
+		// apart by its material: ice, glass (stained glass included - it is a surface with the same
+		// reflection and a different material number), and everything else translucent, which is
+		// water and is the surface whose reflection is the screen-space trace and its miss path.
+		// A fragment whose switch is off keeps the cloudless sky it had before this batch.
+		//
+		// The mix is the same one the visible sky uses - `mix(sky, cloud.rgb, cloud.a)` - so a
+		// cloud reads the same in a reflection as it does overhead, and an empty part of the map
+		// (opacity 0) leaves the sky untouched.
+		#if defined(ICE_CLOUD_REFLECTION) || defined(GLASS_CLOUD_REFLECTION) \
+			|| defined(SSR_CLOUD_REFLECTION)
+			bool cloudReflectionAllowed = false;
+
+			#if defined(ICE_CLOUD_REFLECTION)
+				cloudReflectionAllowed = cloudReflectionAllowed || materialID == ICE;
+			#endif
+
+			#if defined(GLASS_CLOUD_REFLECTION)
+				cloudReflectionAllowed = cloudReflectionAllowed
+					|| materialID == GLASS || materialID == STAINED_GLASS;
+			#endif
+
+			#if defined(SSR_CLOUD_REFLECTION)
+				cloudReflectionAllowed = cloudReflectionAllowed
+					|| (materialID != ICE && materialID != GLASS
+						&& materialID != STAINED_GLASS);
+			#endif
+
+			if (cloudReflectionAllowed) {
+				vec4 cloudReflection = CloudReflectionSample(skyDirection);
+
+				skyReflection = mix(skyReflection, cloudReflection.rgb, cloudReflection.a);
+			}
+		#endif
 
 		#if !defined(EXTERNALLY_DEFINED_UNIFORMS)
 			// The sun and the moon are added on top, on water only. The sky model
