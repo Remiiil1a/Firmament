@@ -890,9 +890,9 @@ const float PBR_WETNESS_DARKENING = 0.30;
 // actually visible from it - which is what a polished block on the floor of a
 // shallow cave reflecting a noon sky looks like. Requiring nearly full sky
 // light, and fading in over the tenth below that value rather than switching on
-// at a threshold, is what stops that. The fade is PbrSkyExposure in
-// reflections.glsl, and its width is fixed at a tenth whatever this is set to,
-// so lowering the option moves the whole ramp down with it.
+// at a threshold, is what stops that. The fade is PbrSkyExposure below, and its width is
+// fixed at a tenth whatever this is set to, so lowering the option moves the whole ramp down
+// with it.
 //
 // Note the one case this cannot fix: a surface lit through a glass window has a
 // sky light of 15, exactly like one standing in the open, and no lighting
@@ -923,6 +923,88 @@ const float PBR_WETNESS_DARKENING = 0.30;
 // Raise it to restrict reflections to shinier blocks and lower it to let them
 // onto duller ones; 0.0 disables the gate and leaves the old fall-off alone.
 #define PBR_REFLECTION_SMOOTHNESS_MIN 0.9 // [0.0 0.25 0.5 0.6 0.7 0.8 0.9]
+
+// ⚠️ THE TWO REFLECTION GATES LIVE HERE, AND BATCH 923 IS WHY (batch 923).
+//
+// They were in reflections.glsl until b923, together with everything else the reflection
+// does. They are here because PbrAmbientSpecular below needs them, and a file cannot call a
+// function that is included after it: reflections.glsl is included AFTER pbr.glsl in every
+// program that has both (composite1, copy_and_fog, lit.fsh), so the step-back that the
+// reflection is supposed to justify could not ask the reflection what it had decided. It
+// guessed instead - `(1 - roughness)` in the place of the gate below - and the guess is the
+// author's report of a black band at a grazing angle: see the note at the step-back.
+//
+// Nothing else about either function has changed, and every caller is included after this
+// file, so all of them still see them.
+
+// How much of the sky a surface this rough is allowed to reflect, from none
+// of it to all of it.
+//
+// This is the part the reflectance cannot do by itself. PbrReflectionFresnel
+// narrows the grazing boost on a rough surface, but it narrows it towards f0 rather than
+// towards nothing, and f0 is a few percent on every material a resource pack describes. A
+// few percent is invisible on a wall and not at all invisible on the ground, because the
+// ground is always at a glancing angle: the pack draws a landscape, and every square metre
+// of it picks up the same wash. A threshold that actually reaches zero is the only thing
+// that removes it.
+//
+// The curve is Sundial's (Composite0, the reflectance of a solid surface), with the
+// threshold generalised into PBR_REFLECTION_SMOOTHNESS_MIN. At a threshold of 0.5 the two
+// are the same expression: (smoothness - 0.5) / 0.5 is 2 * smoothness - 1, which is
+// smoothness - (1 - smoothness).
+//
+// The two ends do not do what a threshold usually does. 0.0 is the plain square root of the
+// smoothness with the numerator unbounded above - the threshold off, which is what the
+// option's own note says - so no surface is excluded, only scaled by the square root of how
+// smooth it is. 1.0 is the opposite of letting everything through: the numerator is then
+// non-positive for every input and range is clamped at 1.0e-4, so nothing reflects but a
+// surface of smoothness exactly 1.0.
+//
+// Recorded: the curve is said to be Sundial's, from its Composite0; that is another pack and
+// nothing here stands behind it.
+//
+// The conversion back to smoothness is the pack's own: PbrDecode turns the specular map's
+// smoothness s into a roughness of (1 - s)^2, so undoing it is 1 - sqrt(roughness). A
+// material with no specular data is fully rough by then and gets nothing, which is the
+// answer it was already getting.
+float PbrReflectionSmoothness(float roughness, float metalness) {
+	float smoothness = 1.0 - sqrt(clamp(roughness, 0.0, 1.0));
+
+	// A metal starts reflecting at half the smoothness a dielectric does, which is Sundial's
+	// number and the reason its metals read as metal: a brushed metal has a smoothness around
+	// 0.3, so under a dielectric rule it would be told it reflects nothing, and the one thing
+	// everybody knows about a brushed metal is that it reflects everything, just not sharply.
+	// The threshold is halved rather than the threshold term being scaled, so that the two
+	// ends land exactly where Sundial's formula puts them at the default.
+	float zeroPoint = PBR_REFLECTION_SMOOTHNESS_MIN
+		* mix(1.0, 0.5, clamp(metalness, 0.0, 1.0));
+	float range = max(1.0 - zeroPoint, 1.0e-4);
+
+	return sqrt(clamp((smoothness - zeroPoint) / range, 0.0, 1.0));
+}
+
+// How much of the sky this fragment can see, from none of it to all of it.
+//
+// This is what the sky reflection is scaled by, and it is the difference between a
+// reflection and a wash of sky colour on the floor of a cave. Minecraft's sky light spreads
+// sideways under an overhang and passes through glass, so a fragment can be lit as if it
+// were outdoors with nothing of the sky visible from it.
+//
+// Recorded, as the case this cannot tell apart: a surface lit through a glass window has a
+// full sky light of 15, which is exactly what an open-air surface has, and there is nothing
+// in what this is handed that separates the two. The option's own note above says the same
+// and offers the workaround of lowering PBR_REFLECTION_SKY_MIN, at the cost of reflections
+// in caves.
+//
+// The trace is not scaled by it. What a traced ray finds is already lit for where it is, so
+// a metal in a cave reflecting the cave around it is the right answer rather than one to
+// fade out.
+float PbrSkyExposure(float skyLight) {
+	return smoothstep(
+		PBR_REFLECTION_SKY_MIN - 0.1,
+		PBR_REFLECTION_SKY_MIN,
+		skyLight);
+}
 
 
 
@@ -2694,12 +2776,13 @@ vec3 PbrDebugColor(
 			// reflection, with a sky in front of it - this one steps back, so
 			// that the same environment is not counted twice.
 			//
-			// The step-back is weighted by the same roughness that fades the sky
-			// term, so a rough surface keeps this term in full rather than
-			// losing its only environment response to a reflection it can barely
-			// show. Underground and indoors the sky light is zero, so this is
-			// untouched either way - which is what keeps a material reading as a
-			// material in a cave.
+			// The step-back is weighted by the reflection's OWN gates - the same two functions
+			// the reflection is scaled by, which is what the next paragraph used to claim of
+			// (1 - roughness) and what batch 923 made true - so a rough surface keeps this
+			// term in full rather than losing its only environment response to a reflection it
+			// can barely show. Underground and indoors the sky light is zero, so this is
+			// untouched either way - which is what keeps a material reading as a material in a
+			// cave.
 			//
 			// A metal keeps it, and that is batch 724. This term is the only
 			// environment a metal has in the deferred image - its diffuse response
@@ -2722,7 +2805,50 @@ vec3 PbrDebugColor(
 			// brighter. That factor below is the dial if it is too bright: half of
 			// it halves the difference and still leaves the two cases above with an
 			// environment to show.
-			smoothness *= 1.0 - skyLight * (1.0 - pbr.roughness)
+			// ⚠️ AND THE STEP-BACK IS BY THE REFLECTION'S OWN GATES, NOT BY A GUESS AT THEM
+			// (batch 923).
+			//
+			// What stood here was
+			//
+			//     smoothness *= 1.0 - skyLight * (1.0 - pbr.roughness) * (1.0 - metalness)
+			//
+			// and the paragraph above says the step-back is "weighted by the same roughness
+			// that fades the sky term". It was not. The reflection is scaled by
+			// PbrReflectionSmoothness, which is ZERO for every surface whose smoothness is at
+			// or below PBR_REFLECTION_SMOOTHNESS_MIN - at the shipped 0.9, that is every
+			// block with a roughness above about 0.01 - and by PbrSkyExposure, which is zero
+			// until the sky light reaches the tenth below its threshold. So on almost every
+			// block outdoors the crude term was taken away and the reflection that was meant
+			// to replace it refused to run.
+			//
+			// What that looks like is the author's report: a black region along the edge of a
+			// stripped cherry log, seen at a grazing angle, only with PBR_SSR on. At a grazing
+			// angle `PbrDiffuseWeight` above has already taken the diffuse away (Fresnel
+			// reaches 1), so the pixel was left with this term alone - and this term had been
+			// multiplied by 1 - roughness = 0.17 on that block. `_team_bfog/
+			// ambient_standdown_923.py` prints it: at NdotV 0.1 the pixel is 0.0756 as shipped
+			// and 0.1998 with the gates, a factor of 2.6, and the band's edge is where the
+			// normal map turns the face away.
+			//
+			// The gates are now the reflection's own, which is also what the paragraph above
+			// always claimed. On the log PbrReflectionSmoothness is 0, so nothing is taken
+			// away and the band is gone; on a polished block it is 0.6-1.0, so the step-back
+			// does nearly what it did before and the picture barely moves. Both ends matter:
+			// a fix that only restored the rough case would put a visible contour wherever a
+			// material's smoothness crosses the threshold.
+			//
+			// ⚠️ What is still not exact, and is the smaller of the two available answers:
+			// the composite below already replaces `reflectionWeight` of the *whole* surface,
+			// so the crude term is faded by (1 - weight) as well, and stepping it back here as
+			// well removes it twice. The exact answer under energy conservation is to step
+			// back by nothing at all - the composite's own (1 - weight) is the handover - and
+			// that is the change to make if the author wants the crude term fully back. It is
+			// not this batch's, because it would brighten every grazing dielectric surface in
+			// the pack by more than this does.
+			float reflectionGate = PbrReflectionSmoothness(
+				pbr.roughness, pbr.metalness);
+
+			smoothness *= 1.0 - PbrSkyExposure(skyLight) * reflectionGate
 				* (1.0 - clamp(pbr.metalness, 0.0, 1.0));
 		#endif
 

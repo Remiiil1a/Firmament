@@ -708,56 +708,14 @@ vec2 PbrReflectionNoisePair(float sampleIndex) {
 		return vec3(1.0);
 	}
 
-	// How much of the sky a surface this rough is allowed to reflect, from none
-	// of it to all of it.
+	// PbrReflectionSmoothness USED TO BE HERE, AND IT LIVES IN pbr.glsl NOW (batch 923).
 	//
-	// This is the part the reflectance cannot do by itself. PbrReflectionFresnel
-	// above narrows the grazing boost on a rough surface, but it narrows it
-	// towards f0 rather than towards nothing, and f0 is a few percent on every
-	// material a resource pack describes. A few percent is invisible on a wall
-	// and not at all invisible on the ground, because the ground is always at a
-	// glancing angle: the pack draws a landscape, and every square metre of it
-	// picks up the same wash. A threshold that actually reaches zero is the only
-	// thing that removes it.
-	//
-	// The curve is Sundial's (Composite0, the reflectance of a solid surface),
-	// with the threshold generalised into PBR_REFLECTION_SMOOTHNESS_MIN. At that
-	// option's default of 0.5 the two are the same expression: (smoothness - 0.5)
-	// / 0.5 is 2 * smoothness - 1, which is smoothness - (1 - smoothness).
-	//
-	// The two ends do not do what a threshold usually does. 0.0 is the plain
-	// square root of the smoothness with the numerator unbounded above - the
-	// threshold off, which is what the option's own note says - so no surface is
-	// excluded, only scaled by the square root of how smooth it is. 1.0 is the
-	// opposite of letting everything through: the
-	// numerator is then non-positive for every input and range is clamped at
-	// 1.0e-4, so nothing reflects but a surface of smoothness exactly 1.0. The
-	// option's top step is 0.9, where only that same surface gets through.
-	//
-	// Recorded: the curve is said to be Sundial's, from its Composite0; that is
-	// another pack and nothing here stands behind it.
-	//
-	// The conversion back to smoothness is the pack's own: PbrDecode turns the
-	// specular map's smoothness s into a roughness of (1 - s)^2, so undoing it
-	// is 1 - sqrt(roughness). A material with no specular data is fully rough by
-	// then and gets nothing, which is the answer it was already getting.
-	float PbrReflectionSmoothness(float roughness, float metalness) {
-		float smoothness = 1.0 - sqrt(clamp(roughness, 0.0, 1.0));
-
-		// A metal starts reflecting at half the smoothness a dielectric does,
-		// which is Sundial's number and the reason its metals read as metal: a
-		// brushed metal has a smoothness around 0.3, so under a dielectric rule
-		// it would be told it reflects nothing, and the one thing everybody
-		// knows about a brushed metal is that it reflects everything, just not
-		// sharply. The threshold is halved rather than the threshold term being
-		// scaled, so that the two ends land exactly where Sundial's formula puts
-		// them - 0.5 for a dielectric, 0.25 for a metal - at the default.
-		float zeroPoint = PBR_REFLECTION_SMOOTHNESS_MIN
-			* mix(1.0, 0.5, clamp(metalness, 0.0, 1.0));
-		float range = max(1.0 - zeroPoint, 1.0e-4);
-
-		return sqrt(clamp((smoothness - zeroPoint) / range, 0.0, 1.0));
-	}
+	// The crude environment term in the deferred image (PbrAmbientSpecular) steps itself
+	// back where the reflection takes over, and it has to step back by THIS gate rather than
+	// by a guess at it - the guess it was using is the author's black band at a grazing
+	// angle. It could not call this one, because pbr.glsl is included before this file in
+	// every program that has both, so the gate moved to where its own threshold constant is
+	// already defined. The comment that explained it moved with it.
 
 	// Whether there is a surface here to reflect anything at all.
 	//
@@ -784,28 +742,8 @@ vec2 PbrReflectionNoisePair(float sampleIndex) {
 			&& dot(f0, f0) > 1.0e-8;
 	}
 
-	// How much of the sky this fragment can see, from none of it to all of it.
-	//
-	// This is what the sky reflection is scaled by, and it is the difference
-	// between a reflection and a wash of sky colour on the floor of a cave.
-	// Minecraft's sky light spreads sideways under an overhang and passes through
-	// glass, so a fragment can be lit as if it were outdoors with nothing of the
-	// sky visible from it.
-	//
-	// Recorded, as the case this cannot tell apart: a surface lit through a glass
-	// window has a full sky light of 15, which is exactly what an open-air surface
-	// has, and there is nothing in what this is handed that separates the two. The
-	// option's own note in pbr.glsl says the same and offers the workaround of
-	// lowering PBR_REFLECTION_SKY_MIN, at the cost of reflections in caves.
-	//
-	// The trace is not scaled by it. What a traced ray finds is already lit for
-	// where it is, so a metal in a cave reflecting the cave around it is the
-	// right answer rather than one to fade out.
-	float PbrSkyExposure(float skyLight) {
-		return smoothstep(
-			PBR_REFLECTION_SKY_MIN - 0.1,
-			PBR_REFLECTION_SKY_MIN,
-			skyLight);
-	}
+	// PbrSkyExposure MOVED TO pbr.glsl WITH PbrReflectionSmoothness (batch 923), for the
+	// same reason: the crude environment term steps itself back by the reflection's own sky
+	// gate, and a gate cannot be called from a file included before the one that defines it.
 
 #endif // PBR_SSR
