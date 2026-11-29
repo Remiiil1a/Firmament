@@ -2197,18 +2197,18 @@ void main() {
 						vec3 handBitangent = cross(handWorldReflected, handTangent);
 
 						handEnvironment = (
-							SkyReflectionColor(handWorldReflected)
-							+ SkyReflectionColor(normalize(
+							ItemSkyReflection(handWorldReflected)
+							+ ItemSkyReflection(normalize(
 								handWorldReflected + handTangent * handCone))
-							+ SkyReflectionColor(normalize(
+							+ ItemSkyReflection(normalize(
 								handWorldReflected - handTangent * handCone))
-							+ SkyReflectionColor(normalize(
+							+ ItemSkyReflection(normalize(
 								handWorldReflected + handBitangent * handCone))
-							+ SkyReflectionColor(normalize(
+							+ ItemSkyReflection(normalize(
 								handWorldReflected - handBitangent * handCone))
 						) * 0.2;
 					#else
-						handEnvironment = SkyReflectionColor(handWorldReflected);
+						handEnvironment = ItemSkyReflection(handWorldReflected);
 					#endif
 
 					// ⚠️ AND ONLY A MATERIAL THAT DECLARES A SPECULAR RESPONSE GETS IT (batch 915).
@@ -2438,7 +2438,7 @@ void main() {
 						vec3 entityWorldReflected =
 							mat3(gbufferModelViewInverse) * normalize(entityViewReflected);
 
-						entityEnvironment = SkyReflectionColor(entityWorldReflected)
+						entityEnvironment = ItemSkyReflection(entityWorldReflected)
 							* (EndSkyDimension() ? 1.0 : PbrSkyExposure(skyLight));
 
 						// ⚠️ AND IT REPLACES A SHARE OF THE ITEM RATHER THAN GOING ON TOP (batch 916).

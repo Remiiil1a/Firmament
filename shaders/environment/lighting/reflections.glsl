@@ -102,6 +102,10 @@
 #include "/environment/sky.glsl"
 #include "/environment/clouds/cloud_panorama.glsl"
 
+// How bright a held item's sky reflection is, against the sky's own radiance (batch 917). See
+// ItemSkyReflection below for what the number is and why there is one at all.
+#define PBR_ITEM_SKY_REFLECTION_SCALE 0.30
+
 vec3 SkyReflectionColor(vec3 worldDir) {
 	#if defined(SSR_CLOUD_REFLECTION)
 		if (!EndSkyDimension()) {
@@ -112,6 +116,38 @@ vec3 SkyReflectionColor(vec3 worldDir) {
 	#endif
 
 	return SkyColor(worldDir);
+}
+
+// The sky a HELD ITEM or a dropped one reflects (batch 917).
+//
+// ⚠️ WHY IT IS NOT JUST SkyReflectionColor. Two things separate an item's sky from water's, and
+// both were the author's report on b916: the item went white in daylight, and the sun and the moon
+// showed up on it.
+//
+// The brightness is the scale below. `SkyColor` returns the sky's RADIANCE, which is the right
+// quantity to draw a sky and the right quantity for a water surface, whose whole appearance is that
+// reflection. An item already has its own shading - the lightmap's ambient, its albedo, its metal
+// diffuse - and replacing a large share of that with a radiance the sky maintains against the
+// daylight puts the item in a unit it was never lit in. Bliss divides its sky-and-clouds atlas by a
+// constant for the same reason (lib/specular.glsl:403, `/ 1200.0`); ours is already in scene units,
+// so the constant is smaller, but it is the same conversion and it is the one number to tune.
+//
+// The bodies are the lobe. The pack's sun and moon are drawn by SkyBodies, and the only caller is
+// the translucent path (translucent.glsl) - so a held item was never drawing a disc. What it WAS
+// showing is the atmosphere model's forward scatter, the bright spot Minishita puts around the sun
+// (environment/sky/minishita.glsl:61 describes it), and on a smooth held item that spot reads
+// exactly like a sun. A hand is not an optical flat; it should not mirror a star. The lobe below
+// removes it, and the same lobe removes its reflection in the moon's direction because the model's
+// is symmetric.
+vec3 ItemSkyReflection(vec3 worldDir) {
+	vec3 sky = SkyReflectionColor(worldDir);
+
+	vec3 direction = normalize(worldDir);
+	float towardsSun = max(dot(direction, worldSunVector), 0.0);
+	float towardsMoon = max(-dot(direction, worldSunVector), 0.0);
+	float bodies = pow(towardsSun, 48.0) + pow(towardsMoon, 48.0);
+
+	return sky * (PBR_ITEM_SKY_REFLECTION_SCALE * (1.0 - 0.85 * bodies));
 }
 
 vec3 PbrVisibleNormal(
