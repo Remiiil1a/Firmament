@@ -229,7 +229,15 @@
 // the reflectance of ordinary glass and plastic, and is what a dielectric
 // should be reflecting; a resource pack that leaves the green channel at zero
 // is asking for a surface that reflects nothing, which no real material does.
-const float PBR_DEFAULT_F0 = 0.04;
+//
+// ⚠️ LOWERED TO 0.02 IN BATCH 919, AND THE REASON IS A COMPARISON RATHER THAN PHYSICS. Bliss
+// substitutes 0.02 for the same case (lib/specular.glsl:341, `f0 = f0 == 0.0 ? 0.02 : f0;`), and
+// the author asked for the two packs to agree on it. Physically 0.04 is the better number - it is
+// what glass and plastic actually reflect - but a shader pack's fallback is not a physical claim
+// about every block: it is the floor under a material that declared nothing, and at 0.04 a matte
+// block picked up a highlight the author found too present next to Bliss. Where the two numbers
+// disagree, the pack follows the reference and says so.
+const float PBR_DEFAULT_F0 = 0.02;
 
 // The roughness an ENTITY falls back to when its material cannot be reflected at
 // all - a dropped item, a mob, anything drawn by a program that has no material
