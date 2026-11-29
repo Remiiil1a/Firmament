@@ -1194,7 +1194,7 @@ float DirectLighting(
 		directLightStrength *= 1.0 - PBR_METAL_DIFFUSE * pbr.metalness;
 	#endif
 
-	#if defined(PBR_SURFACE) && defined(PBR_POROSITY_WETNESS)
+	#if defined(PBR_SURFACE) && (defined(PBR_POROSITY_WETNESS) || defined(PBR_RAIN_WETTING))
 		// Rain darkens a porous surface by filling the pores that its light
 		// response comes from.
 		//
@@ -1394,7 +1394,7 @@ vec3 DiffuseLightingImpl(
 		vec3 indirectLighting = lighting;
 	#endif
 
-	#if defined(PBR_SURFACE) && defined(PBR_POROSITY_WETNESS)
+	#if defined(PBR_SURFACE) && (defined(PBR_POROSITY_WETNESS) || defined(PBR_RAIN_WETTING))
 		// The same wet darkening as in DirectLighting, for everything that is
 		// not direct light.
 		//

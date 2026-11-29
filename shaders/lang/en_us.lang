@@ -353,6 +353,8 @@ option.PBR_REFLECTION_SKY_MIN.comment=How much sky a surface has to see before \
 	window is indistinguishable from one in the open. Only the sky part of the \
 	reflection is affected.
 
+option.PBR_RAIN_WETTING=Wet ground in rain
+option.PBR_RAIN_WETTING.comment=While it rains, every surface the sky can see turns wet: darker and glossier, and it reflects the sky and the world around it through this pack's own reflection pass. It dries slowly after the rain stops. This is not puddles - the whole surface is wet, and how much it reflects is set below with the other reflection options.
 option.PBR_REFLECTION_SMOOTHNESS_MIN=Smoothness needed to reflect
 option.PBR_REFLECTION_SMOOTHNESS_MIN.comment=How smooth a surface has to be \
 	before it reflects the sky at all; below this it reflects nothing. At the \
@@ -473,7 +475,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 924]
+option.PBR_DEBUG=Material debug view [build 927]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \

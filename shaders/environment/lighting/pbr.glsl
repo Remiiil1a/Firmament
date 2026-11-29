@@ -701,6 +701,46 @@ const float PBR_ENTITY_REFLECTION_MIN = 0.35;
 // scaled together.
 const float PBR_WETNESS_DARKENING = 0.30;
 
+// ⚠️ WETTING EVERYTHING THE RAIN CAN REACH, NOT ONLY WHAT A PACK CALLED POROUS (batch 927).
+//
+// The option above wets a surface only where the material says water can soak in - the
+// porosity channel of the specular map. That is right for brick and dirt, and it is what the
+// reference packs do, but it leaves the ground of an ordinary world dry: most blocks ship no
+// specular map, so their porosity is zero and rain wets nothing at all. What was asked for is
+// the other half - while it rains, every surface the rain reaches looks wet, and it dries
+// slowly afterwards.
+//
+// WHAT "WET" MEANS IS UNCHANGED: darker by PBR_WETNESS_DARKENING, glossier by
+// PbrWetnessRoughness. Only where the amount comes from changes, from the material's porosity
+// to `rainOnlyStrength` - the pack's rain-and-not-snow signal, which carries the drying too:
+// 20 ticks up, 60 down, so a surface is half dry three seconds after the rain stops and
+// visually dry about thirty seconds later.
+//
+// ⚠️ AND THE GLOSS ALONE CANNOT SHOW A REFLECTION. PbrReflectionSmoothness is ZERO for every
+// surface at or below a smoothness of PBR_REFLECTION_SMOOTHNESS_MIN - at the shipped 0.9 that
+// is a roughness of 0.01 - while the wet gloss target is 0.06. A wet surface therefore only
+// ever got a brighter highlight: `_team_bfog/rain_wetting_927.py` prints 0.000 for it. That is
+// why "wet" never looked reflective in this pack. PbrReflectionWeight below is the fix: the
+// dry gate keeps its meaning exactly, and a wet surface is allowed a share of the environment
+// on top of it.
+#define PBR_RAIN_WETTING
+#ifdef PBR_RAIN_WETTING
+	// The test below is what makes Iris register this as a boolean option. The use is in
+	// diffuse.glsl (darkening), lit.fsh (gloss) and environment_reflection.glsl (weight).
+#endif
+
+// How much of the environment a soaked, sky-exposed surface may replace, as a share of the
+// picture. 0.5 is a starting point and not a measurement: the probe above prints what it buys
+// at every roughness. The dry gate still wins wherever it is larger, so a wet mirror stays a
+// mirror instead of being pulled down to this.
+const float PBR_RAIN_WET_REFLECTION = 0.50;
+
+// How much of its own roughness a wet surface keeps, and the floor for one that has none.
+// The same two numbers the porosity wetness uses, so the two sources cannot disagree about
+// what "wet" looks like.
+const float PBR_RAIN_WET_ROUGHNESS = 0.45;
+const float PBR_RAIN_WET_ROUGHNESS_FLOOR = 0.06;
+
 // Whether ice and other translucent solids take their surface response from the
 // material maps, instead of from the assumption that they reflect nothing.
 //
@@ -1004,6 +1044,65 @@ float PbrSkyExposure(float skyLight) {
 		PBR_REFLECTION_SKY_MIN - 0.1,
 		PBR_REFLECTION_SKY_MIN,
 		skyLight);
+}
+
+// Rain alone, where `rainStrength` is weather.
+//
+// `rainStrength` cannot tell rain from snow, which is why this signal is built in
+// shaders.properties: 20 ticks up, 60 down, and zero in a biome whose precipitation is snow.
+// It is declared here behind the pack-wide marker because three files now want it - the wind,
+// the mist, and the wet ground - and the same uniform declared twice in one program is a
+// compile error.
+#if !defined(RAIN_ONLY_DECLARED)
+	#define RAIN_ONLY_DECLARED
+	uniform float rainOnlyStrength;
+#endif
+
+// How wet a fragment is from rain alone, 0.0 dry to 1.0 soaked (batch 927).
+//
+// No porosity: this is the version that wets the whole world, and no up-face test either -
+// walls are meant to be wet too. What is left is the sky gate, because rain falls on what the
+// sky can see: a cellar stays dry, and so does the underside of an overhang.
+//
+// ⚠️ IT IS THE SAME EXPRESSION IN EVERY PASS THAT WANTS IT - lit.fsh for the gloss and
+// environment_reflection.glsl for the weight - and it is fed only by things that already
+// travel: a pack uniform, and the sky light that lit.fsh writes to colortex2.r. That is
+// deliberate. The previous attempt at a cross-pass wetness shipped its value through a buffer
+// channel nobody had ever looked at (b925/b926) and never showed a change in game, so nothing
+// in this batch depends on a channel that has not been read before.
+float PbrRainWetAmount(float skyLight) {
+	#if defined(PBR_RAIN_WETTING)
+		return clamp(rainOnlyStrength * PbrSkyExposure(skyLight), 0.0, 1.0);
+	#else
+		return 0.0;
+	#endif
+}
+
+// The share of the environment a wet surface reflects, on top of the dry gate.
+float PbrWetReflectionWeight(float skyLight) {
+	#if defined(PBR_RAIN_WETTING)
+		return PbrRainWetAmount(skyLight) * PBR_RAIN_WET_REFLECTION;
+	#else
+		return 0.0;
+	#endif
+}
+
+// ⚠️ THE ONE FUNCTION THAT SAYS HOW MUCH A PIXEL REFLECTS, AND BOTH SIDES ASK IT (batch 927).
+//
+// `PbrReflectionSmoothness` is the dry answer and it does not change. The wet share is put
+// beside it with `max` rather than by lowering the threshold, so dry stone still reflects
+// nothing while wet ground reflects without pretending to be polished.
+//
+// THAT MATTERS BECAUSE TWO PLACES HAVE TO AGREE: the reflection itself
+// (environment_reflection.glsl) and the crude ambient environment term that steps back by the
+// same gate (PbrAmbientSpecular below). Both used to be scaled by the dry gate alone; if only
+// one of them learned about wetness, a wet surface would take the environment twice and read
+// as milk. The probe's table C prints exactly that difference - it is 0.500 when the two
+// disagree and 0.000 when they share this function.
+float PbrReflectionWeight(float roughness, float metalness, float skyLight) {
+	return max(
+		PbrReflectionSmoothness(roughness, metalness),
+		PbrWetReflectionWeight(skyLight));
 }
 
 
@@ -2496,10 +2595,18 @@ vec3 PbrDebugColor(
 	#endif
 }
 
-#ifdef PBR_POROSITY_WETNESS
+// ⚠️ TWO SOURCES, ONE AMOUNT, AND NO GUARD AROUND THE DEFINITIONS (batch 927).
+//
+// The porosity term is compiled only when its own option is on; the rain term is compiled
+// only when its option is on; the functions themselves are always here. That is on purpose.
+// If the definitions sat behind `#if defined(PBR_POROSITY_WETNESS) || defined(PBR_RAIN_WETTING)`
+// while the call sites asked only for one of them, turning the other off would call a function
+// that is not there - and because the default has both on, a `-Deep` run could not see it, and
+// neither could any stage that runs in the shipped configuration. Unconditional definitions
+// cost nothing (both options off makes every body a constant) and remove the failure class.
 	// How wet this fragment is, 0.0 to 1.0.
 	//
-	// Four things scale it, and each is a reason for a surface to be left alone:
+	// Four things scale the POROUS half, and each is a reason for a surface to be left alone:
 	//
 	//   * how porous the material is - a mirror or a metal has no pores for water to fill;
 	//   * how wet the ground currently is, from the game, which lags the weather;
@@ -2512,13 +2619,19 @@ vec3 PbrDebugColor(
 	// look could only ever darken - see PLAN_rain_effects.md R2, and note that it is the
 	// GEOMETRIC normal, not the mapped one: a normal map describes how light leaves a
 	// surface and says nothing about which way gravity points.
+	//
+	// THE RAIN HALF (batch 927) has none of those four: it is PbrRainWetAmount above - no
+	// porosity, no up-face test (walls are wet too), only the sky. The two are combined with
+	// `max` rather than added, so a porous stone in the rain is not darkened twice.
 	float PbrWetnessAmount(PbrSurface pbr, float skyLight, float normalUp) {
-		return clamp(
-			pbr.porosity * wetness * rainBiome
+		float porous = 0.0;
+		#if defined(PBR_POROSITY_WETNESS)
+			porous = pbr.porosity * wetness * rainBiome
 				* clamp(normalUp * 10.0 - 0.1, 0.0, 1.0)
-				* skyLight,
-			0.0,
-			1.0);
+				* skyLight;
+		#endif
+
+		return clamp(max(porous, PbrRainWetAmount(skyLight)), 0.0, 1.0);
 	}
 
 	// How much darker this fragment is because it is wet, as a fraction of its light, from
@@ -2537,17 +2650,25 @@ vec3 PbrDebugColor(
 	// ⚠️ WET ROCKS ARE SHINY, AND THIS PACK COULD NOT SHOW IT UNTIL 2026-11-28. Both
 	// reference packs move smoothness when it rains - Sundial adds to it, Bliss mixes the
 	// roughness toward a mirror and skips reflective f0 - and this one only ever darkened,
-	// so a wet path looked like a dirty path. The target is `max(roughness * 0.45, 0.06)`:
-	// a wet surface keeps a little of its own roughness so two wet materials still look
-	// different, and the floor keeps a fully smoothed one off a perfect mirror.
+	// so a wet path looked like a dirty path. The target is `max(roughness * 0.45, 0.06)`,
+	// clamped by the surface's own roughness so wetting can only ever smooth: a wet surface
+	// keeps a little of its own roughness so two wet materials still look different, and the
+	// floor keeps a fully smoothed one off a perfect mirror.
+	//
+	// ⚠️ THE CLAMP IS BATCH 927'S, AND IT FIXES A REGRESSION THE POROSITY PATH ALREADY HAD:
+	// without it the target turned a polished block - roughness 0.002 - into 0.06 once it got
+	// wet, so rain *blurred* a mirror. Water fills roughness in; it never adds it. The probe's
+	// table B is where that showed up, as a wet mirror dropping from 0.743 to 0.500.
 	//
 	// NOTE: `f0` IS DELIBERATELY UNTOUCHED. Water's own reflectance is not the material's,
 	// and raising f0 would turn every wet surface into a metal.
 	float PbrWetnessRoughness(PbrSurface pbr, float roughness, float skyLight, float normalUp) {
 		float wet = PbrWetnessAmount(pbr, skyLight, normalUp);
-		return mix(roughness, max(roughness * 0.45, 0.06), wet);
+		float target = min(roughness,
+			max(roughness * PBR_RAIN_WET_ROUGHNESS, PBR_RAIN_WET_ROUGHNESS_FLOOR));
+
+		return mix(roughness, target, wet);
 	}
-#endif
 
 #ifdef PBR_SPECULAR
 	// Half the angle the sun covers seen from the ground, in radians: its disc is
@@ -2845,8 +2966,14 @@ vec3 PbrDebugColor(
 			// that is the change to make if the author wants the crude term fully back. It is
 			// not this batch's, because it would brighten every grazing dielectric surface in
 			// the pack by more than this does.
-			float reflectionGate = PbrReflectionSmoothness(
-				pbr.roughness, pbr.metalness);
+			// ⚠️ batch 927: ASK THE SHARED FUNCTION, NOT THE DRY GATE. A wet surface now gets a
+			// share of the environment from EnvironmentReflection, and this term is that same
+			// environment standing in - so both must be scaled by the same number, or the wet
+			// pixel takes it twice and reads as milk. The probe's table C prints the difference
+			// for a surface that is soaked and open to the sky: 0.500 with the dry gate here,
+			// 0.000 when both sides ask PbrReflectionWeight.
+			float reflectionGate = PbrReflectionWeight(
+				pbr.roughness, pbr.metalness, skyLight);
 
 			smoothness *= 1.0 - PbrSkyExposure(skyLight) * reflectionGate
 				* (1.0 - clamp(pbr.metalness, 0.0, 1.0));

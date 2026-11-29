@@ -908,9 +908,14 @@ void main() {
 		// readout averaged with the anti-aliasing history is no longer a readout.
 		// This is also what the block did in composite3, where nothing resolved
 		// after it - the move changed nothing about what it shows.
+		// ⚠️ batch 927: the green channel is the weight the reflection actually uses, so it has
+		// to ask PbrReflectionWeight. Showing the dry gate here would read as "too rough to
+		// reflect" (green 0) on ground the pass is drawing a reflection on - a readout that
+		// lies about the thing it exists to explain.
+		float readSkyLight = texelFetch(colortex2, pixel, 0).r;
 		gl_FragData[0] = vec4(
 			clamp(dot(readReflectance.rgb, vec3(0.33333)) * 4.0, 0.0, 1.0),
-			clamp(PbrReflectionSmoothness(readMaterial.w, readMetalness),
+			clamp(PbrReflectionWeight(readMaterial.w, readMetalness, readSkyLight),
 				0.0, 1.0),
 			readBlue,
 			1.0);

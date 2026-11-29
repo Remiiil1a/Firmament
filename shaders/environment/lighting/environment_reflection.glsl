@@ -209,7 +209,12 @@ vec3 EnvironmentReflection(
 		// is zero, and the sky model and the trace are both expensive enough
 		// that evaluating them to multiply the answer by zero is the largest
 		// waste this pass had.
-		float reflectionWeight = PbrReflectionSmoothness(roughness, metalness);
+		// ⚠️ batch 927: `PbrReflectionWeight`, NOT the dry gate. Wet ground has to be allowed a
+		// share of the environment without pretending to be polished - the dry gate is exactly
+		// zero for it (see the note on PbrReflectionSmoothness). This is the same function the
+		// crude ambient term steps back by, which is what stops a wet pixel taking the same
+		// environment twice.
+		float reflectionWeight = PbrReflectionWeight(roughness, metalness, skyLight);
 
 		if (reflectionWeight <= 1.0e-4) {
 			reflectionWeightOut = vec3(0.0);
