@@ -2175,9 +2175,15 @@ void main() {
 				// averages five directions and its clouds blur with the sky, a mirror takes one. The
 				// half angle is the GGX alpha, atan(roughness squared), which is the same quantity
 				// PbrReflectionLod builds the traced half's blur from.
+				// Whether the term being composed is the sky rather than a piece of the world. The two
+				// are combined differently below, and that difference is the whole of batch 916.
+				bool handUsedSky = false;
+
 				if (dot(handEnvironment, handEnvironment) < 1.0e-8) {
 					vec3 handWorldReflected =
 						mat3(gbufferModelViewInverse) * normalize(handViewReflected);
+
+					handUsedSky = true;
 
 					#if defined(PBR_ROUGH_REFLECTION)
 						float handCone = clamp(
@@ -2231,7 +2237,29 @@ void main() {
 						pbr.roughness)
 					* PbrReflectionSmoothness(pbr.roughness, handMetalness);
 
-				fragmentColor.rgb += handWeight * handEnvironment;
+				// ⚠️ THE SKY REPLACES A SHARE OF THE ITEM, IT DOES NOT GO ON TOP OF IT (batch 916).
+				//
+				// b914 and b915 both added it - `fragmentColor.rgb += weight * environment` - and the
+				// author's report is the arithmetic of that: the item already carries the sky in its
+				// own shading, through the lightmap's ambient and through PBR_METAL_DIFFUSE, which is
+				// not zero for a metal in this pack. Adding the sky's raw radiance on top counts the
+				// same light twice, so a held item is pale in daylight and, at dusk, takes the whole
+				// of the sky's colour and goes red. Neither b914's exposure gate nor b915's metalness
+				// gate could fix that, because both were deciding HOW MUCH to add and the question was
+				// whether to add at all.
+				//
+				// A reflection is a share of the surface's appearance, not an extra: Bliss mixes
+				// (`mix(DarkenedDiffuseLighting, backgroundReflection, backgroundReflectMask)` and
+				// then `mix(result, that, F0)`), which is the same thing stated the other way round.
+				// So the sky half mixes, and the traced half keeps adding - it is a sample of THIS
+				// world at a place the lightmap already describes, it has shipped additively for
+				// dozens of batches, and a held item that hit the ground behind it has been right the
+				// whole time.
+				if (handUsedSky) {
+					fragmentColor.rgb = mix(fragmentColor.rgb, handEnvironment, handWeight);
+				} else {
+					fragmentColor.rgb += handWeight * handEnvironment;
+				}
 			#endif
 
 			// An entity drawn after the deferred pass reflects here, the way the
@@ -2412,9 +2440,17 @@ void main() {
 
 						entityEnvironment = SkyReflectionColor(entityWorldReflected)
 							* (EndSkyDimension() ? 1.0 : PbrSkyExposure(skyLight));
-					}
 
-					fragmentColor.rgb += entityWeight * entityEnvironment;
+						// ⚠️ AND IT REPLACES A SHARE OF THE ITEM RATHER THAN GOING ON TOP (batch 916).
+						// The hand's note above is the whole argument and it applies here unchanged: the
+						// item's own shading already carries the sky, so adding the sky's radiance
+						// again is the white-in-daylight, red-at-dusk wash the author reported. A
+						// dropped item was simply quieter about it.
+						fragmentColor.rgb = mix(
+							fragmentColor.rgb, entityEnvironment, entityWeight);
+					} else {
+						fragmentColor.rgb += entityWeight * entityEnvironment;
+					}
 				}
 			#endif
 		#else
