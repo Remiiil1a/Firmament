@@ -49,15 +49,24 @@ uniform int isEyeInWaterFog;
 	uniform float rainFogAmount;
 #endif
 
-// The stricter "the sky is really overhead" gate the rain carries (batch 928): 0 indoors, 1 in
-// the open, built in shaders.properties from the smoothed eye brightness. The rain haze below
-// used to be gated by `caveFogTransition`, which opens at a sky light of 4 - and that is a room
-// with a window, not outdoors - so the haze followed the player inside. Declared behind the
-// marker because volumetric_fog.glsl declares it too and several programs include both.
-#if !defined(RAIN_SKY_REACH_DECLARED)
-	#define RAIN_SKY_REACH_DECLARED
-	uniform float rainSkyReach;
-#endif
+// The rain's own "is the sky really overhead" gate (batch 929): 0 indoors, 1 in the open.
+//
+// GLSL rather than shaders.properties because the properties language has no `smoothstep` - b928
+// tried exactly that and silently zeroed every rain medium in the pack, indoors and outdoors alike.
+//
+// TWO QUESTIONS, NOT ONE, and they are written out at the use site below rather than in a shared
+// function: the harness finds a function definition only at column 0 of the assembled program and
+// reported the one in volumetric_fog.glsl as "called but never defined" for this program's include
+// chain, even though glslang compiles it. Inlining removes that whole class.
+//
+//   open   - is the surface this pixel looks at under the sky? (room wall 6..12 -> 0, ground 15 -> 1)
+//   inside - how much of the viewer is indoors? (1.0 outdoors, 0.30 at worst)
+//
+// `open` alone also cleared the view out of a window (the eye sat at 12 while the far ground was
+// 15), and a house whose windows showed a fogless world is its own kind of wrong; `inside` is the
+// attenuation that keeps that view. Outdoors the eye is always 15, so it is exactly one.
+//
+// The same curve is `RainSkyReach` in volumetric_fog.glsl; keep the two in step.
 
 // Whether to enable fog that hides the render distance border.
 #define BORDER_FOG
@@ -210,8 +219,13 @@ vec4 FogV2(
 	// The reach, not the raw distance: past the border it would ride to its ceiling and hide
 	// everything the LOD mods draw, which is the same saturation the clamp above removes from
 	// the other two terms.
+	// The gate described above, written out: what the pixel looks at decides whether there is any
+	// rain medium here at all, and where the viewer stands only ever attenuates it.
+	float rainOpen = smoothstep(0.80, 1.00, skyLightStrength);
+	float rainInside = mix(0.30, 1.0, smoothstep(0.67, 0.93, eyeSkylight));
+
 	atmosphereFog += (1.0 - exp(-reach / RAIN_FOG_DISTANCE))
-		* rainFogAmount * rainSkyReach;
+		* rainFogAmount * rainOpen * rainInside;
 
 	// The End is deliberately not given a fog colour of its own here.
 	//

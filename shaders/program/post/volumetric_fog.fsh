@@ -512,6 +512,20 @@ void main() {
 
 	float depth = texelFetch(depthtex1, depthPixel, 0).r;
 
+	// ⚠️ THE RAIN GATE, COMPUTED PER PIXEL AND NOT IN shaders.properties (batch 929).
+	//
+	// b928 tried to build it there with `smoothstep`, which the Iris properties language does not
+	// have - the uniform was dropped and every rain medium in the pack went to zero, indoors and
+	// outdoors alike. It is GLSL from here on, where `smoothstep` is an ordinary built-in.
+	//
+	// The second input is the SKY LIGHT OF WHAT THIS PIXEL IS LOOKING AT (colortex2.r, written by
+	// lit.fsh). The eye's own light cannot separate a windowed room from the outdoors - sky light
+	// spreads sideways losing one level per block, so both read 8..14 - but the surface can: a
+	// room's wall is 6..12 while the ground outside is 15. Sky pixels have no surface and count
+	// as open, so looking up through a hole still shows the fog that is out there.
+	float surfaceSky = depth >= 1.0 ? 1.0 : texelFetch(colortex2, depthPixel, 0).r;
+	float rainGate = RainSkyReach(eyeSkylight, surfaceSky);
+
 	// depthtex1 leaves the SKY at the far plane exactly as depthtex0 does, so a
 	// pixel whose only surface is translucent now reads as "nothing opaque here" and
 	// its ray runs the whole march distance. That is the correct answer - there is
@@ -1196,7 +1210,7 @@ void main() {
 		// that is a decision about how the fog looks rather than about how it costs.
 		// What is fixed is the claim, not the branch.
 		float mistDensity;
-		float density = VolumetricFogDensity(cameraPosition + samplePos, mistDensity);
+		float density = VolumetricFogDensity(cameraPosition + samplePos, mistDensity, rainGate);
 
 		if (density <= 0.0) {
 			continue;

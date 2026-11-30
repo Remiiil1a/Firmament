@@ -188,16 +188,40 @@ const vec2 pcfDisk[16] = vec2[16](
 // in VolumetricFogDensity below.
 uniform float caveFade;
 
-// The stricter "the sky is really overhead" gate that the RAIN uses, 0 indoors to 1 in the open
-// (batch 928). `caveFade` above opens at a sky light of 4, which any room with a window reaches,
-// and that is why rain fog and mist used to fill a house. This one asks for sky light 12 to 15.
-// Built in shaders.properties from the same smoothed eye brightness, so it fades rather than
-// snaps, and declared once behind the marker for programs that include both this file and
-// fog.glsl.
-#if !defined(RAIN_SKY_REACH_DECLARED)
-	#define RAIN_SKY_REACH_DECLARED
-	uniform float rainSkyReach;
+// The gate the RAIN uses, and why it is computed here rather than in shaders.properties
+// (batch 929).
+//
+// ⚠️ b928 ASKED FOR IT AS A PROPERTIES EXPRESSION AND THAT SILENTLY DELETED EVERY RAIN MEDIUM
+// IN THE PACK. `uniform.float.rainSkyReach=smoothstep(0.80, 0.95, eyeSkylight)` - and IRIS'S
+// PROPERTIES LANGUAGE HAS NO `smoothstep`. IrisFunctions.java carries a literal
+// `// TODO: smooth step`; an unresolvable expression is not a compile error, the uniform is
+// dropped and every reader gets 0. This pack had written the rule down years earlier ("Smoothstep
+// written out in closed form ... one fewer thing that can surprise us", shaders.properties), and
+// _check_props_exprs.ps1 counts brackets rather than calling it, so no stage could see it.
+//
+// ⚠️ AND THE SIGNAL IS TWO VALUES, NOT ONE. Sky light 15 means "exposed to the sky from above";
+// it spreads sideways losing one level per block, so the eye inside a windowed room reads 8 to 14,
+// which is also what a doorway reads. Eye brightness alone cannot tell a window from the outdoors,
+// and both reference packs live with that. Taking the minimum with what the pixel is LOOKING AT
+// separates them: outdoors the ground is 15, a room's wall is 6 to 12.
+#if !defined(EYE_SKYLIGHT_DECLARED)
+	#define EYE_SKYLIGHT_DECLARED
+	uniform float eyeSkylight;
 #endif
+
+// 0 indoors, 1 under open sky, smooth across the last three light levels (12 -> 15).
+// Behind a marker because fog.glsl defines the same function and a program may include both.
+// Two questions: whether what this pixel looks at is under the sky, and how much of the viewer is
+// indoors. See the long note on the copy in fog.glsl - the two are the same curve and have to stay
+// in step, and they are no longer shared through a marker: the harness reads `#if !defined(...)` as
+// false, drops the definition, and then reports every call as C1503 undefined. fog.glsl inlines its
+// copy at the use site for the same reason.
+float RainSkyReach(float eyeSky, float surfaceSky) {
+	float open = smoothstep(0.80, 1.00, surfaceSky);
+	float inside = mix(0.30, 1.0, smoothstep(0.67, 0.93, eyeSky));
+
+	return open * inside;
+}
 
 // Then the sun's angle, which is what FogTimeDensity below walks the day with.
 //
@@ -1637,7 +1661,7 @@ float RainMistHeight(vec3 worldPosition) {
 // medium with one height, one noise field and one gate, and a second of each inside it would
 // be a branch in every term. This is a separate medium, so it is written beside it and added
 // at the end.
-float RainMistDensity(vec3 worldPosition) {
+float RainMistDensity(vec3 worldPosition, in float rainGate) {
 	// The option and the cave are both checked before anything is fetched, and both fold away
 	// when they are constants: with the mist switched off this function compiles to a return,
 	// so turning it off costs nothing at all AND (see the branch in VolumetricFogDensity) puts
@@ -1725,11 +1749,11 @@ float RainMistDensity(vec3 worldPosition) {
 		wisp = 1.0;
 	#endif
 
-	// ⚠️ AND THE RAIN MIST ASKS THE STRICTER QUESTION TOO (batch 928). It carried `caveFade`
+	// ⚠️ AND THE RAIN MIST ASKS THE STRICTER QUESTION TOO (batches 928/929). It carried `caveFade`
 	// alone, so a house with a window had a full mist band inside it. `min` rather than a
 	// replacement keeps the cave behaviour exactly: wherever the sky cannot be seen, this is
 	// still zero for the old reason.
-	return RAIN_MIST * strength * height * wisp * min(caveFade, rainSkyReach);
+	return RAIN_MIST * strength * height * wisp * min(caveFade, rainGate);
 }
 
 // How much medium there is at a world position.
@@ -1745,7 +1769,7 @@ float RainMistDensity(vec3 worldPosition) {
 // its base rather than below it: at and under VOLUMETRIC_FOG_BASE the density is the
 // full value and it falls off upwards from there, so the caves under the base do not
 // end up with the thickest fog in the world.
-float VolumetricFogDensity(vec3 worldPosition, out float mistDensity) {
+float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float rainGate) {
 	// ONE BRANCH PER DIMENSION, and each of the three has a reason to be its own
 	// because the three places are not the same medium (batch 590):
 	//
@@ -1812,17 +1836,17 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity) {
 		// 4 - and a room with a window reaches 4 to 12 while not being outdoors at all, so the
 		// author watched the rain fog fill the house. The clear-weather medium keeps `caveFade`
 		// (a dim corridor has fog, and the old curve is right for that); the rain term now asks
-		// `rainSkyReach`, which needs sky light 12 to 15 - somewhere the sky is overhead.
+		// `rainGate`, which needs sky light 12 to 15 - somewhere the sky is overhead.
 		//
 		// The arithmetic is unchanged where it was already right: fully open sky gives
-		// rainSkyReach = caveFade = 1, so an outdoor scene matches the previous expression
+		// rainGate = caveFade = 1, so an outdoor scene matches the previous expression
 		// exactly, and a cave matches it at zero.
 		float rainTerm = RAIN_FOG_DENSITY * (1.0 - handover) * FOG_WEATHER;
 
 		baseDensity = FogTimeDensity() * caveFade
-			+ rainTerm * rainSkyReach;
+			+ rainTerm * rainGate;
 
-		mistDensity = RainMistDensity(worldPosition);
+		mistDensity = RainMistDensity(worldPosition, rainGate);
 	}
 
 	float layer = exp(-max(worldPosition.y - VOLUMETRIC_FOG_BASE, 0.0)
