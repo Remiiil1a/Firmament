@@ -737,8 +737,27 @@ bool ScreenSpaceRaytrace(
 		// silhouette case that the cell cannot reach, and a surface far enough
 		// in front of the ray to be a different thing altogether is an occlusion
 		// the ray's screen path crosses rather than a crossing of its own.
+		// ⚠️ ONE LADDER CELL, NOT ONE BLOCK (batch 937), WITH A CEILING.
+		//
+		// The author's screenshot is reflective wet ground beside tall grass, with white shapes
+		// following the blades. Those are not missing plants: cutout foliage is drawn before the
+		// deferred pass, so it IS in depthtex1 and in colortex4. They are MISSES. A blade is thin
+		// and a grazing ray steps over it, the ray then finds nothing, and the miss path fills with
+		// the sky - which in rain is whitened (`daySkyOverride` carries rainStrength), so the gap
+		// is white. This pack already names the symptom: "every edge of every block picks up a rim
+		// of sky".
+		//
+		// `SCREEN_BEHIND_THICKNESS` is one block, which a silhouette one cell behind the sample is
+		// allowed to exceed at any distance. So the record now accepts whatever the step covered -
+		// that is the surface the ray actually crossed - and stops there.
+		//
+		// ⚠️ THE CEILING IS NOT DECORATION. Near the horizon one step covers tens of metres; without
+		// it this would "find" far terrain that the ray never crossed and paint it into the
+		// reflection. Three blocks covers leaves, grass, fences and panes and cannot reach a hill.
+		float behindThickness = min(max(SCREEN_BEHIND_THICKNESS, stepDepth), 3.0);
+
 		if (!hasBehind && penetration > 0.0
-			&& penetration <= SCREEN_BEHIND_THICKNESS) {
+			&& penetration <= behindThickness) {
 			hasBehind = true;
 			behindU = u;
 		}

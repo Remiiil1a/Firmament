@@ -64,7 +64,8 @@
 		"skyHorizonNight",
 		"skyLightNight",
 		"taaJitter",
-		"worldDay"
+		"worldDay",
+		"rainOnlyStrength"
 	],
 	"taaOffset": "{ return taaJitter; }",
 	"samplers": {
@@ -73,6 +74,7 @@
 		"noisetex": "sampler2D",
 		"lightmap": "sampler2D",
 		"sunTex": "sampler2D",
-		"moonPhasesTex": "sampler2D"
+		"moonPhasesTex": "sampler2D",
+		"colortex9": "sampler2D"
 	}
 }

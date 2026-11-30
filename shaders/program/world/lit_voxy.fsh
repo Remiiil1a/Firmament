@@ -86,6 +86,15 @@ layout(location = 1) out vec2 out1;
 	#include "/environment/sky.glsl"
 #endif
 
+// ⚠️ ASK FOR THE CLOUD MAP (batch 936). The panorama reader's own note says a Voxy build "is
+// handed no samplers at all" gets the stub - and that is exactly why this pack's LOD water showed
+// a cloudless sky while the near water showed the layer: `CLOUD_PANORAMA_READ` was raised by
+// lit.fsh and composite1.fsh only. colortex9 is added to voxy.json's samplers in the same batch,
+// so the mod binds it; the declaration in cloud_panorama.glsl is itself guarded by
+// `!defined(EXTERNALLY_DEFINED_UNIFORMS)`, so this program takes the mod's binding without a
+// second declaration.
+#define CLOUD_PANORAMA_READ
+
 #if defined(TRANSLUCENT)
 	#define opaqueDepth vxDepthTexOpaque
 	#define projectionMatrix vxProj
@@ -234,6 +243,15 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 			PbrNone(),
 			worldNormal
 		);
+	#endif
+
+	// ⚠️ THE WET DARKENING REACHES LOD TERRAIN HERE (batch 936). `PBR_SURFACE` is never defined for
+	// this program - it needs PBR_ATLAS or PBR_MATERIALS_ANY_TEXTURE and Voxy has neither - so the
+	// wetting block in lit.fsh does not compile at all, and the author saw near terrain darken in
+	// rain while the far terrain did not. Only the darkening is honest here: there is no roughness
+	// to lower and no material for a reflection to describe, so this does not pretend to gloss.
+	#if defined(PBR_RAIN_WETTING)
+		fragmentColor.rgb *= 1.0 - PbrRainWetAmount(skyLight) * PBR_RAIN_WET_DARKENING;
 	#endif
 
 	out0 = fragmentColor;

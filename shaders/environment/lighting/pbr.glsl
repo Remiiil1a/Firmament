@@ -1057,7 +1057,7 @@ float PbrSkyExposure(float skyLight) {
 // It is declared here behind the pack-wide marker because three files now want it - the wind,
 // the mist, and the wet ground - and the same uniform declared twice in one program is a
 // compile error.
-#if !defined(RAIN_ONLY_DECLARED)
+#if !defined(RAIN_ONLY_DECLARED) && !defined(EXTERNALLY_DEFINED_UNIFORMS)
 	#define RAIN_ONLY_DECLARED
 	uniform float rainOnlyStrength;
 #endif
