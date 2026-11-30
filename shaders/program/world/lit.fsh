@@ -1322,7 +1322,32 @@ void main() {
 
 	float skyLight = LightMapToLight(lightMap.y);
 
-	#if defined(PBR_SURFACE) && (defined(PBR_POROSITY_WETNESS) || defined(PBR_RAIN_WETTING))
+	// ⚠️ NOT ON ENTITIES, AND THAT IS BATCH 933 (b927's real defect).
+	//
+	// The author's report is exact: with `PBR_RAIN_WETTING` on, the pixels of a lightning bolt and
+	// of a charged creeper's aura go black, and only those - and the shapes are the sprites
+	// themselves, not the ground behind them.
+	//
+	// Both are drawn by `gbuffers_entities` (there is no `gbuffers_lightning` in this pack, and
+	// Iris falls back to the entity program for it; the aura is the vanilla energy-swirl layer,
+	// which Iris hands to the same program). Those pixels write their own material, and where a
+	// sprite has nothing to decode the neutral value is roughness 1.0 - which
+	// `PbrReflectionPossible` REJECTS. Wetting loweres it to 0.06, the rejection stops firing, and
+	// the deferred reflection runs for the first time on a bolt of lightning, with a material that
+	// describes nothing. That is where the non-finite value came from; b931 and b932 only tried to
+	// catch it afterwards.
+	//
+	// The marker is `MIX_ENTITY_COLOR` rather than `PBR_ENTITIES`, and that is deliberate:
+	// `PBR_ENTITIES` is also listed as an OPTION in the labPBR profile (shaders.properties), so
+	// `defined(PBR_ENTITIES)` could be true in every program once Iris injects the option, which
+	// would switch wetness off for the whole world. `MIX_ENTITY_COLOR` exists only in the entity
+	// sources, so it says what it means.
+	//
+	// Bliss does the same thing by a different name (`applyPuddles` is called with
+	// `if (!hand && !entities)`), and the reason is not about NaN at all: rain does not wet a bolt
+	// of lightning. The NaN is only the symptom that told us it was being wet.
+	#if defined(PBR_SURFACE) && (defined(PBR_POROSITY_WETNESS) || defined(PBR_RAIN_WETTING)) \
+		&& !defined(MIX_ENTITY_COLOR)
 		// Rain leaves a film on the surfaces water can reach, and a film is a mirror: a wet
 		// surface is glossier as well as darker. Both reference packs move smoothness for
 		// this - Sundial adds to it, Bliss mixes the roughness toward a mirror - and this
