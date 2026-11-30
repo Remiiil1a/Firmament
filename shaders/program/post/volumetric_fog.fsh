@@ -1538,22 +1538,41 @@ void main() {
 		// RAIN_MIST_EXTINCTION, which ships at 0.35 rather than the physical 1.0 for the same
 		// reason. The air keeps both at exactly 1.0.
 		float airDensity = density - mistDensity;
-		float litDensity = airDensity + mistDensity * RAIN_MIST_BRIGHTNESS;
 
-		scatter += stepLight * (litDensity * stepLength) * mediumTransmittance
-			* farTaper;
+		// ⚠️ THE SCENE HAS TO BE ATTENUATED BY THE SAME DENSITY THAT LIGHTS IT (batch 930).
+		//
+		// What stood here was `scatter += stepLight * litDensity * stepLength * ...` and an
+		// extinction that only the mist paid. That is additive light with nothing taken away, so
+		// the brighter the fog the whiter the terrain behind it - the author's screenshot is a
+		// snowfield washed to a white sheet with the hillsides showing through as pale grey. It is
+		// not a density that is too high and not a colour that is too bright: it is the composite.
+		//
+		// BOTH REFERENCE PACKS COMPOSITE AS A CONVEX MIX, `scene * T + fog * (1 - T)`, so the fog
+		// can never be brighter than the brighter of the two and never adds unbounded light:
+		// Bliss `composite3.fsh:392` `color * volumetrics.a + volumetrics.rgb` where its rgb is
+		// `fogLighting - fogLighting * fogVolumeCoeff` (lib/overworld_fog.glsl:345), and Sundial
+		// `libs/Atmosphere.glsl:271` `mix(scatteringColor, color, absorption)`.
+		//
+		// So the air gets the same treatment: Beer-Lambert over one step, `1 - exp(-density*step)`
+		// of light added and `exp(-density*step)` of scene kept. The rain mist keeps its own
+		// optical depth and its two non-physical multipliers (brightness 2.0, extinction 0.35) for
+		// the reasons above - they are about what the march cannot integrate, not about whose
+		// light it is.
+		float airTransmittance = exp(-airDensity * stepLength);
+		float mistTransmittance = mistDensity > 0.0
+			? exp(-mistDensity * stepLength * RAIN_MIST_EXTINCTION)
+			: 1.0;
 
-		// The occlusion half: where the mist is, the scene behind it is attenuated as well as
-		// lit, and its own light is attenuated by the mist in front of it - the same optical
-		// depth doing both jobs. `mistDensity` is exactly 0 outside the band and `exp(-0.0)` is
-		// exactly 1.0, so clear weather and snow stay bit-identical.
-		if (mistDensity > 0.0) {
-			float mistTransmittance = exp(
-				-mistDensity * stepLength * RAIN_MIST_EXTINCTION);
+		scatter += stepLight * (1.0 - airTransmittance) * mediumTransmittance * farTaper;
+		scatter += stepLight * RAIN_MIST_BRIGHTNESS * (1.0 - mistTransmittance)
+			* mediumTransmittance * farTaper;
 
-			absorbance *= mistTransmittance;
-			mediumTransmittance *= mistTransmittance;
-		}
+		// And the occlusion half, which used to be the mist's alone: the scene behind this step is
+		// attenuated by the same optical depth that was just lit. `mistDensity` is exactly 0
+		// outside the band and `exp(-0.0)` is exactly 1.0, so clear weather is untouched in that
+		// term and only gains the air's, which is the point of the batch.
+		absorbance *= airTransmittance * mistTransmittance;
+		mediumTransmittance *= airTransmittance * mistTransmittance;
 
 		mediumTransmittance *= WaterAbsorption(
 			isEyeInWaterFog == 1 ? stepLength * (1.0 / 16.0) : 0.0);
