@@ -524,8 +524,13 @@ bool ScreenSpaceRaytrace(
 	// screen, and a lattice plus a point sample is a moire.
 	float dither,
 	out vec2 hitPos,
-	out vec3 hitViewPos
+	out vec3 hitViewPos,
+	// Why the trace stopped, for the debug readout
+	// (batch 939): 0 hit, 1 behind the camera, 2 no forward length,
+	// 3 no edge and no far plane, 4 marched the length and found nothing.
+	out float exitReason
 ) {
+	exitReason = 4.0;
 	// No "points back at the viewer" test here, and that is deliberate (batch
 	// 662 - see the note on the same test in Raytrace above). The case it was
 	// meant to catch is a ray heading behind the camera plane, and this function
@@ -546,6 +551,7 @@ bool ScreenSpaceRaytrace(
 	vec4 directionClip = gbufferProjection * vec4(reflectDirection, 0.0);
 
 	if (startClip.w <= 0.0) {
+		exitReason = 1.0;
 		return false;
 	}
 
@@ -573,6 +579,7 @@ bool ScreenSpaceRaytrace(
 	}
 
 	if (!(maxT > 0.0)) {
+		exitReason = 2.0;
 		return false;
 	}
 
@@ -581,6 +588,7 @@ bool ScreenSpaceRaytrace(
 	// Marching to it would multiply the clip coordinates by a number that large
 	// and lose every digit worth having.
 	if (maxT > 1.0e6) {
+		exitReason = 3.0;
 		return false;
 	}
 
@@ -816,6 +824,7 @@ bool ScreenSpaceRaytrace(
 
 			hitPos = hitScreen;
 			hitViewPos = hitHomogeneous.xyz / hitHomogeneous.w;
+			exitReason = 0.0;
 			return true;
 		}
 
@@ -873,8 +882,33 @@ bool ScreenSpaceRaytrace(
 
 		hitPos = behindScreen;
 		hitViewPos = behindHomogeneous.xyz / behindHomogeneous.w;
+		exitReason = 0.0;
 		return true;
 	}
 
 	return false;
-}
+}
+
+// ⚠️ THE OLD SIGNATURE IS KEPT AS AN OVERLOAD (batch 939), AND IT HAS TO SIT AFTER THE ONE IT
+// CALLS. GLSL resolves overloads against what has been declared at the point of use, so the same
+// block placed above the ten-argument definition calls a function that does not exist yet - which
+// is exactly the error the chain reported. The water program's three calls do not want the exit
+// reason, and an overload says that better than three dummy locals would.
+bool ScreenSpaceRaytrace(
+	sampler2D depthBuffer,
+	mat4 gbufferProjection,
+	mat4 gbufferProjectionInverse,
+	vec3 viewPos,
+	vec3 reflectDirection,
+	vec2 windowToNdc,
+	float dither,
+	out vec2 hitPos,
+	out vec3 hitViewPos
+) {
+	float unusedExitReason;
+
+	return ScreenSpaceRaytrace(
+		depthBuffer, gbufferProjection, gbufferProjectionInverse,
+		viewPos, reflectDirection, windowToNdc, dither,
+		hitPos, hitViewPos, unusedExitReason);
+}

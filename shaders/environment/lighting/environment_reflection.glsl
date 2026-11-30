@@ -141,8 +141,12 @@ vec3 EnvironmentReflection(
 	bool seenThrough,
 	out vec3 reflectionWeightOut,
 	out bool reflectionHitOut,
-	out float reflectionHitDistanceOut
+	out float reflectionHitDistanceOut,
+	// Why the last tap missed, for the debug readout (batch 939). 0 when it hit.
+	out float reflectionMissReasonOut
 ) {
+	reflectionMissReasonOut = 0.0;
+	float traceExit = 0.0;
 	#if defined(PBR_SSR)
 		// A fragment that is being seen through something translucent is given
 		// no reflection at all, and the reason for that is not about the
@@ -517,7 +521,7 @@ vec3 EnvironmentReflection(
 					float sampleDither = fract(
 						traceDither + float(sampleIndex) * 0.618034);
 
-					if (ScreenSpaceRaytrace(
+					bool sampled = ScreenSpaceRaytrace(
 						depthtex1,
 						gbufferProjection,
 						gbufferProjectionInverse,
@@ -526,8 +530,13 @@ vec3 EnvironmentReflection(
 						windowToNdc,
 						sampleDither,
 						hitPos,
-						hitViewPos
-					)) {
+						hitViewPos,
+						traceExit
+					);
+
+					reflectionMissReasonOut = traceExit;
+
+					if (sampled) {
 						tracedSum += textureLod(
 							colortex4,
 							hitPos,

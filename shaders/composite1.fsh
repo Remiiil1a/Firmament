@@ -814,6 +814,8 @@ void main() {
 		// Both are read by the reflection debug view below.
 		bool reflectionHit;
 		float reflectionHitDistance;
+		// Why the trace missed, for the readout below (batch 939). 0 when it hit.
+		float reflectionMissReason;
 
 		environmentReflection = EnvironmentReflection(
 			reflectionViewPos,
@@ -821,7 +823,8 @@ void main() {
 			seenThrough,
 			reflectionWeight,
 			reflectionHit,
-			reflectionHitDistance);
+			reflectionHitDistance,
+			reflectionMissReason);
 
 		// The reflection is checked here, before anything is done with it.
 		//
@@ -898,9 +901,20 @@ void main() {
 		// are three different faults, and a screenshot can hold all of them:
 		//
 		// 0.0        nothing was written - the program never filled colortex7
-		// 0.35       written, and the pixel fell back to the sky
+		// 0.14       written, and the trace refused: the ray started at or behind
+		//            the camera plane (exit 1)
+		// 0.22       written, refused: the ray has no forward length (exit 2)
+		// 0.30       written, refused: the solve found no screen edge and no far
+		//            plane (exit 3)
+		// 0.38       written, and the ray marched its whole length and hit nothing
+		//            (exit 4) - the ordinary miss, and the one the sky fills
 		// 0.5 .. 1.0 written, and the trace hit; brighter means farther, so a
 		// very dim hit is something a few centimetres away
+		//
+		// ⚠️ THE FOUR MISS CODES ARE BATCH 939 and they replace a single 0.35. The author's own
+		// readout showed the white areas were misses and that PBR_SSR_STEPS 48 changed nothing, so
+		// the question was never "is the ladder too coarse" but "which of four different misses is
+		// this" - and each has a different fix.
 		float readWritten = dot(readMaterial.xyz, readMaterial.xyz) > 0.5
 			? 1.0
 			: 0.0;
@@ -909,7 +923,7 @@ void main() {
 		if (readWritten > 0.5) {
 			readBlue = reflectionHit
 				? clamp(0.5 + reflectionHitDistance * 0.125, 0.5, 1.0)
-				: 0.35;
+				: 0.06 + 0.08 * reflectionMissReason;
 		}
 
 		// Straight to the colour output, and the resolve below is skipped: a
