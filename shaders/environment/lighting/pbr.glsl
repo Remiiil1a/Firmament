@@ -1124,9 +1124,12 @@ float PbrReflectionWeight(float roughness, float metalness, float skyLight) {
 	// reflect more" answered in one expression: what rain takes away is the material's own
 	// mirrored response - ice, glass, polished stone, a metal - and what rain puts back is the
 	// water film on top. A fade on both would have cancelled the second request.
-	return max(
+	// Clamped to a real share as well as maxed: whatever the inputs do, this number is consumed as
+	// reflectionWeight in composite1's (1 - weight) mix, and a value outside 0..1 is not a weight
+	// (b932).
+	return clamp(max(
 		PbrReflectionSmoothness(roughness, metalness) * (1.0 - rainReflectionFade),
-		PbrWetReflectionWeight(skyLight));
+		PbrWetReflectionWeight(skyLight)), 0.0, 1.0);
 }
 
 

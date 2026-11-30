@@ -837,9 +837,22 @@ void main() {
 		// Zero rather than something clever. A reflection that cannot be trusted
 		// is not a reflection, and adding nothing is the only replacement that
 		// cannot make the picture worse.
-		if (!(dot(environmentReflection, environmentReflection) < 1.0e18)) {
+		// ⚠️ THE WEIGHT NEEDED THE SAME GUARD AS THE COLOUR, AND THAT IS BATCH 932.
+		//
+		// The check below only ever tested the colour. `reflectionWeight` is applied as
+		// `resolved * (1 - weight) + reflection`, so a non-finite weight poisons every pixel it
+		// touches no matter how clean the colour is - and b927 is what put a new, large population
+		// of pixels through this path (wet ground, weight up to 0.75, where before it was nothing
+		// but polished surfaces). The author's report dates the black patches at lightning to that
+		// batch and to no earlier one, which is what this line is for. Clamped as well as tested:
+		// a weight outside 0..1 is not a weight.
+		if (!(dot(environmentReflection, environmentReflection) < 1.0e18)
+			|| !(dot(reflectionWeight, reflectionWeight) < 1.0e18)) {
 			environmentReflection = vec3(0.0);
+			reflectionWeight = vec3(0.0);
 		}
+
+		reflectionWeight = clamp(reflectionWeight, 0.0, 1.0);
 
 		#if PBR_DEBUG == PBR_DEBUG_REFLECTION
 		// A READOUT, not a picture of the reflection, and that is the whole point
