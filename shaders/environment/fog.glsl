@@ -49,6 +49,16 @@ uniform int isEyeInWaterFog;
 	uniform float rainFogAmount;
 #endif
 
+// The stricter "the sky is really overhead" gate the rain carries (batch 928): 0 indoors, 1 in
+// the open, built in shaders.properties from the smoothed eye brightness. The rain haze below
+// used to be gated by `caveFogTransition`, which opens at a sky light of 4 - and that is a room
+// with a window, not outdoors - so the haze followed the player inside. Declared behind the
+// marker because volumetric_fog.glsl declares it too and several programs include both.
+#if !defined(RAIN_SKY_REACH_DECLARED)
+	#define RAIN_SKY_REACH_DECLARED
+	uniform float rainSkyReach;
+#endif
+
 // Whether to enable fog that hides the render distance border.
 #define BORDER_FOG
 
@@ -201,7 +211,7 @@ vec4 FogV2(
 	// everything the LOD mods draw, which is the same saturation the clamp above removes from
 	// the other two terms.
 	atmosphereFog += (1.0 - exp(-reach / RAIN_FOG_DISTANCE))
-		* rainFogAmount * caveFogTransition;
+		* rainFogAmount * rainSkyReach;
 
 	// The End is deliberately not given a fog colour of its own here.
 	//

@@ -355,6 +355,10 @@ option.PBR_REFLECTION_SKY_MIN.comment=How much sky a surface has to see before \
 
 option.PBR_RAIN_WETTING=Wet ground in rain
 option.PBR_RAIN_WETTING.comment=While it rains, every surface the sky can see turns wet: darker and glossier, and it reflects the sky and the world around it through this pack's own reflection pass. It dries slowly after the rain stops. This is not puddles - the whole surface is wet, and how much it reflects is set below with the other reflection options.
+option.PBR_RAIN_WET_REFLECTION=Wet ground reflection
+option.PBR_RAIN_WET_REFLECTION.comment=While it rains, how much of the sky and the world around it a soaked surface replaces. This is the water film, not the block's own gloss - that one is faded out by the rain on its own schedule. 0.0 leaves the darkening alone and nothing reflective.
+option.PBR_RAIN_WET_DARKENING=Wet ground darkening
+option.PBR_RAIN_WET_DARKENING.comment=How much darker a soaked surface gets, as a fraction of its light. 0.45 is the shipped value; higher reads as soaked through, and past about 0.75 it reads as black rather than wet.
 option.PBR_REFLECTION_SMOOTHNESS_MIN=Smoothness needed to reflect
 option.PBR_REFLECTION_SMOOTHNESS_MIN.comment=How smooth a surface has to be \
 	before it reflects the sky at all; below this it reflects nothing. At the \
@@ -475,7 +479,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 927]
+option.PBR_DEBUG=Material debug view [build 928]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \

@@ -188,6 +188,17 @@ const vec2 pcfDisk[16] = vec2[16](
 // in VolumetricFogDensity below.
 uniform float caveFade;
 
+// The stricter "the sky is really overhead" gate that the RAIN uses, 0 indoors to 1 in the open
+// (batch 928). `caveFade` above opens at a sky light of 4, which any room with a window reaches,
+// and that is why rain fog and mist used to fill a house. This one asks for sky light 12 to 15.
+// Built in shaders.properties from the same smoothed eye brightness, so it fades rather than
+// snaps, and declared once behind the marker for programs that include both this file and
+// fog.glsl.
+#if !defined(RAIN_SKY_REACH_DECLARED)
+	#define RAIN_SKY_REACH_DECLARED
+	uniform float rainSkyReach;
+#endif
+
 // Then the sun's angle, which is what FogTimeDensity below walks the day with.
 //
 // Zero to ONE, not radians, and getting that wrong is batch 591. The Iris
@@ -1714,7 +1725,11 @@ float RainMistDensity(vec3 worldPosition) {
 		wisp = 1.0;
 	#endif
 
-	return RAIN_MIST * strength * height * wisp * caveFade;
+	// ⚠️ AND THE RAIN MIST ASKS THE STRICTER QUESTION TOO (batch 928). It carried `caveFade`
+	// alone, so a house with a window had a full mist band inside it. `min` rather than a
+	// replacement keeps the cave behaviour exactly: wherever the sky cannot be seen, this is
+	// still zero for the old reason.
+	return RAIN_MIST * strength * height * wisp * min(caveFade, rainSkyReach);
 }
 
 // How much medium there is at a world position.
@@ -1791,9 +1806,21 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity) {
 			? FOG_MIST_WEIGHT * RainMistHeight(worldPosition)
 			: 0.0;
 
-		baseDensity = mix(FogTimeDensity(),
-				RAIN_FOG_DENSITY * (1.0 - handover), FOG_WEATHER)
-			* caveFade;
+		// ⚠️ THE RAIN'S PART ASKS A STRICTER QUESTION THAN THE REST OF THE AIR DOES (batch 928).
+		//
+		// This used to be one expression multiplied by `caveFade`, which opens at a sky light of
+		// 4 - and a room with a window reaches 4 to 12 while not being outdoors at all, so the
+		// author watched the rain fog fill the house. The clear-weather medium keeps `caveFade`
+		// (a dim corridor has fog, and the old curve is right for that); the rain term now asks
+		// `rainSkyReach`, which needs sky light 12 to 15 - somewhere the sky is overhead.
+		//
+		// The arithmetic is unchanged where it was already right: fully open sky gives
+		// rainSkyReach = caveFade = 1, so an outdoor scene matches the previous expression
+		// exactly, and a cave matches it at zero.
+		float rainTerm = RAIN_FOG_DENSITY * (1.0 - handover) * FOG_WEATHER;
+
+		baseDensity = FogTimeDensity() * caveFade
+			+ rainTerm * rainSkyReach;
 
 		mistDensity = RainMistDensity(worldPosition);
 	}

@@ -1447,8 +1447,16 @@ vec4 TranslucentLighting(
 		//
 		// The short version is that we need to reduce the visibility of the
 		// terrain behind the water even more when incorporating reflections.
-		fragmentColor.rgb = mix(fragmentColor.rgb, reflectedColor, fresnel);
-		srcAlpha *= 1.0 - fresnel;
+		// ⚠️ ICE AND GLASS LOSE THEIR MIRROR IN THE RAIN; WATER DOES NOT (batch 928). The author
+		// named ice, glass and PBR materials, and a lake going matte mid-shower is a different
+		// picture from the one that was asked for - so water keeps its fresnel and the other two
+		// take the sky's own fade. Scaling the mixing weight rather than the colour keeps the
+		// bookkeeping honest: less reflection means more of the colour underneath, which is what
+		// `srcAlpha` does with the same factor.
+		float rainFade = (materialID == WATER) ? 1.0 : (1.0 - rainReflectionFade);
+
+		fragmentColor.rgb = mix(fragmentColor.rgb, reflectedColor, fresnel * rainFade);
+		srcAlpha *= 1.0 - fresnel * rainFade;
 	}
 
 	#if defined(WATER_REFRACTION_SAMPLE)

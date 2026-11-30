@@ -1172,12 +1172,17 @@ float DirectLighting(
 		// result and the pack's sky light falloff, so the highlight is occluded
 		// exactly like the diffuse light is and the shadow map is never sampled
 		// a second time.
+		// ⚠️ AND THE RAIN TAKES IT AWAY (batch 928). A sun or moon glint needs a sun or moon to
+		// be there; in rain the disc is behind the deck, and the author asked for the specular
+		// highlights to fade out on the sky's own schedule - see rainReflectionFade in pbr.glsl
+		// for why 60 ticks is that schedule. This is the opaque PBR half; ice and glass take the
+		// same fade in the translucent pass.
 		specular = PbrSpecular(
 			pbr,
 			fragment.worldNormal,
 			worldLightVector,
 			viewDirection,
-			directLightStrength);
+			directLightStrength) * (1.0 - rainReflectionFade);
 
 		#if defined(PBR_ENERGY_CONSERVATION)
 			// What the surface did not reflect is what lights it from the

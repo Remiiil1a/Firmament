@@ -730,10 +730,14 @@ const float PBR_WETNESS_DARKENING = 0.30;
 #endif
 
 // How much of the environment a soaked, sky-exposed surface may replace, as a share of the
-// picture. 0.5 is a starting point and not a measurement: the probe above prints what it buys
-// at every roughness. The dry gate still wins wherever it is larger, so a wet mirror stays a
-// mirror instead of being pulled down to this.
-const float PBR_RAIN_WET_REFLECTION = 0.50;
+// picture, and how much darker it gets (batch 928: both are the author's dials now).
+//
+// ⚠️ 0.50 AND 0.30 WERE TOO QUIET, AND THE AUTHOR SAID SO: the ground did not read as wet.
+// 0.75 and 0.45 are raised defaults rather than measurements - _team_bfog/rain_fade_928.py
+// prints what they buy at every roughness - and both are options now, so the next judgement
+// costs a slider instead of a batch.
+#define PBR_RAIN_WET_REFLECTION 0.75 // [0.0 0.25 0.5 0.6 0.7 0.75 0.8 0.9 1.0]
+#define PBR_RAIN_WET_DARKENING 0.45 // [0.0 0.15 0.3 0.45 0.6 0.75]
 
 // How much of its own roughness a wet surface keeps, and the floor for one that has none.
 // The same two numbers the porosity wetness uses, so the two sources cannot disagree about
@@ -1058,6 +1062,21 @@ float PbrSkyExposure(float skyLight) {
 	uniform float rainOnlyStrength;
 #endif
 
+// How much the rain has taken the specular reflections and the sun's glint away, 0 dry to 1
+// in full rain (batch 928).
+//
+// THE FADE IS THE SKY'S OWN CLOCK, ON PURPOSE. The author asked for the same time the sun and
+// moon take to fade; `lightTransitionFade` (shaders.properties) crosses its whole band in
+// |worldSunVector.y| = 1/66 rad, which the sun covers in about 58 ticks, and the two half-lives
+// behind this uniform (20 up, 60 down) put the rise at that order of magnitude and let the fall
+// linger - a reflection that snapped back the moment the rain stopped would read as a bug. It is
+// not `weatherStrength` (20 up, 60 down as well but on the whole weather): this one is rain only,
+// so a snowfield never loses its highlights.
+#if !defined(RAIN_REFLECTION_FADE_DECLARED)
+	#define RAIN_REFLECTION_FADE_DECLARED
+	uniform float rainReflectionFade;
+#endif
+
 // How wet a fragment is from rain alone, 0.0 dry to 1.0 soaked (batch 927).
 //
 // No porosity: this is the version that wets the whole world, and no up-face test either -
@@ -1100,8 +1119,13 @@ float PbrWetReflectionWeight(float skyLight) {
 // as milk. The probe's table C prints exactly that difference - it is 0.500 when the two
 // disagree and 0.000 when they share this function.
 float PbrReflectionWeight(float roughness, float metalness, float skyLight) {
+	// ⚠️ THE DRY GATE IS FADED OUT BY RAIN AND THE WET SHARE IS NOT (batch 928). That is the
+	// author's "turn the specular reflections off when it rains" and "the wet ground should
+	// reflect more" answered in one expression: what rain takes away is the material's own
+	// mirrored response - ice, glass, polished stone, a metal - and what rain puts back is the
+	// water film on top. A fade on both would have cancelled the second request.
 	return max(
-		PbrReflectionSmoothness(roughness, metalness),
+		PbrReflectionSmoothness(roughness, metalness) * (1.0 - rainReflectionFade),
 		PbrWetReflectionWeight(skyLight));
 }
 
@@ -2623,15 +2647,21 @@ vec3 PbrDebugColor(
 	// THE RAIN HALF (batch 927) has none of those four: it is PbrRainWetAmount above - no
 	// porosity, no up-face test (walls are wet too), only the sky. The two are combined with
 	// `max` rather than added, so a porous stone in the rain is not darkened twice.
-	float PbrWetnessAmount(PbrSurface pbr, float skyLight, float normalUp) {
-		float porous = 0.0;
+	float PbrPorousWetAmount(PbrSurface pbr, float skyLight, float normalUp) {
 		#if defined(PBR_POROSITY_WETNESS)
-			porous = pbr.porosity * wetness * rainBiome
+			return clamp(pbr.porosity * wetness * rainBiome
 				* clamp(normalUp * 10.0 - 0.1, 0.0, 1.0)
-				* skyLight;
+				* skyLight,
+				0.0,
+				1.0);
+		#else
+			return 0.0;
 		#endif
+	}
 
-		return clamp(max(porous, PbrRainWetAmount(skyLight)), 0.0, 1.0);
+	float PbrWetnessAmount(PbrSurface pbr, float skyLight, float normalUp) {
+		return clamp(max(PbrPorousWetAmount(pbr, skyLight, normalUp),
+			PbrRainWetAmount(skyLight)), 0.0, 1.0);
 	}
 
 	// How much darker this fragment is because it is wet, as a fraction of its light, from
@@ -2639,10 +2669,13 @@ vec3 PbrDebugColor(
 	// through. The clamp is a formality: even a fully porous, fully wet, fully sky-lit
 	// surface cannot reach it.
 	float PbrWetnessDarkening(PbrSurface pbr, float skyLight, float normalUp) {
-		return clamp(
-			PbrWetnessAmount(pbr, skyLight, normalUp) * PBR_WETNESS_DARKENING,
-			0.0,
-			1.0);
+		// Two sources, two dials (batch 928): the porous half keeps PBR_WETNESS_DARKENING, the
+		// rain half has its own slider, and they meet with `max` so a porous stone in the rain
+		// is not darkened by both. The clamp above is still a formality.
+		float porous = PbrPorousWetAmount(pbr, skyLight, normalUp) * PBR_WETNESS_DARKENING;
+		float rain = PbrRainWetAmount(skyLight) * PBR_RAIN_WET_DARKENING;
+
+		return clamp(max(porous, rain), 0.0, 1.0);
 	}
 
 	// The same quantity, applied to the surface's gloss rather than to its light.
