@@ -138,12 +138,21 @@ vec2 CloudPanoramaUV(vec3 worldDir) {
 // program that both samples and writes one buffer makes the loader pick a side - so the definition
 // below is behind `CLOUD_PANORAMA_READ`, which only the reader raises. Everyone else, including a
 // Voxy build that is handed no samplers at all, gets the stub and pays nothing.
-#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && defined(CLOUD_PANORAMA_READ)
+#if defined(CLOUD_PANORAMA_READ)
 	// The panorama. Written by the deferred pass, one frame earlier than it is read - the
 	// translucent pass runs before it - which is why the buffer is not cleared between frames
 	// (`colortex9Clear` is false, declared in program/post/copy_and_fog.fsh and in
 	// shaders.properties).
-	uniform sampler2D colortex9;
+	// ⚠️ UNDER THE VOXY PATCH THIS DECLARATION IS THE MOD'S JOB (batch 938). Voxy prepends the
+	// samplers named in voxy.json - colortex9 is one of them since b936 - so declaring it here as
+	// well is a C1038 duplicate, the same shape b935 fixed for rainReflectionFade. The READER below
+	// is compiled for both builds now; only this declaration is conditional. That is the actual
+	// difference of b938: b936 raised CLOUD_PANORAMA_READ and added the sampler name, but the whole
+	// reader was still behind `!defined(EXTERNALLY_DEFINED_UNIFORMS)`, so the stub won and the LOD
+	// water went on reflecting a cloudless sky.
+	#if !defined(EXTERNALLY_DEFINED_UNIFORMS)
+		uniform sampler2D colortex9;
+	#endif
 
 	// ⚠️ THE FETCH IS FILTERED BY HAND (batch 910). `texelFetch` is nearest-neighbour, and a
 	// 256-texel map of the sky read with it produced exactly what the author saw: hard staircases

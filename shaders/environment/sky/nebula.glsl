@@ -212,8 +212,17 @@
 		//
 		// An option that guards a function has to be tested where the function is
 		// DEFINED, and it has to remove the body rather than skip it.
-		#if defined(EXTERNALLY_DEFINED_UNIFORMS) || !defined(NEBULA)
-			// No uniforms from outside the pack (Voxy), or the nebula switched off.
+		#if !defined(NEBULA)
+			// The nebula is switched off.
+			//
+			// ⚠️ `EXTERNALLY_DEFINED_UNIFORMS` USED TO BE IN THIS TEST AND IS GONE (batch 938).
+			// It made the Voxy build return zero, and the reason was true when it was written: the
+			// LOD patch was handed no uniforms, so everything here was undefined. b936-b937 gave
+			// the patch the names it needs (worldSunVector, rainStrength, frameTimeCounter, worldDay
+			// are all in voxy.json), and the author's report is what the stub looks like from
+			// outside - Voxy water reflected an empty night sky while the near water had a nebula.
+			// If a uniform is still missing, `_voxy_typecheck.py` fails at that name rather than
+			// this file quietly painting nothing.
 			return vec3(0.0);
 		#else
 
