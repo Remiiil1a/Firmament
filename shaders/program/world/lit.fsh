@@ -1894,6 +1894,31 @@ void main() {
 			reflectionF0 = pbr.f0;
 			reflectionMetalID = pbr.metalID;
 
+			// ⚠️ ENTITY GEOMETRY CARRIES NO MATERIAL THE DEFERRED REFLECTION CAN USE (batch 934).
+			//
+			// This is the same shape as the TRANSLUCENT case below and for the same reason: these
+			// pixels have nothing a reflection can describe. What made it visible is b927's wet
+			// share, and the chain is short:
+			//
+			//   PbrWetReflectionWeight is a function of SKY LIGHT ALONE (pbr.glsl), and a
+			//   lightning bolt and a charged creeper's aura are FULLBRIGHT, so they earn the whole
+			//   share - 0.75 - with no material test anywhere. composite1 then does
+			//   `resolved * (1 - weight) + reflection`, and what it puts back there is a
+			//   reflection of a surface that does not exist: three quarters of the sprite is
+			//   removed and nothing replaces it, in the sprite's exact shape.
+			//
+			// ⚠️ AND IT WAS NEVER A NaN. b931, b932 and b933 all hunted a non-finite value -
+			// b931 in the fog buffer, b932 at the composite, b933 by stopping the entity from being
+			// wetted - and all three were irrelevant, because the number is perfectly finite and
+			// never depends on the entity's roughness. The dry gate is exactly zero for a
+			// default-material surface (roughness 0.5 against a threshold of 0.9), which is why the
+			// defect only exists with the option on and only on full-bright pixels.
+			#if defined(MIX_ENTITY_COLOR)
+				reflectionRoughness = 1.0;
+				reflectionF0 = vec3(0.0);
+				reflectionMetalID = 0.0;
+			#endif
+
 			// Surfaces drawn by the translucent pass have their own reflection
 			// path in TranslucentLighting, which reflects the world as well as
 			// the sky. Leaving them with no material here is what keeps the same
