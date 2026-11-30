@@ -70,6 +70,22 @@
 layout(location = 0) out vec4 out0;
 layout(location = 1) out vec2 out1;
 
+// ⚠️ THE VOXY PATCH TEMPLATE CALLS `FogV2` AND `SkyColor` IN ITS OPAQUE VARIANT TOO (batch 935).
+//
+// Its injected block does `FogV2(voxySkyFogStrength, …)` and `SkyColor(normalize(cameraRelativePos))`
+// with no idea which variant it is in, and both of those live in fog.glsl and sky.glsl - which
+// used to be included only under `TRANSLUCENT` below. So the OPAQUE patch was assembled without
+// them and could never compile; the duplicate-declaration error that b928 introduced merely
+// failed it earlier and hid this one. `_chain/_checks/_voxy_typecheck.py` is what sees it: the
+// chain never compiles this program because the mod assembles it, not Iris.
+//
+// The guard is `EXTERNALLY_DEFINED_UNIFORMS` (this file) plus `!TRANSLUCENT`, so the translucent
+// variant still gets them from its own block and no file is included twice.
+#if defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(TRANSLUCENT)
+	#include "/environment/fog.glsl"
+	#include "/environment/sky.glsl"
+#endif
+
 #if defined(TRANSLUCENT)
 	#define opaqueDepth vxDepthTexOpaque
 	#define projectionMatrix vxProj

@@ -1072,7 +1072,15 @@ float PbrSkyExposure(float skyLight) {
 // linger - a reflection that snapped back the moment the rain stopped would read as a bug. It is
 // not `weatherStrength` (20 up, 60 down as well but on the whole weather): this one is rain only,
 // so a snowfield never loses its highlights.
-#if !defined(RAIN_REFLECTION_FADE_DECLARED)
+// ⚠️ NOT DECLARED UNDER THE VOXY PATCH (batch 935). Voxy supplies the pack's custom uniforms
+// itself, from voxy.json, by prepending their declarations to the assembled program - so a GLSL
+// declaration here is a SECOND one and the shader dies with
+// `error C1038: declaration of "rainReflectionFade" conflicts with previous declaration`.
+// b928 added this uniform, listed it in voxy.json for the LOD patch, and never armed the
+// EXTERNALLY_DEFINED_UNIFORMS guard that every other Voxy-supplied uniform in this pack uses
+// (fog.glsl's block is the pattern). The chain cannot see it: the Voxy patch is assembled by the
+// mod, not by Iris, so `_voxy_typecheck.py` is the only check that reads it.
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(RAIN_REFLECTION_FADE_DECLARED)
 	#define RAIN_REFLECTION_FADE_DECLARED
 	uniform float rainReflectionFade;
 #endif
