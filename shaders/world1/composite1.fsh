@@ -901,16 +901,20 @@ void main() {
 		vec4 readReflectance = texelFetch(colortex8, pixel, 0);
 		float readMetalness = step(0.5, readReflectance.a * 255.0);
 
-		// Blue has three states rather than two, because "the buffers were never
-		// written", "they were written and the trace missed" and "the trace hit"
-		// are three different faults, and a screenshot can hold all of them:
+		// Blue has a state per fault rather than two, because "the buffers were
+		// never written", "they were written and the trace missed", and which of
+		// the ways it missed, and "the trace hit" are different faults, and one
+		// screenshot can hold all of them:
 		//
 		// 0.0        nothing was written - the program never filled colortex7
 		// 0.14       written, and the trace refused: the ray started at or behind
 		//            the camera plane (exit 1)
 		// 0.22       written, refused: the ray has no forward length (exit 2)
-		// 0.30       written, refused: the solve found no screen edge and no far
-		//            plane (exit 3)
+		// 0.30       RETIRED IN BATCH 940 - it used to mean that the solve found
+		//            no screen edge and no far plane (exit 3); the trace now caps
+		//            that bound and marches instead of refusing the ray, so
+		//            nothing writes this. Reading it again means the cap was
+		//            undone.
 		// 0.38       written, and the ray marched its whole length and hit nothing
 		//            (exit 4) - the ordinary miss, and the one the sky fills
 		// 0.5 .. 1.0 written, and the trace hit; brighter means farther, so a

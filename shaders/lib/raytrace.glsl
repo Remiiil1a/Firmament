@@ -393,6 +393,28 @@ bool Raytrace(
 // bound does to a reflection that is real.
 #define SCREEN_BEHIND_THICKNESS 1.0
 
+// The furthest this trace will follow a ray, in metres.
+//
+// BATCH 940. This is not a quality knob and it is not the far plane: it is the
+// number the trace used to refuse to run past. `maxT` comes from three solves -
+// the left/right edge, the top/bottom edge and the far plane - and a ray that
+// leaves the window on none of them has no bound at all, which arrives here as
+// 1.0e30. Marching to THAT would multiply the clip coordinates by a number that
+// large and lose every digit worth having, so the trace used to return early and
+// call it a miss.
+//
+// The author's readout (batch 939) showed what that cost. The white rims in the
+// wet reflection decode to exit 3, which is that early return, and
+// `PBR_SSR_STEPS` at 48 changed nothing because those pixels never took a step.
+// A bound that could not be found is a reason to cap the ray, not a reason to
+// throw the ray away: the ladder below places its samples by SCREEN coordinate,
+// so what it needs is a finite bound, not a small one.
+//
+// A million metres is the old threshold, unchanged, and that is deliberate - every
+// ray that used to be refused now gets exactly the bound it was refused for, and
+// every ray that used to work keeps the bound it already had.
+#define SCREEN_TRACE_MAX_METRES 1.0e6
+
 // Where a projected coordinate leaves the [-1, 1] box, along a ray.
 //
 // The coordinate is (a + t * da) / (w + t * dw) - the projection's own
@@ -528,6 +550,8 @@ bool ScreenSpaceRaytrace(
 	// Why the trace stopped, for the debug readout
 	// (batch 939): 0 hit, 1 behind the camera, 2 no forward length,
 	// 3 no edge and no far plane, 4 marched the length and found nothing.
+	// (batch 940 caps that bound instead of refusing the ray, so 3 is no longer
+	// written: a 0.30 in the readout now means the cap was undone.)
 	out float exitReason
 ) {
 	exitReason = 4.0;
@@ -583,13 +607,35 @@ bool ScreenSpaceRaytrace(
 		return false;
 	}
 
-	// Nothing in a world is a million blocks away, and a bound that far out
-	// means the solve above found no edge and no far plane for this ray at all.
-	// Marching to it would multiply the clip coordinates by a number that large
-	// and lose every digit worth having.
-	if (maxT > 1.0e6) {
-		exitReason = 3.0;
-		return false;
+	// Nothing in a world is a million blocks away, and a bound that far out means
+	// the solve above found no edge and no far plane for this ray at all. Marching
+	// to it would multiply the clip coordinates by a number that large and lose
+	// every digit worth having - so it is capped here instead of being used.
+	//
+	// ⚠️ BATCH 940: CAPPED, NOT REFUSED, AND THAT IS THE WHOLE BATCH.
+	//
+	// This used to be `exitReason = 3.0; return false;`, and the author's own
+	// readout decoded the white rims in the wet reflection to exactly that code
+	// (#50ba95 - see PROGRESS.md, "白边的成因"). Those pixels took no
+	// step at all, which is why a larger step budget never touched them.
+	//
+	// Neither the edge solve nor the far plane solve comes up with a number here,
+	// and both reasons are properties of the projection rather than of the scene:
+	//
+	// - the far plane's solve is `(startClip.w - startClip.z) /
+	//   (directionClip.z - directionClip.w)`, and that denominator is the
+	//   projection's z row with its w row taken off it. Far enough from the near
+	//   plane, the two rows round to the same float and the denominator is exactly
+	//   zero - the far plane is then at infinity for this solve, for every ray.
+	// - a ray whose screen path stays inside the window has no edge to leave. It
+	//   converges on its vanishing point, which is not a place at any finite
+	//   parameter.
+	//
+	// Neither of those says anything about whether the ray meets something on the
+	// way, which is what the march below answers by sampling the screen. The cap
+	// keeps the clip arithmetic finite and the ladder does the rest.
+	if (maxT > SCREEN_TRACE_MAX_METRES) {
+		maxT = SCREEN_TRACE_MAX_METRES;
 	}
 
 	vec4 endClip = startClip + directionClip * maxT;
