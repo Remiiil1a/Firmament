@@ -1581,6 +1581,16 @@ void main() {
 
 	vec4 raw = vec4(scatter, absorbance);
 
+	// ⚠️ A NON-FINITE STEP MUST NOT REACH THE HISTORY (batch 931). A lightning strike was putting an
+	// inf/NaN through this march, and the temporal denoise then smeared it across the frame as the
+	// black patches the author photographed. The idiom is the pack's own - `!(x < big)` is true for
+	// both NaN and infinity, where `isnan`/`isinf` are not available in every profile this file is
+	// built for - and the replacement is "no fog", which is the only answer that cannot be worse.
+	if (!(dot(scatter, scatter) < 1.0e18) || !(absorbance < 1.0e6)) {
+		scatter = vec3(0.0);
+		absorbance = 1.0;
+	}
+
 	// TEMPORAL DENOISE BEGIN
 
 	// What the march made, before the denoise touches it. Kept apart rather than

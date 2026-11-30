@@ -422,7 +422,12 @@ vec3 VolumetricFogTint() {
 //
 // On the Overworld only. Neither the Nether nor the End has weather, and underwater has a
 // density of its own that deliberately follows neither.
-#define RAIN_FOG_DENSITY 0.010 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
+// ⚠️ SHIPS AT ZERO SINCE BATCH 931, BY THE AUTHORS DECISION.
+// The rain medium was the one place the three defects of b928-b930 all lived: it could not be
+// kept from whitening terrain, it drew over the player, and a lightning strike sent a
+// non-finite value through it. The medium below (time of day, cave-faded) is the volumetric fog
+// that stays. The plumbing is intact, so a non-zero slider brings the rain fog back.
+#define RAIN_FOG_DENSITY 0.0 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 
 // The mist that lies on the ground while it rains: the second medium inside this one
 // (batch 892).
@@ -458,7 +463,9 @@ vec3 VolumetricFogTint() {
 // frame-to-frame change when the wind moves it.
 //
 // 0.0 switches the mist off and leaves the fog exactly as b891 shipped it.
-#define RAIN_MIST 0.04 // [0.0 0.02 0.04 0.06 0.08 0.10 0.14 0.18 0.25]
+// Also zero since b931, for the same reasons (see RAIN_FOG_DENSITY above). The mists own
+// height band, noise and brightness stand-ins are all still here.
+#define RAIN_MIST 0.0 // [0.0 0.02 0.04 0.06 0.08 0.10 0.14 0.18 0.25]
 
 // How much the mist churns rather than slides, 0 to 1 (batch 892).
 //
