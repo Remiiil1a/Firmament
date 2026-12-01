@@ -262,7 +262,25 @@
 			// shape at dawn, which is visible on a long session.
 			//
 			// The two directions differ so that it does not simply slide.
-			float nebulaClock = float(worldTime) + float(worldDay) * 24000.0;
+			//
+			// ⚠️ AND THE TICK OF THE DAY IS NOT ALWAYS OURS TO READ (b942, undoing the half of
+			// b938 that broke Voxy). b938 took the `EXTERNALLY_DEFINED_UNIFORMS` stub out of the
+			// test above so that a Voxy build gets a real nebula instead of zero - correct - but
+			// that also put this line back into Voxy's translation unit, and the patch is handed
+			// the names in voxy.json, which lists `worldDay` and NOT `worldTime`. The author's log
+			// is the name being refused, twice, once per Voxy program:
+			//
+			//   0(10558) : error C1503: undefined variable "worldTime"
+			//
+			// and Voxy then fell back to its own pipeline. The DAY is enough on its own: the drift
+			// is a slow wander, so losing the intra-day part costs a nebula that moves between one
+			// in-game day and the next rather than smoothly within a night - which is what the
+			// clouds already accept on the same path (environment/clouds/cloud_density.glsl).
+			#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+				float nebulaClock = float(worldDay) * 24000.0;
+			#else
+				float nebulaClock = float(worldTime) + float(worldDay) * 24000.0;
+			#endif
 			p += vec2(
 				nebulaClock * NEBULA_DRIFT_SPEED,
 				nebulaClock * NEBULA_DRIFT_SPEED * 0.6);

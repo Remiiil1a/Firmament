@@ -250,8 +250,25 @@ void voxy_emitFragment(VoxyFragmentParameters parameters) {
 	// wetting block in lit.fsh does not compile at all, and the author saw near terrain darken in
 	// rain while the far terrain did not. Only the darkening is honest here: there is no roughness
 	// to lower and no material for a reflection to describe, so this does not pretend to gloss.
+	//
+	// ⚠️ AND NOT ON WATER (batch 942). b936 wrote this once, outside the variant test, so the
+	// translucent program - which draws the LOD's water, ice and glass - ran it too, on top of the
+	// whole TranslucentLighting result. That is not what the sample program does: lit.fsh applies
+	// the same factor to the surface's LIGHTING, inside diffuse.glsl, before TranslucentLighting
+	// adds a reflection on top (`diffuse.glsl:1210` and `:1410`). Applying it afterwards darkens
+	// the reflection as well, so the LOD's water went 45% darker in rain while the near water only
+	// lost its diffuse - the author's question was exactly this, and it is water's REFLECTION that
+	// is the visible part of a water surface. Water is not a wet surface either way.
 	#if defined(PBR_RAIN_WETTING)
-		fragmentColor.rgb *= 1.0 - PbrRainWetAmount(skyLight) * PBR_RAIN_WET_DARKENING;
+		float voxyWetDarkening =
+			PbrRainWetAmount(skyLight) * PBR_RAIN_WET_DARKENING;
+		#if defined(TRANSLUCENT)
+			if (materialID != WATER) {
+				fragmentColor.rgb *= 1.0 - voxyWetDarkening;
+			}
+		#else
+			fragmentColor.rgb *= 1.0 - voxyWetDarkening;
+		#endif
 	#endif
 
 	out0 = fragmentColor;
