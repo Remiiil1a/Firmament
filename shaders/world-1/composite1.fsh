@@ -917,6 +917,11 @@ void main() {
 		//            undone.
 		// 0.38       written, and the ray marched its whole length and hit nothing
 		//            (exit 4) - the ordinary miss, and the one the sky fills
+		// 0.40 .. 0.475 a HIT, but not from a crossing: the ray only went BEHIND
+		//            something within reach of the silhouette fill (exit 6, batch
+		//            941). Brighter still means farther, 0.40 at nought blocks and
+		//            0.475 at three. This is the value that separates "the ray met
+		//            the surface" from "the ray was merely beside it".
 		// 0.5 .. 1.0 written, and the trace hit; brighter means farther, so a
 		// very dim hit is something a few centimetres away
 		//
@@ -930,9 +935,21 @@ void main() {
 
 		float readBlue = readWritten;
 		if (readWritten > 0.5) {
-			readBlue = reflectionHit
-				? clamp(0.5 + reflectionHitDistance * 0.125, 0.5, 1.0)
-				: 0.06 + 0.08 * reflectionMissReason;
+			if (!reflectionHit) {
+				readBlue = 0.06 + 0.08 * reflectionMissReason;
+			} else if (reflectionMissReason > 5.5) {
+				// ⚠️ BATCH 941: A HIT FROM THE SILHOUETTE FILL, DRAWN IN THE GAP.
+				//
+				// The fill at the end of ScreenSpaceRaytrace returns true for a surface the ray
+				// only passed BEHIND, and until this batch that painted the same bright blue as a
+				// real crossing. The author's rim read `#50bac8` (blue 0.578, a hit at 0.6 blocks)
+				// and 0.6 blocks is exactly the distance of the first forward surface at a
+				// silhouette - which is what this fill finds. The two kinds had to be told apart
+				// before deciding which one to fix.
+				readBlue = 0.40 + 0.025 * reflectionHitDistance;
+			} else {
+				readBlue = clamp(0.5 + reflectionHitDistance * 0.125, 0.5, 1.0);
+			}
 		}
 
 		// Straight to the colour output, and the resolve below is skipped: a

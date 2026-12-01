@@ -368,6 +368,36 @@ vec3 PbrVisibleNormal(
 // change with the field of view.
 #define PBR_SSR_BLUR_MIN_CONE_PIXELS 24.0
 
+// How much of a reflection survives when the trace only found something BESIDE the ray.
+//
+// ⚠️ BATCH 941. THIS IS A MASK, AND THAT IS THE POINT.
+//
+// A screen-space reflection cannot see what is not on the screen. A ray leaving a wet floor at
+// a grazing angle will, on some pixels, come back with a surface it merely went BEHIND - the
+// silhouette fill at the end of ScreenSpaceRaytrace, exit 6 - and on others with nothing at
+// all. Both are answered with sky, and both look like a rim of sky standing where a wall's
+// mirror image should be.
+//
+// All three packs have that region and none of them closes it. Bliss paints its rainy sky as a
+// flat colour and then crushes whatever comes back by F0 (`mix(DarkenedDiffuseLighting,
+// specularReflections, F0)`, lib/specular.glsl:428, F0 = 0.02 for water); Sundial fogs a
+// reflection that hit sky over 1600 m towards a quarter of the sky (`Composite0.frag:282-283`).
+// They lower the volume. So does this.
+//
+// What it damps is the one answer that is certainly wrong - a hit the ray never crossed. The
+// surface a ray was merely beside is not what the ray would have met, and drawing it at full
+// strength is what the rim is: the author's readout put it at 0.62 blocks, which is the fill
+// answering with the floor it left from. A sixth of the reflection still reads as wet and can
+// no longer read as a mirror of something that is not there.
+//
+// MISSES ARE NOT TOUCHED, deliberately: a reflection with no answer at all is the sky, which is
+// exactly what a wet floor under open sky is supposed to show, and damping that would take the
+// sky out of every surface that legitimately reflects it.
+//
+// The knob, if the author wants a different volume: this number. 0.0 removes a fill hit
+// entirely, 1.0 restores the behaviour before batch 941.
+#define PBR_SSR_FILL_CONFIDENCE 0.15
+
 // The highest mip level the reflection may be sampled at.
 //
 // Bliss uses 6.0 (lib/specular.glsl:213). A level is a halving of resolution, so

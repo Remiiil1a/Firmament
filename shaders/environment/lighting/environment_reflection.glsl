@@ -199,6 +199,16 @@ vec3 EnvironmentReflection(
 		float metalID = reflectance.a * 255.0;
 		float metalness = step(0.5, metalID);
 
+		// ⚠️ BATCH 941: HOW MUCH OF THIS REFLECTION SURVIVES THE TRACE'S OWN HONESTY.
+		//
+		// Declared here rather than where it is computed, because the weight it multiplies is
+		// set far below the trace loop - and a name declared in a sibling block and read after
+		// it is the shape of the C1503 this project's harness exists to catch.
+		//
+		// 1.0 unless the pixel's cone came back with surfaces the ray never crossed; see
+		// PBR_SSR_FILL_CONFIDENCE in reflections.glsl for why that is a mask and not a repair.
+		float traceConfidence = 1.0;
+
 		if (!PbrReflectionPossible(worldNormal, roughness, f0)) {
 			reflectionWeightOut = vec3(0.0);
 
@@ -503,6 +513,7 @@ vec3 EnvironmentReflection(
 				vec3 tracedSum = vec3(0.0);
 				float tracedDistanceSum = 0.0;
 				float tracedHits = 0.0;
+				float tracedFillHits = 0.0;
 
 				for (int sampleIndex = 0; sampleIndex < reflectionSamples; sampleIndex++) {
 					#ifdef PBR_ROUGH_REFLECTION
@@ -537,6 +548,12 @@ vec3 EnvironmentReflection(
 					reflectionMissReasonOut = traceExit;
 
 					if (sampled) {
+						// A hit the ray only went BESIDE rather than through - the silhouette fill,
+						// exit 6 (batch 941). Counted rather than weighed per sample, because the
+						// weight the reflection is composited with is one number for the whole cone.
+						if (traceExit > 5.5) {
+							tracedFillHits += 1.0;
+						}
 						tracedSum += textureLod(
 							colortex4,
 							hitPos,
@@ -550,6 +567,14 @@ vec3 EnvironmentReflection(
 				if (tracedHits > 0.0) {
 					reflectionHitOut = true;
 					reflectionHitDistanceOut = tracedDistanceSum / tracedHits;
+
+					// The share of this pixel's cone that came back with something the ray never
+					// crossed, and the mask that follows from it. A pixel whose samples all crossed
+					// keeps 1.0 and is untouched by batch 941.
+					traceConfidence = mix(
+						1.0,
+						PBR_SSR_FILL_CONFIDENCE,
+						tracedFillHits / tracedHits);
 
 					// The edge and hand fades are per HIT, not per pixel, so they
 					// are applied to each sample before it is summed. They are
@@ -694,7 +719,9 @@ vec3 EnvironmentReflection(
 		vec3 weight = strength
 			* PbrReflectionFresnel(f0, PbrMetalF82(metalID), NdotV, roughness)
 			* reflectionWeight
-			* environmentPresent;
+			* environmentPresent
+			// The mask from batch 941: what the trace only went beside is drawn quiet.
+			* traceConfidence;
 		reflectionWeightOut = clamp(weight, vec3(0.0), vec3(1.0));
 
 		return reflectionWeightOut * environment;

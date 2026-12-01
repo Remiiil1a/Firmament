@@ -552,6 +552,8 @@ bool ScreenSpaceRaytrace(
 	// 3 no edge and no far plane, 4 marched the length and found nothing.
 	// (batch 940 caps that bound instead of refusing the ray, so 3 is no longer
 	// written: a 0.30 in the readout now means the cap was undone.)
+	// (batch 941: 6 is a hit too - the one from the silhouette fallback at the
+	// end of the function, where the ray only went BEHIND something. See there.)
 	out float exitReason
 ) {
 	exitReason = 4.0;
@@ -928,33 +930,48 @@ bool ScreenSpaceRaytrace(
 
 		hitPos = behindScreen;
 		hitViewPos = behindHomogeneous.xyz / behindHomogeneous.w;
-		exitReason = 0.0;
+		// ⚠️ BATCH 941: THIS HIT IS A DIFFERENT KIND OF HIT, AND THE READOUT NOW SAYS SO.
+		//
+		// Everything above this line found a surface the ray CROSSED: a sample in front of it and
+		// the next one behind, bisected between them. What this branch returns instead is a surface
+		// the ray only passed BEHIND - the silhouette fill, which exists because a ray leaving a
+		// fragment at a grazing angle goes behind everything nearer than itself and finds nothing on
+		// screen. It is a hit by return value and not by crossing, and until batch 941 the debug
+		// readout could not tell the two apart: both said `0.0` and both painted the same bright
+		// blue.
+		//
+		// That mattered when the author's rim readout came back as a hit at about 0.6 blocks after
+		// batch 940 un-refused those rays (PROGRESS.md, "白边的成因与修法"): 0.6 m is exactly the
+		// distance of the FIRST forward surface at a silhouette, which is what a crossing looks like
+		// and also what this fill looks like. One of the two is a wrong answer being painted into a
+		// reflection and the other is a right one, so they cannot keep sharing a colour.
+		exitReason = 6.0;
 		return true;
 	}
 
 	return false;
-}
-
-// ⚠️ THE OLD SIGNATURE IS KEPT AS AN OVERLOAD (batch 939), AND IT HAS TO SIT AFTER THE ONE IT
-// CALLS. GLSL resolves overloads against what has been declared at the point of use, so the same
-// block placed above the ten-argument definition calls a function that does not exist yet - which
-// is exactly the error the chain reported. The water program's three calls do not want the exit
-// reason, and an overload says that better than three dummy locals would.
-bool ScreenSpaceRaytrace(
-	sampler2D depthBuffer,
-	mat4 gbufferProjection,
-	mat4 gbufferProjectionInverse,
-	vec3 viewPos,
-	vec3 reflectDirection,
-	vec2 windowToNdc,
-	float dither,
-	out vec2 hitPos,
-	out vec3 hitViewPos
-) {
-	float unusedExitReason;
-
-	return ScreenSpaceRaytrace(
-		depthBuffer, gbufferProjection, gbufferProjectionInverse,
-		viewPos, reflectDirection, windowToNdc, dither,
-		hitPos, hitViewPos, unusedExitReason);
-}
+}
+
+// ⚠️ THE OLD SIGNATURE IS KEPT AS AN OVERLOAD (batch 939), AND IT HAS TO SIT AFTER THE ONE IT
+// CALLS. GLSL resolves overloads against what has been declared at the point of use, so the same
+// block placed above the ten-argument definition calls a function that does not exist yet - which
+// is exactly the error the chain reported. The water program's three calls do not want the exit
+// reason, and an overload says that better than three dummy locals would.
+bool ScreenSpaceRaytrace(
+	sampler2D depthBuffer,
+	mat4 gbufferProjection,
+	mat4 gbufferProjectionInverse,
+	vec3 viewPos,
+	vec3 reflectDirection,
+	vec2 windowToNdc,
+	float dither,
+	out vec2 hitPos,
+	out vec3 hitViewPos
+) {
+	float unusedExitReason;
+
+	return ScreenSpaceRaytrace(
+		depthBuffer, gbufferProjection, gbufferProjectionInverse,
+		viewPos, reflectDirection, windowToNdc, dither,
+		hitPos, hitViewPos, unusedExitReason);
+}
