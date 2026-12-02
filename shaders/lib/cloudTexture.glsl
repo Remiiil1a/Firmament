@@ -147,7 +147,7 @@ float CloudDetailPixel(vec3 worldPos, float cellSize) {
 // batch 859 got wrong when it deleted the octave options - see the note in
 // environment/clouds/cloud_shape.glsl.
 //
-// EACH OCTAVE DOES FOUR THINGS TO THE COORDINATE, and each one is load-bearing:
+// EACH OCTAVE DOES THREE THINGS TO THE COORDINATE, and each one is load-bearing:
 //
 //   scaled up     `position = -position * scale` - finer along all THREE axes. Finer
 //                 along y is what fixed the vertical structure: the reads differ
@@ -160,29 +160,10 @@ float CloudDetailPixel(vec3 worldPos, float cellSize) {
 //                 has been shifted a quarter of its own period, but any rotation that
 //                 is not a multiple of 90 degrees maps it onto a different one. Three
 //                 lattices at different angles share no translation symmetry at all.
-//   turned again  a FULL three-axis rotation, one per octave (batch 944). The bullet
-//                 above only turns x against z, so every octave kept its layers exactly
-//                 horizontal and the three angles were one lattice family seen three
-//                 ways. Collinear cell faces then line up across the whole tile, which
-//                 is a band 19,232 blocks long at 45/135 degrees - measured, and in the
-//                 normals rather than the density, which is why every density-based
-//                 criterion missed it for so long. With the second turn the longest band
-//                 is 13,152. It does not remove it: a field that is a pure function of
-//                 position, sampled on a lattice that repeats, has collinear faces by
-//                 construction. This is a third off, not a cure.
 //
-// NOTE: THE TWIST IS ADVANCED BY COMPLEX MULTIPLICATION, not by a sin and a cos per
-// octave: two transcendentals per CALL rather than two per octave. The increments are
-// `twist, 2*twist, 3*twist...` and multiplying by (cos twist, sin twist) walks them.
-//
-// ⚠️ THE TWIST IS NOW APPLIED TO THE COORDINATE RATHER THAN TO A COPY (batch 944), which
-// the full rotation forces: two turns about one axis commute with each other and with the
-// octave step's scalar `-scale`, but a turn about x does not commute with a turn about y,
-// so the shipped "carry the cumulative angle and apply it to an untouched position" only
-// worked while every turn shared an axis. The instrument
-// (Firmament-Programs/cloudfield/pw.py::shape_octaves) has always compounded both turns
-// into one running coordinate, and this loop now does the same thing in the same order,
-// which is what makes the measured band length and the coverage table apply here.
+// NOTE: THE ROTATION IS ADVANCED BY COMPLEX MULTIPLICATION, not by a sin and a cos per
+// octave: two transcendentals per CALL rather than two per octave. The angles are
+// `twist, 2*twist, 3*twist...`, and multiplying by (cos twist, sin twist) walks them.
 //
 // NOTE: THE SUM IS NORMALISED BY ITS WEIGHT SUM. Without it the field would span 0 to
 // about 1.65 and every threshold downstream, including the coverage option, would mean
@@ -208,33 +189,6 @@ float CloudDetailPixel(vec3 worldPos, float cellSize) {
 const float CLOUD_READ_Y_OFFSET = 300.0;
 const float CLOUD_READ_FIRST_OCTAVE_Y = 2.0;
 
-// One full three-axis rotation per octave (batch 944).
-//
-// Each matrix is Rz(a) * Ry(b) * Rx(c) for the instrument's own angles
-// ((0.41, 1.27, 0.93), (1.13, 0.37, 2.11), (0.77, 2.05, 0.29)), so a read turns x into y,
-// then y into z, then x into y again - three DIFFERENT axes per octave, which is the whole
-// point: the shipped loop only ever turned about the vertical, leaving y untouched.
-//
-// ⚠️ WRITTEN IN COLUMNS, because that is the order GLSL's mat3(...) constructor reads its
-// arguments in. Transposing these three literals turns every octave by the INVERSE of what
-// the instrument measures - still a proper rotation, still a shorter band, but a different
-// field, and then the coverage table no longer describes what ships. If they are ever
-// regenerated, regenerate them with the instrument's _rotate3 and keep the same order.
-const mat3 CLOUD_OCTAVE_ROTATION[3] = mat3[3](
-	// octave 0
-	mat3( 0.177127,  0.237505, -0.955101,
-	     -0.507580,  0.853472,  0.118100,
-	      0.843202,  0.463871,  0.271725),
-	// octave 1
-	mat3(-0.478706,  0.800047, -0.361615,
-	     -0.534049,  0.061577,  0.843208,
-	      0.696873,  0.596769,  0.397787),
-	// octave 2
-	mat3(-0.441820, -0.131845, -0.887362,
-	      0.386642,  0.864573, -0.320969,
-	      0.809508, -0.484902, -0.331009)
-);
-
 float CloudShapeOctaves(vec3 worldPos, float cellSize, int octaves,
 	float octaveScale, float octaveFade, float twist) {
 	float total = 0.0;
@@ -244,17 +198,22 @@ float CloudShapeOctaves(vec3 worldPos, float cellSize, int octaves,
 	float twistCos = cos(twist);
 	float twistSin = sin(twist);
 
-	// ⚠️ THE INCREMENT GROWS, AND THAT IS THE SIXTH THING THE PORT CHANGED. The instrument
-	// applies twist, then 2*twist, then 3*twist ON TOP OF WHAT IS ALREADY ROTATED. The whole
-	// reason the twist breaks the repeat is that the three reads point in three unrelated
-	// directions, and 0.61 / 1.22 / 1.83 are evenly spaced - a lattice rotated by a constant
-	// step is still a lattice.
+	// The first octave is rotated as well: it carries most of the weight, so leaving
+	// it axis aligned would leave its own lattice repeating with the field behind it.
+	float cosA = twistCos;
+	float sinA = twistSin;
+
+	// ⚠️ THE ANGLE INCREMENT GROWS, AND THAT IS THE SIXTH THING THE PORT CHANGED. The
+	// instrument applies twist, then 2*twist, then 3*twist ON TOP OF WHAT IS ALREADY
+	// ROTATED, so its cumulative angles are 0.61, 1.83 and 3.66 radians at the shipped
+	// twist. This loop used to rotate by twist every time, giving 0.61, 1.22 and 1.83.
+	// The difference matters: the whole reason the twist breaks the repeat is that the
+	// three reads point in three unrelated directions, and 0.61 / 1.22 / 1.83 are evenly
+	// spaced - a lattice rotated by a constant step is still a lattice.
 	//
-	// NOTE: STILL TWO TRANSCENDENTALS PER CALL, not two per octave. The increment is rotated
-	// by twist each iteration, so walking it is four multiplies and no sin or cos.
-	//
-	// The first octave is turned as well: it carries most of the weight, so leaving it axis
-	// aligned would leave its own lattice repeating with the field behind it.
+	// NOTE: STILL TWO TRANSCENDENTALS PER CALL, not two per octave. `step` is rotated by
+	// twist each iteration and `cosA/sinA` accumulate it, so the exponentiation is four
+	// multiplies and no sin or cos.
 	float stepCos = twistCos;
 	float stepSin = twistSin;
 
@@ -265,23 +224,14 @@ float CloudShapeOctaves(vec3 worldPos, float cellSize, int octaves,
 	vec3 position = vec3(worldPos.x, worldPos.z, worldPos.y + CLOUD_READ_Y_OFFSET);
 
 	for (int octave = 0; octave < octaves; octave++) {
-		// NOTE: THE TWIST MIXES THE FIRST TWO COMPONENTS because the vertical axis is the
-		// third one here. It is still a rotation about the world's vertical axis.
-		position = vec3(
-			position.x * stepCos - position.y * stepSin,
-			position.x * stepSin + position.y * stepCos,
+		// NOTE: THE ROTATION MIXES THE FIRST TWO COMPONENTS because the vertical axis is
+		// the third one here. It is still a rotation about the world's vertical axis.
+		vec3 turned = vec3(position.x * cosA - position.y * sinA,
+			position.x * sinA + position.y * cosA,
 			position.z);
 
-		// ⚠️ AND THEN A FULL THREE-AXIS ROTATION, ONE PER OCTAVE (batch 944). See the note on
-		// CLOUD_OCTAVE_ROTATION above: without it every octave's lattice kept its layers exactly
-		// horizontal and the three twist angles were one lattice family turned three ways, so
-		// collinear cell faces lined up into a 19,232-block band across the tile. The modulus is
-		// the instrument's: it reuses the three matrices for any octave count rather than
-		// indexing past the end.
-		position = CLOUD_OCTAVE_ROTATION[octave % 3] * position;
-
 		float sharp = (octave == 0) ? CLOUD_READ_FIRST_OCTAVE_Y : 1.0;
-		vec3 sampled = vec3(position.x, position.y, position.z * sharp);
+		vec3 sampled = vec3(turned.x, turned.y, turned.z * sharp);
 
 		total += CloudShapePixel(sampled, cellSize) * weight;
 		weightSum += weight;
@@ -289,10 +239,14 @@ float CloudShapeOctaves(vec3 worldPos, float cellSize, int octaves,
 		position = -position * octaveScale;
 		weight *= octaveFade;
 
-		// The increment grows by one twist: rotating it by twist is the complex multiplication.
+		// The increment grows by one twist, then the angle accumulates it.
 		float grewCos = stepCos * twistCos - stepSin * twistSin;
 		stepSin = stepCos * twistSin + stepSin * twistCos;
 		stepCos = grewCos;
+
+		float nextCos = cosA * stepCos - sinA * stepSin;
+		sinA = cosA * stepSin + sinA * stepCos;
+		cosA = nextCos;
 	}
 
 	// A zero count would otherwise divide by zero; the caller's option starts at 1.
