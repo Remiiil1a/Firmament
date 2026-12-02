@@ -821,6 +821,9 @@ void main() {
 			reflectionViewPos,
 			texelFetch(colortex2, pixel, 0).r,
 			seenThrough,
+			// Whether this pixel may take the wet share: 0 for entities, 1 for everything else
+			// (batch 943, written in lit.fsh at the gl_FragData[1] write).
+			texelFetch(colortex2, pixel, 0).a,
 			reflectionWeight,
 			reflectionHit,
 			reflectionHitDistance,

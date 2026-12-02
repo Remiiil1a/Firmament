@@ -139,6 +139,9 @@ vec3 EnvironmentReflection(
 	vec3 viewPos,
 	float skyLight,
 	bool seenThrough,
+	// Whether the rain's wet share may touch this pixel at all, read from colortex2.a (batch 943).
+	// Entities write 0: a sprite is not a wet surface, and the share is blind to material.
+	float wetShareAllowed,
 	out vec3 reflectionWeightOut,
 	out bool reflectionHitOut,
 	out float reflectionHitDistanceOut,
@@ -228,7 +231,7 @@ vec3 EnvironmentReflection(
 		// zero for it (see the note on PbrReflectionSmoothness). This is the same function the
 		// crude ambient term steps back by, which is what stops a wet pixel taking the same
 		// environment twice.
-		float reflectionWeight = PbrReflectionWeight(roughness, metalness, skyLight);
+		float reflectionWeight = PbrReflectionWeight(roughness, metalness, skyLight, wetShareAllowed);
 
 		if (reflectionWeight <= 1.0e-4) {
 			reflectionWeightOut = vec3(0.0);

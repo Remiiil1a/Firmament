@@ -1894,30 +1894,21 @@ void main() {
 			reflectionF0 = pbr.f0;
 			reflectionMetalID = pbr.metalID;
 
-			// ⚠️ ENTITY GEOMETRY CARRIES NO MATERIAL THE DEFERRED REFLECTION CAN USE (batch 934).
+			// ⚠️ ENTITY MATERIAL IS BACK (batch 943, undoing b934's fix by moving it).
 			//
-			// This is the same shape as the TRANSLUCENT case below and for the same reason: these
-			// pixels have nothing a reflection can describe. What made it visible is b927's wet
-			// share, and the chain is short:
+			// b934 found the real cause of the black sprites and fixed it in the wrong place: a
+			// lightning bolt and a charged creeper's aura are FULLBRIGHT, `PbrWetReflectionWeight`
+			// is a function of the sky light ALONE, so they earned the whole wet share - 0.75 -
+			// and composite1's `resolved * (1 - weight) + reflection` removed three quarters of
+			// the sprite. The fix was to neutralise the material here, which stopped it by
+			// stopping every entity from reflecting anything at all - the author's report is that
+			// entity screen-space reflections went quietly dead, since a mob drawn with a real
+			// labPBR material now has roughness 1 and no reflectance.
 			//
-			//   PbrWetReflectionWeight is a function of SKY LIGHT ALONE (pbr.glsl), and a
-			//   lightning bolt and a charged creeper's aura are FULLBRIGHT, so they earn the whole
-			//   share - 0.75 - with no material test anywhere. composite1 then does
-			//   `resolved * (1 - weight) + reflection`, and what it puts back there is a
-			//   reflection of a surface that does not exist: three quarters of the sprite is
-			//   removed and nothing replaces it, in the sprite's exact shape.
-			//
-			// ⚠️ AND IT WAS NEVER A NaN. b931, b932 and b933 all hunted a non-finite value -
-			// b931 in the fog buffer, b932 at the composite, b933 by stopping the entity from being
-			// wetted - and all three were irrelevant, because the number is perfectly finite and
-			// never depends on the entity's roughness. The dry gate is exactly zero for a
-			// default-material surface (roughness 0.5 against a threshold of 0.9), which is why the
-			// defect only exists with the option on and only on full-bright pixels.
-			#if defined(MIX_ENTITY_COLOR)
-				reflectionRoughness = 1.0;
-				reflectionF0 = vec3(0.0);
-				reflectionMetalID = 0.0;
-			#endif
+			// The share is now switched off per pixel instead of per program: lit.fsh writes
+			// `MIX_ENTITY_COLOR ? 0.0 : 1.0` into colortex2.a, composite1 hands it back in, and
+			// `PbrReflectionWeight` multiplies the wet share by it (batch 943). So a sprite keeps
+			// its colour and a metal-carrying mob reflects again.
 
 			// Surfaces drawn by the translucent pass have their own reflection
 			// path in TranslucentLighting, which reflects the world as well as
@@ -2835,7 +2826,15 @@ void main() {
 		skyLight,
 		materialID == WATER ? 1.0 : 0.0,
 		float(materialID) / 255.0,
-		0.0);
+		// ⚠️ "MAY THIS PIXEL TAKE THE RAIN'S WET SHARE" (batch 943). Written as a hard zero until
+		// there was anything to put here; the reader is PbrReflectionWeight's fourth argument, by
+		// way of composite1. An entity answers no - see the note at the reflection material above.
+		#if defined(MIX_ENTITY_COLOR)
+			0.0
+		#else
+			1.0
+		#endif
+	);
 
 	gl_FragData[2] = vec4(emitterColor, 1.0);
 

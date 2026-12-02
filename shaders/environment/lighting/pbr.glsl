@@ -1126,7 +1126,25 @@ float PbrWetReflectionWeight(float skyLight) {
 // one of them learned about wetness, a wet surface would take the environment twice and read
 // as milk. The probe's table C prints exactly that difference - it is 0.500 when the two
 // disagree and 0.000 when they share this function.
-float PbrReflectionWeight(float roughness, float metalness, float skyLight) {
+//
+// ⚠️ A FOURTH ARGUMENT: MAY THIS PIXEL TAKE THE WET SHARE AT ALL (batch 943).
+//
+// The wet share is a function of the sky light ALONE, which is why it is the one term here that
+// is not about the material - and why b934 had to switch entity material off outright to stop
+// full-bright sprites (a bolt, a charged creeper's aura) from losing three quarters of themselves
+// to it. That switch also took away what the author asked for afterwards: an entity drawn with a
+// real labPBR material reflects like any other surface, and with the material neutered it never
+// could. The author's report is that entity reflections went quietly dead.
+//
+// So the share is now told whether the pixel may take it. lit.fsh writes the answer into
+// colortex2.a - a channel that was a hard zero because nothing had ever read it - and composite1
+// hands it back in. The three-argument form below is for the callers with no pixel to ask about.
+float PbrReflectionWeight(
+	float roughness,
+	float metalness,
+	float skyLight,
+	float wetShareAllowed
+) {
 	// ⚠️ THE DRY GATE IS FADED OUT BY RAIN AND THE WET SHARE IS NOT (batch 928). That is the
 	// author's "turn the specular reflections off when it rains" and "the wet ground should
 	// reflect more" answered in one expression: what rain takes away is the material's own
@@ -1137,7 +1155,16 @@ float PbrReflectionWeight(float roughness, float metalness, float skyLight) {
 	// (b932).
 	return clamp(max(
 		PbrReflectionSmoothness(roughness, metalness) * (1.0 - rainReflectionFade),
-		PbrWetReflectionWeight(skyLight)), 0.0, 1.0);
+		PbrWetReflectionWeight(skyLight) * wetShareAllowed), 0.0, 1.0);
+}
+
+// The same question for a caller that has no pixel to ask about: the crude ambient term inside
+// this file and the debug readout in composite1 both want the dry answer and the wet share both.
+//
+// ⚠️ AFTER THE DEFINITION IT CALLS. GLSL resolves an overload against what has been declared at
+// the point of use, which is the lesson batch 939 paid for in lib/raytrace.glsl.
+float PbrReflectionWeight(float roughness, float metalness, float skyLight) {
+	return PbrReflectionWeight(roughness, metalness, skyLight, 1.0);
 }
 
 

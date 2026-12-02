@@ -972,10 +972,20 @@ vec4 TranslucentLighting(
 				|| materialID == GLASS || materialID == STAINED_GLASS;
 		#endif
 
+		// ⚠️ HOW MUCH CLOUD IS IN FRONT OF THE REFLECTED SKY (batch 943). Kept rather than
+		// discarded, because the two discs below are added AFTER the cloud has been mixed into the
+		// sky - so a sun or a moon used to blaze through a solid overcast, while the same sky
+		// beside it was grey. All three cloud styles reach this one number: the panorama is filled
+		// by VolumetricClouds, which is the style switch's own function
+		// (environment/clouds/volumetric.glsl), and it is the same tile for the game's water, for
+		// Distant Horizons' water and for Voxy's - all three go through TranslucentLighting.
+		float cloudCover = 0.0;
+
 		if (cloudReflectionAllowed) {
 			vec4 cloudReflection = CloudReflectionSample(skyDirection);
 
 			skyReflection = mix(skyReflection, cloudReflection.rgb, cloudReflection.a);
+			cloudCover = cloudReflection.a;
 		}
 
 		#if !defined(EXTERNALLY_DEFINED_UNIFORMS)
@@ -1014,7 +1024,7 @@ vec4 TranslucentLighting(
 				skyReflection += SkyBodies(
 					(gbufferModelView * vec4(reflected, 0.0)).xyz,
 					normalize(sunPosition),
-					mat3(gbufferModelView)) * caveFade;
+					mat3(gbufferModelView)) * caveFade * (1.0 - cloudCover);
 			}
 		#else
 			// The patch's own program. It has neither the view matrix the
@@ -1038,8 +1048,10 @@ vec4 TranslucentLighting(
 				//
 				// And the same cave fade as the branch above (batch 597): the sun
 				// and moon should not be drawn into water that has no sky over it.
+				// And the same cloud cover (batch 943): the view matrix is the only thing this
+				// branch lacks, not the clouds.
 				skyReflection += SkyBodies(reflected, worldSunVector, mat3(1.0))
-					* caveFade;
+					* caveFade * (1.0 - cloudCover);
 			}
 		#endif
 

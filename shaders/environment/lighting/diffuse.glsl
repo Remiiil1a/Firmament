@@ -1207,8 +1207,16 @@ float DirectLighting(
 		// reduction just above is: a wet surface reflects more of its
 		// surroundings, not less, so the highlight must not be dimmed along with
 		// the diffuse light.
-		directLightStrength *= 1.0 - PbrWetnessDarkening(
-			pbr, fragment.skyLight, fragment.geometricNormal.y);
+		//
+		// ⚠️ AND NOT ON WATER (batch 943). Water is not a wet surface - it is the thing doing the
+		// wetting - and the share is a function of the sky light alone, so it was dimming the
+		// water's own diffuse by up to 45% in rain while its reflection only ever grows. The
+		// author's report is the LOD's water going darker than the near water: that half was the
+		// Voxy patch (fixed in b942), and this half is the near water, which still had it.
+		if (fragment.materialID != WATER) {
+			directLightStrength *= 1.0 - PbrWetnessDarkening(
+				pbr, fragment.skyLight, fragment.geometricNormal.y);
+		}
 	#endif
 
 	#if defined(PBR_SURFACE) && defined(PBR_SUBSURFACE)
@@ -1407,8 +1415,12 @@ vec3 DiffuseLightingImpl(
 		// the same reason it comes after the specular there: what is left of a
 		// wet surface is a sheen, so the reflection is the one thing that should
 		// not fade with it.
-		lighting *= 1.0 - PbrWetnessDarkening(
-			pbr, fragment.skyLight, fragment.geometricNormal.y);
+		//
+		// ⚠️ And not on water, for the same reason as the site above (batch 943).
+		if (fragment.materialID != WATER) {
+			lighting *= 1.0 - PbrWetnessDarkening(
+				pbr, fragment.skyLight, fragment.geometricNormal.y);
+		}
 	#endif
 
 	#if defined(PBR_SURFACE) && defined(PBR_SPECULAR) && defined(PBR_ENERGY_CONSERVATION)
