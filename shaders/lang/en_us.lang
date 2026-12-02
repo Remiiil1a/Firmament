@@ -479,7 +479,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 947]
+option.PBR_DEBUG=Material debug view [build 949]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1308,6 +1308,10 @@ option.RAIN_DROP_DEFLECTION=Rain drop deflection
 option.RAIN_DROP_DEFLECTION.comment=How far the drops lean, from straight down to about 45 degrees, along the same direction the rolling rain mist drifts on. The angle is nominal: the shear is a fixed lean height because this program does not know how tall the game's weather quads are, so read the slider as how far towards 45 degrees rather than as a protractor.
 option.RAIN_DROP_DEFLECTION_JITTER=Rain drop deflection variation
 option.RAIN_DROP_DEFLECTION_JITTER.comment=Each drop leans a little differently from the rest, by a tenth of the deflection angle either way. The variation is hashed from the drop's own position, so a drop keeps its angle from frame to frame instead of flickering. Snow is never affected by either of these.
+option.LIGHTNING_BOLT_LIGHT=Strike lighting
+option.LIGHTNING_BOLT_LIGHT.comment=How much light a bolt throws on the world around it: a column of glow at the strike and a splash where it lands, both of which fade with the strike itself. 0.0 keeps the bolt and the sky flash and lights nothing; 1.0 is the shipped value. Water and glass dim it the way they dim any other light.
+option.LIGHTNING_BOLT_GLOW=Bolt brightness
+option.LIGHTNING_BOLT_GLOW.comment=How bright the bolt itself is, now that the pack draws it. The game still supplies its shape; what changed is that it adds light instead of covering the sky with a grey column, so it blooms and the water below it dims it correctly. 1.0 is the shipped value, 0.0 leaves only the sky flash, and the brightness follows the strike's own pulse.
 option.LIGHTNING_FLASH=Lightning flash
 option.LIGHTNING_FLASH.comment=How bright a lightning strike is, on the sky and on everything the sky lights - the ground, the cloud deck and the rain mist. A strike lights the sky for about six frames rather than one: the bolt itself lasts two ticks, and what the eye reads is the afterglow. 0 turns the flash off; the bolt's own geometry is drawn by the game and is not affected by this setting.
 
