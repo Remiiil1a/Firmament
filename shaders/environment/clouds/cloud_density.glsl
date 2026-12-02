@@ -336,7 +336,7 @@ const float CLOUD_DETAIL_SPAN = 12800.0;
 // datum, because the field it is a threshold on was rebuilt. Solved by
 // Firmament-Programs/coverage_sweep.py and measured by edge_report.py and
 // profile_check.py.
-const float CLOUD_EDGE_BASE = 0.835;
+const float CLOUD_EDGE_BASE = 0.832;
 const float CLOUD_EDGE_COVERAGE_GAIN = 0.29;
 
 // ⚠️ HOW FAR THE WEATHER PUSHES THAT THRESHOLD DOWN IS NOW A PER-STYLE OPTION, not a
