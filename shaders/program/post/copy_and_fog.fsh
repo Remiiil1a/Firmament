@@ -200,6 +200,20 @@ uniform sampler2D colortex2;
 uniform sampler2D colortex0;
 uniform sampler2D depthtex1;
 
+// ⚠️ HOW MUCH LIGHT THE STRIKE THROWS (batch 949). The bolt itself is drawn by the pack's own
+// gbuffers_lightning (batch 948); what it never did was light anything. This is that half: a
+// column of light at the strike and a splash where it lands, added to the scene here because this
+// is the last pass where the colour is still opaque-only and depthtex1 still matches it pixel for
+// pixel - so the translucents blend over the lightning afterwards and water and glass dim it, which
+// is what they do to any other light.
+//
+// 0.0 turns the lighting off and leaves the bolt and the sky flash alone.
+#define LIGHTNING_BOLT_LIGHT 1.0 // [0.0 0.5 1.0 1.5 2.0]
+
+// The strike's position, in PLAYER SPACE: Iris hands over `bolt - unshifted camera`, so this is
+// comparable with the fragment's own player-space position and must NOT have cameraPosition added
+// to it (that one is shifted). See the note where it is used.
+uniform vec4 lightningBoltPosition;
 // The previous frame, resolved. The screen-space reflection traces against the
 // depth buffer below and reads the colour it finds here: this frame's own
 // colortex0 is being written by this very pass, so it cannot be sampled at
@@ -592,6 +606,41 @@ void main() {
 				);
 			}
 		#endif
+	}
+
+	// ⚠️ THE STRIKE'S OWN LIGHT (batch 949). Two terms, both in player space:
+	//
+	//   the column  a broad glow around the bolt's vertical axis, so a strike lights the walls and
+	//               the ground within a dozen blocks of it instead of only the sky;
+	//   the splash  a small, much brighter disc at the strike's own height, which is what reads as
+	//               "it hit there".
+	//
+	// Both fade with lightningFlash - the pack's smoothed strike pulse - so they appear and decay
+	// with the flash above rather than sticking around for a frame longer than it does. Nothing
+	// here is gated on a #if: with LIGHTNING_BOLT_LIGHT at 0 the two multiplies are the whole cost,
+	// and a light that only shows up on some builds is worse than two multiplies.
+	{
+		// This pass has no fragment position of its own, so it comes from the depth it is about to
+		// colour, which is the opaque depth and therefore the surface the light lands on. A sky
+		// pixel reads the far plane and gets lit at the end of the ray, which is the air between
+		// the eye and the bolt - that is the glow in the sky, and it is wanted.
+		vec3 fragViewPos = ViewPosFromDepth(
+			gbufferProjectionInverse,
+			texelFetch(depthtex1, ivec2(gl_FragCoord), 0).r);
+		vec3 fragmentPlayer = (gbufferModelViewInverse * vec4(fragViewPos, 1.0)).xyz;
+		vec3 boltPlayer = lightningBoltPosition.xyz;
+		float strikeLight = step(0.5, lightningBoltPosition.w)
+			* clamp(lightningFlash, 0.0, 2.0) * LIGHTNING_BOLT_LIGHT;
+		if (strikeLight > 0.0) {
+			float horizontal = length(fragmentPlayer.xz - boltPlayer.xz);
+			float height = abs(fragmentPlayer.y - boltPlayer.y);
+			float band = 1.0 - smoothstep(60.0, 160.0, height);
+			float column = exp(-horizontal * horizontal / 288.0) * band;
+			float splash = exp(-horizontal * horizontal / 18.0)
+				* exp(-height * height / 6.0);
+			scene += (vec3(0.55, 0.70, 1.00) * column * 1.2
+				+ vec3(0.85, 0.92, 1.00) * splash * 4.0) * strikeLight;
+		}
 	}
 
 	// colortex0 from here on out will now be a complete image of the scene with
