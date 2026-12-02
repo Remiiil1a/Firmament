@@ -1894,21 +1894,42 @@ void main() {
 			reflectionF0 = pbr.f0;
 			reflectionMetalID = pbr.metalID;
 
-			// ⚠️ ENTITY MATERIAL IS BACK (batch 943, undoing b934's fix by moving it).
+			// ⚠️ ENTITY MATERIAL IS NEUTRAL AGAIN (b947), AND THIS TIME THE REASON IS NAMED.
 			//
-			// b934 found the real cause of the black sprites and fixed it in the wrong place: a
-			// lightning bolt and a charged creeper's aura are FULLBRIGHT, `PbrWetReflectionWeight`
-			// is a function of the sky light ALONE, so they earned the whole wet share - 0.75 -
-			// and composite1's `resolved * (1 - weight) + reflection` removed three quarters of
-			// the sprite. The fix was to neutralise the material here, which stopped it by
-			// stopping every entity from reflecting anything at all - the author's report is that
-			// entity screen-space reflections went quietly dead, since a mob drawn with a real
-			// labPBR material now has roughness 1 and no reflectance.
+			// b934 found the real cause of the black sprites and fixed it here - correctly, but
+			// for a reason it could not yet state. b943 gave the material back to every entity
+			// program so that a mob drawn with a real labPBR material could reflect again (the
+			// author's report was that entity reflections had gone quietly dead), and the black
+			// came back within a few batches. The author's report is b947's starting point.
 			//
-			// The share is now switched off per pixel instead of per program: lit.fsh writes
-			// `MIX_ENTITY_COLOR ? 0.0 : 1.0` into colortex2.a, composite1 hands it back in, and
-			// `PbrReflectionWeight` multiplies the wet share by it (batch 943). So a sprite keeps
-			// its colour and a metal-carrying mob reflects again.
+			// ⚠️ AN ENTITY PROGRAM HAS NO MATERIAL IT CAN TRUST, AND now there are two distinct
+			// ways that goes wrong:
+			//
+			//   - gbuffers_entities_translucent takes PBR_MATERIALS_ANY_TEXTURE, which reads the
+			//     material out of the surface's OWN texture. A mob texture carries a `_s` map
+			//     beside it; a charged creeper's aura does not, so the aura's own bright pixels
+			//     BECOME the material, and a bright pixel is a smooth pixel.
+			//   - gbuffers_entities takes PBR_ATLAS, whose decode remaps the texcoord through the
+			//     BLOCK atlas. An entity draw is not in the block atlas, so what it samples is a
+			//     random texel of the specular map - smooth for a large part of it.
+			//
+			// Either way the effect can decode as a mirror. A mirror refuses nothing, the dry gate
+			// goes to one, and composite1's `resolved * (1 - weight) + reflection` replaces the
+			// whole pixel with a reflection of a surface that is not there: a black blob in the
+			// shape of the effect, in patches that follow which texel was sampled.
+			//
+			// The wet share is already zero on these pixels (colortex2.a, b943) - what kept the
+			// black possible was the DRY gate, i.e. the material itself. So it is neutral again
+			// for every entity program, which is b934's guarantee, and the price is stated plainly
+			// rather than hidden: an entity does not get a deferred reflection again until it has
+			// a material path the pack can vouch for. The emissive test below is a second belt,
+			// not the fix: `pbr.emission` is forced to zero at alpha >= 0.999 (PbrDecode), so a
+			// fully opaque sprite would not have been caught by it.
+			#if defined(MIX_ENTITY_COLOR)
+				reflectionRoughness = 1.0;
+				reflectionF0 = vec3(0.0);
+				reflectionMetalID = 0.0;
+			#endif
 
 			// Surfaces drawn by the translucent pass have their own reflection
 			// path in TranslucentLighting, which reflects the world as well as
