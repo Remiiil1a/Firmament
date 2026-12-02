@@ -2806,6 +2806,40 @@ void main() {
 		SELECTION_BOX_OVERRIDE
 	#endif
 
+	// ⚠️ THE EFFECTS' OWN GLOW (batch 950), AND THE HONEST LIMIT OF IT.
+	//
+	// A charged creeper's aura is the vanilla energy-swirl layer, which Iris maps to
+	// ShaderKey.ENTITIES_CUTOUT - the SAME program, the same vertex format and the same entityId as
+	// the creeper it is drawn on. Nothing in the loader distinguishes it: atlasSize is zero on both
+	// (neither is an atlas), entityTextureSize and entityPosition do not exist, and renderStage is
+	// ENTITIES for both. So this is NOT a takeover - see PLAN_lightning_948.md - it is a lift
+	// applied where the pack can at least tell that a pixel is not a solid body.
+	//
+	// The test is the alpha the game gives the fragment: a mob's body is opaque (1.0) and an energy
+	// layer is not. That is a guess about the resources the author runs, not a fact about the
+	// format, which is why it is an option with a slider and why this comment says so.
+	#define AURA_GLOW 1.0 // [0.0 0.5 1.0 1.5 2.0]
+
+	#if defined(MIX_ENTITY_COLOR)
+		if (AURA_GLOW > 0.0 && fragmentColor.a < 0.99) {
+			float auraLuminance = dot(
+				fragmentColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+
+			// Only the bright part of the layer is lifted, so the edges of the swirl stay edges
+			// instead of the whole overlay turning into a bright plate.
+			float lift = smoothstep(0.25, 0.75, auraLuminance) * AURA_GLOW;
+
+			fragmentColor.rgb *= 1.0 + 1.5 * lift;
+
+			// And the edge is softened towards a smoothstep of itself, which is what turns a
+			// texture drawn on a body into light coming off one.
+			fragmentColor.a = mix(
+				fragmentColor.a,
+				smoothstep(0.0, 0.6, fragmentColor.a),
+				lift);
+		}
+	#endif
+
 	gl_FragData[0] = fragmentColor;
 
 	// The GREEN channel of this buffer is a WATER MASK (batch 593, corrected in

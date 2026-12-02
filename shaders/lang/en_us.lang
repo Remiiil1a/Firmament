@@ -479,7 +479,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 949]
+option.PBR_DEBUG=Material debug view [build 950]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1308,6 +1308,8 @@ option.RAIN_DROP_DEFLECTION=Rain drop deflection
 option.RAIN_DROP_DEFLECTION.comment=How far the drops lean, from straight down to about 45 degrees, along the same direction the rolling rain mist drifts on. The angle is nominal: the shear is a fixed lean height because this program does not know how tall the game's weather quads are, so read the slider as how far towards 45 degrees rather than as a protractor.
 option.RAIN_DROP_DEFLECTION_JITTER=Rain drop deflection variation
 option.RAIN_DROP_DEFLECTION_JITTER.comment=Each drop leans a little differently from the rest, by a tenth of the deflection angle either way. The variation is hashed from the drop's own position, so a drop keeps its angle from frame to frame instead of flickering. Snow is never affected by either of these.
+option.AURA_GLOW=Charged creeper glow
+option.AURA_GLOW.comment=How much the energy layer on a charged creeper is lifted into light: its bright part is brightened and its edge softened, so it reads as electricity coming off the creeper instead of a texture wrapped around it. 0.0 is the vanilla layer untouched. This is a lift, not a redraw - the loader gives no way to tell that layer apart from the creeper under it.
 option.LIGHTNING_BOLT_LIGHT=Strike lighting
 option.LIGHTNING_BOLT_LIGHT.comment=How much light a bolt throws on the world around it: a column of glow at the strike and a splash where it lands, both of which fade with the strike itself. 0.0 keeps the bolt and the sky flash and lights nothing; 1.0 is the shipped value. Water and glass dim it the way they dim any other light.
 option.LIGHTNING_BOLT_GLOW=Bolt brightness
