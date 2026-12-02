@@ -40,6 +40,30 @@
 // include below, and is tested again in SkyDither. Both names are defined above.
 #define ATMOSPHERE_MODEL MINISHITA // [MINISHITA GRADIENT]
 
+// How bright the rain's overcast sky is, as a fraction of the sky the model would have drawn
+// without the rain recolour (batch 946).
+//
+// ⚠️ THE RAIN RECOLOUR KEEPS THE SKY'S LUMINANCE AND ONLY CHANGES ITS HUE (see
+// daySkyOverridePremultiplied in shaders.properties), so before this the rainy sky was exactly as
+// bright as the clear one - the brightest thing in a rainy frame, since the sun itself keeps only
+// 5-8% of its light in rain. That is what the author saw as a white reflection of the sky: it is
+// not a reflection of anything mysterious, it is a sky that never dimmed.
+//
+// The references answer the same question two different ways. Bliss replaces the rainy sky with
+// the sky's own HEMISPHERE AVERAGE (dimensions/deferred.fsh:317), which is a flat colour below the
+// sunward radiance - and then AgX on top. Sundial instead multiplies its Mie extinction by up to
+// 11 in rain (shaders.properties:261 rainyMieBeta), which makes the sky whiter, and veils
+// reflections with a 1600 m fog. This pack follows Bliss: the hue override stays, and a scalar
+// takes the brightness down.
+//
+// ⚠️ 1.0 IS "NO CHANGE" and is the value to use to get batch 945's look back. The default is a
+// guess at an overcast day, not a measurement - it is a slider because it is a look.
+//
+// ⚠️ THE TRANSITION NEEDS NO CODE: the override's alpha IS rainStrength, which the game already
+// smooths over several seconds in both directions, so clear -> rain -> clear fades through this
+// factor instead of switching. Nothing here decides when it rains.
+#define RAIN_SKY_DIM 0.35 // [0.15 0.25 0.35 0.5 0.7 1.0]
+
 #if ATMOSPHERE_MODEL == GRADIENT
 	#include "sky/gradient.glsl"
 #else

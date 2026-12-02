@@ -229,7 +229,7 @@ option.PBR_HAND_ITEMS.comment=手里的物品或方块是否也使用 PBR 材质
 option.PBR_ENTITIES=实体的 PBR
 option.PBR_ENTITIES.comment=生物等实体是否使用 PBR 材质。这一项是实验性质：只有方块图集被 Iris 与 OptiFine 构建材质贴图，因此实体也可能被套上某个方块的材质数据。验证方法：开启后看着一只生物，在材质调试视图里选「遮蔽通道」——一片均匀的画面说明该实体没有绑定材质数据，应当把它关回去。
 
-option.PBR_DEBUG=材质调试视图 [build 945]
+option.PBR_DEBUG=材质调试视图 [build 946]
 option.DEFERRED_DEBUG= 延迟趟对照视图（几何 vs 后期）
 option.DEFERRED_DEBUG.comment=屏幕左半边显示几何程序写下的原样，右半边显示这一趟写回去的。只有右边单独出现才说明问题：几何没有它，是这一趟造的。两边都有是正常情况，说明不了什么。和另一个对照视图一次只开一个。
 option.TAA_DEBUG= 时间抗锯齿对照视图
@@ -737,6 +737,8 @@ option.VOLUMETRIC_CLOUD_BLOCKY_STEPS=步进次数
 option.VOLUMETRIC_CLOUD_BLOCKY_STEPS.comment=视线最多可以跨过多少个云格，超过就放弃。空天空也是一格一格走过去的，所以每个天空像素都要付这份代价，它也是限制贴着地平线的视线能看多远的唯一因素。云层太贵就先降它，远处的云断得突然就调高。
 
 
+option.RAIN_SKY_DIM=雨天天空亮度
+option.RAIN_SKY_DIM.comment=下雨时阴天的天空有多亮，按「没有雨时模型本来会画出的天空」的几成算。1.0 等于和晴天一样亮，那是这个包原来的做法——而太阳在雨里只剩 5-8% 的光，于是天空成了整个画面里最亮的东西，映到水面上就是一块白。出厂值 0.35。进出雨是按游戏自己的雨的滑杆淡入淡出，不是切换。
 option.NIGHT_ATMOSPHERE= 夜晚大气氛围预设
 option.NIGHT_ATMOSPHERE.comment=夜晚的天空与月光预设，与白天那一项分开选择。
 option.HARDER_HORIZON_NIGHT= 夜晚地平线锐化

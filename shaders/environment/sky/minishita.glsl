@@ -581,7 +581,15 @@ vec3 SkyColorModel(vec3 worldDir) {
 	// the brighter of the two carrying it, the daytime value is the same as it
 	// always was - the sun's sky is the brighter one then - and at night the rain
 	// now whitens the moon's sky, which is what it should have done all along.
-	sky += max(luminanceDay, luminanceNight) * daySkyOverridePremultiplied.rgb;
+	// ⚠️ AND THE RAIN'S RECOLOUR IS DIMMED (batch 946). The override above is a HUE change that
+	// deliberately preserves the luminance, so a rainy sky used to be as bright as a clear one -
+	// against a sun that keeps 5-8% of its light in rain, which made the sky the brightest thing
+	// in the frame and every reflection of it a white patch. RAIN_SKY_DIM is the scalar that
+	// takes it down; 1.0 restores the old look. See the option's note in environment/sky.glsl for
+	// what the two reference packs do instead, and note that the fade is the override's own alpha
+	// (rainStrength), so clear->rain->clear transitions instead of switching.
+	sky += max(luminanceDay, luminanceNight)
+		* daySkyOverridePremultiplied.rgb * RAIN_SKY_DIM;
 	sky += luminanceNight * nightSkyOverridePremultiplied.rgb;
 
 	return sky;
