@@ -2812,26 +2812,38 @@ void main() {
 		SELECTION_BOX_OVERRIDE
 	#endif
 
-	// ⚠️ THE WHOLE CREEPER GLOWS, NOT JUST ITS LAYER (batch 952, the author's call).
+	// ⚠️ THE WHOLE CREEPER GLOWS, AND ITS LAYER IS SOLID (b952, extended in b953).
 	//
 	// A charged creeper's aura is the vanilla energy-swirl layer, drawn by the same renderer over
-	// the same entity, and Iris maps it to this very program with the same entityId. Nothing in the
-	// loader separates it from the body - see PLAN_lightning_948.md - and the author's answer was to
-	// stop trying: if the two cannot be told apart, light them both. So the old alpha test is gone
-	// and the discriminator is the entity itself.
+	// the same entity, and Iris maps it to this very program with the same entityId. The author's
+	// answer to "you cannot tell them apart" was to stop trying, and then to ask how Sundial manages
+	// to make that layer look solid - see the blend note in shaders.properties: it does it by
+	// throwing away the additive blend of the whole entity program, with no entity named at all.
 	//
-	// ⚠️ `entityId` NEEDS `entity.properties` (shipped in the same batch). Without that file Iris
-	// passes -1 for every entity and this branch never fires; with it, a creeper - charged or not -
-	// is 3001, and its aura carries the same id.
+	// This pack does both halves. The blend state (b953) makes every entity layer non-additive, and
+	// the WHITELIST below adds the second half Sundial does not have: for the entities listed, the
+	// fragment's alpha is forced to one, so a layer that used to ghost over the mob becomes a solid
+	// shell that is lit once with the mob's own shading.
 	//
-	// The lift is a multiply plus a small cool addition rather than a mix towards white: the layer
-	// keeps its own scroll and shape, the body keeps its skin, and both read as lit from the inside.
+	// ⚠️ `entityId` NEEDS `entity.properties` (shipped in b952). Without that file Iris passes -1 for
+	// every entity and neither the whitelist nor the glow below ever fires.
+	//
+	// The list is deliberately short. It is the entities whose extra layer we want flattened, not
+	// every entity: making everything opaque would take the slime's outer shell, the player's cape
+	// and an enchanted mob's glint with it. To add one, name it in entity.properties and add its id
+	// to the comparison - the ids are ours to choose.
 	#define AURA_GLOW 1.0 // [0.0 0.5 1.0 1.5 2.0]
 
-	// Must match the id in entity.properties.
 	#define CREEPER_ENTITY_ID 3001
 
 	#if defined(MIX_ENTITY_COLOR)
+		// The whitelist, as a comparison rather than a function: GLSL has no functions inside main,
+		// and a whitelist of one id does not earn a file-scope helper. Add ids here - the comment
+		// above says why the list is short.
+		if (entityId == CREEPER_ENTITY_ID) {
+			fragmentColor.a = 1.0;
+		}
+
 		if (AURA_GLOW > 0.0 && entityId == CREEPER_ENTITY_ID) {
 			fragmentColor.rgb = fragmentColor.rgb * (1.0 + 1.6 * AURA_GLOW)
 				+ vec3(0.030, 0.055, 0.090) * AURA_GLOW;
