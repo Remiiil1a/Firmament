@@ -402,8 +402,9 @@ uniform vec2 windowToNdc;
 	// picked up as a shader configuration option.
 	#if defined(MIX_ENTITY_COLOR)
 		// ⚠️ WHICH ENTITY IS BEING DRAWN (batch 952). Iris fills this from entity.properties, which
-		// this pack shipped in the same batch; without that file the loader passes -1 and the
-		// creeper glow below never fires. Declared inside the entity guard so the terrain programs
+		// this pack shipped in the same batch; without that file the loader passes -1 and neither
+		// the creeper's alpha whitelist nor the A-table range test below ever fires. Declared inside
+		// the entity guard so the terrain programs
 		// do not carry a uniform they never read.
 		uniform int entityId;
 
@@ -432,7 +433,7 @@ uniform vec2 windowToNdc;
 // ENTITY IDENTITY (batch 954). The ids this pack names in entity.properties, plus the one constant that
 // is not an id: how bright a self-lit experience orb is.
 // File scope on purpose: the reflection material block further down asks about the
-// first three long before the glow block near the bottom of main does, and a #define has to be
+// first three long before the alpha whitelist at the bottom of main does, and a #define has to be
 // visible at its first use rather than at its own line - the mistake _check_macro_order.ps1 exists
 // to catch, and the one this move exists to avoid.
 //
@@ -2908,7 +2909,7 @@ void main() {
 		SELECTION_BOX_OVERRIDE
 	#endif
 
-	// ⚠️ THE WHOLE CREEPER GLOWS, AND ITS LAYER IS SOLID (b952, extended in b953).
+	// ⚠️ THE CREEPER'S AURA IS SOLID, AND SO IS THE WHOLE A TABLE (b952/b953, b957).
 	//
 	// A charged creeper's aura is the vanilla energy-swirl layer, drawn by the same renderer over
 	// the same entity, and Iris maps it to this very program with the same entityId. The author's
@@ -2921,8 +2922,13 @@ void main() {
 	// fragment's alpha is forced to one, so a layer that used to ghost over the mob becomes a solid
 	// shell that is lit once with the mob's own shading.
 	//
+	// Batch 959 deleted the creeper-lift option that used to sit in this block (see PROGRESS.md under
+	// b959). Once the layer is solid it needs no lift, and the option was gated on entityId 3001,
+	// which an ordinary and a charged creeper share - so it brightened both. The solid shell is the
+	// half the author asked to keep.
+	//
 	// ⚠️ `entityId` NEEDS `entity.properties` (shipped in b952). Without that file Iris passes -1 for
-	// every entity and neither the whitelist nor the glow below ever fires.
+	// every entity and neither the alpha whitelist nor the A-table range test below ever fires.
 	//
 	// The list is deliberately short. It is the entities whose extra layer we want flattened, not
 	// every entity: making everything opaque would take the slime's outer shell, the player's cape
@@ -2946,7 +2952,6 @@ void main() {
 	// ⚠️ CREEPER_ENTITY_ID is defined at the top of the file (batch 954), not here: the reflection
 	// material block asks for it long before this point, and a #define has to be visible at its first
 	// use. The number itself still lives in entity.properties with the others.
-	#define AURA_GLOW 1.0 // [0.0 0.5 1.0 1.5 2.0]
 
 	#if defined(MIX_ENTITY_COLOR)
 		// ⚠️ THE A TABLE: OPAQUE, BY RANGE (batch 957).
@@ -2973,11 +2978,6 @@ void main() {
 		// "there is no layer to lose", the other is "this layer is wanted solid".
 		if (entityId == CREEPER_ENTITY_ID) {
 			fragmentColor.a = 1.0;
-		}
-
-		if (AURA_GLOW > 0.0 && entityId == CREEPER_ENTITY_ID) {
-			fragmentColor.rgb = fragmentColor.rgb * (1.0 + 1.6 * AURA_GLOW)
-				+ vec3(0.030, 0.055, 0.090) * AURA_GLOW;
 		}
 	#endif
 
