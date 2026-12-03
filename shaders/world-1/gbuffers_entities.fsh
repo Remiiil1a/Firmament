@@ -55,7 +55,16 @@
 	// Keep this in sync with gbuffers_entities.vsh - it has to be defined in
 	// both stages, or the sprite bounds varying that parallax mapping needs
 	// would only exist on one side.
-	#define PBR_ATLAS
+	//
+	// ⚠️ PBR_MATERIALS_ANY_TEXTURE SINCE BATCH 954, NOT PBR_ATLAS. The two routes decode exactly the
+	// same material - lit.vsh and lit.fsh hand the material sampler `texcoord` on both - and what
+	// differs is the sprite bounds the parallax march would use. An entity is not drawn from an atlas
+	// and carries no sprite, so under PBR_ATLAS those bounds were measured from `mc_midTexCoord`, an
+	// attribute that exists in the entity format but says nothing useful there. Nothing reads the
+	// bounds while PBR_PARALLAX is off (it is off by default), which is why this changes no pixel
+	// today; it removes the trap that would open the day someone turns parallax on, and it matches
+	// gbuffers_entities_translucent, which took this route from the start and says why.
+	#define PBR_MATERIALS_ANY_TEXTURE
 #endif
 
 #include "/program/world/lit.fsh"

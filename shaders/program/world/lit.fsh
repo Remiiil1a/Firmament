@@ -429,6 +429,31 @@ uniform vec2 windowToNdc;
 	#endif
 #endif
 
+// ENTITY IDENTITY (batch 954). The ids this pack names in entity.properties, plus the one constant that
+// is not an id: how bright a self-lit experience orb is.
+// File scope on purpose: the reflection material block further down asks about the
+// first three long before the glow block near the bottom of main does, and a #define has to be
+// visible at its first use rather than at its own line - the mistake _check_macro_order.ps1 exists
+// to catch, and the one this move exists to avoid.
+//
+// ⚠️ The two halves must agree. `_chain/_check_entity_alpha.ps1` fails the chain when a number used
+// here has no `entity.<N>=` line in entity.properties, and when two ids collide.
+#define CREEPER_ENTITY_ID 3001
+#define WITHER_ENTITY_ID 3002
+#define EXPERIENCE_ORB_ENTITY_ID 3003
+
+// How bright a self-lit experience orb is, as a multiple of its own texture.
+//
+// ⚠️ A CONSTANT, NOT AN OPTION, and that is deliberate. The loader can draw an orb through
+// gbuffers_entities_translucent (ENTITY_TRANSLUCENT) or through gbuffers_spidereyes
+// (ENTITY_TRANSLUCENT_EMISSIVE -> ENTITIES_EYES_TRANS -> ProgramId.SpiderEyes). This file is only
+// compiled for the first of those; the second is the pack's `unlit` program, which already draws at
+// UNLIT_BRIGHTNESS 5.0, so an orb there is bright by construction. A menu entry would therefore be a
+// slider that does nothing in the configuration the author actually runs - which is the failure mode
+// this project keeps adding gates against. 1.0 is "its own colour with no surface lighting"; raise it
+// here to put the orb into the bloom.
+#define EXPERIENCE_ORB_GLOW 1.0
+
 // Note: using #if defined instead of #ifdef to prevent this from being picked
 // up as a shader configuration option.
 #if !defined(NO_GTEXTURE)
@@ -1919,22 +1944,61 @@ void main() {
 			//     BLOCK atlas. An entity draw is not in the block atlas, so what it samples is a
 			//     random texel of the specular map - smooth for a large part of it.
 			//
+			// ⚠️ b954 READ THE LOADER AND THOSE TWO ARE NOT WHAT IT DOES (both bullets describe the
+			// material sampler as a fixed atlas; it is not - see the b954 paragraph below, where the
+			// sampler is shown to follow the bound albedo). They are left in place because they are
+			// what the batch concluded at the time rather than a claim that still stands, and because
+			// the picture they describe - a smooth material arriving where the pack cannot vouch for
+			// one - is still the thing the three ids below are there to prevent.
+			//
 			// Either way the effect can decode as a mirror. A mirror refuses nothing, the dry gate
 			// goes to one, and composite1's `resolved * (1 - weight) + reflection` replaces the
 			// whole pixel with a reflection of a surface that is not there: a black blob in the
 			// shape of the effect, in patches that follow which texel was sampled.
 			//
 			// The wet share is already zero on these pixels (colortex2.a, b943) - what kept the
-			// black possible was the DRY gate, i.e. the material itself. So it is neutral again
-			// for every entity program, which is b934's guarantee, and the price is stated plainly
-			// rather than hidden: an entity does not get a deferred reflection again until it has
-			// a material path the pack can vouch for. The emissive test below is a second belt,
-			// not the fix: `pbr.emission` is forced to zero at alpha >= 0.999 (PbrDecode), so a
-			// fully opaque sprite would not have been caught by it.
+			// black possible was the DRY gate, i.e. the material itself. The emissive test below is
+			// a second belt, not the fix: `pbr.emission` is forced to zero at alpha >= 0.999
+			// (PbrDecode), so a fully opaque sprite would not have been caught by it.
+			//
+			// ⚠️ BATCH 954 NARROWS THIS FROM "EVERY ENTITY" TO THREE IDS, AND THE AUTHOR SAID WHY.
+			//
+			// b947's answer was to stop giving an entity a material at all, and the price it stated was
+			// that no entity gets a deferred reflection again. The author's instruction is the opposite
+			// trade: everything should reflect, except the four surfaces known to go wrong - the charged
+			// creeper's aura, lightning, the wither's armour shell and the dragon's death rays.
+			//
+			// Two of those four are not decided here. Lightning and the dragon's rays are drawn by
+			// gbuffers_lightning, which writes no material buffer at all and now also marks its own
+			// pixels as too rough for the trace to accept - see that program. The other two are entity
+			// ids, because a charged creeper's aura and the wither's shell are second passes over an
+			// entity and the loader reports the same id for both passes:
+			//
+			//   entityId 3001  creeper          (the aura and the body are the same id)
+			//   entityId 3002  wither           (the invulnerability shell)
+			//   entityId 3003  experience_orb   (a light source with no surface; SPBR ships it a `_s`
+			//                                    map, so without this it would take a mirror)
+			//
+			// ⚠️ AND NOTHING ELSE. Every other entity keeps the material it decodes now, which is what
+			// gives a mob a reflection when the resource pack ships it an `_s`. What that material is
+			// when the pack ships nothing is still safe, and that is the whole reason this narrowing is
+			// allowed at all: the loader binds the PBR samplers from the albedo that is CURRENTLY bound
+			// (MixinGlCommandEncoder#iris$setupState -> onSetAlbedoTex), so a sprite with no `_s` beside
+			// it decodes from a one-texel transparent black default - which PbrMissingSpecular rejects,
+			// which falls back to PBR_DEFAULT_ROUGHNESS 0.5, whose smoothness gate is exactly zero. A
+			// mob with no material data still reflects nothing, and it gets there by arithmetic rather
+			// than by being excluded here.
+			//
+			// The three ids are the ones `_chain/_check_entity_alpha.ps1` watches: it fails the chain if
+			// any of the three assignments below appears outside an `entityId ==` branch.
 			#if defined(MIX_ENTITY_COLOR)
-				reflectionRoughness = 1.0;
-				reflectionF0 = vec3(0.0);
-				reflectionMetalID = 0.0;
+				if (entityId == CREEPER_ENTITY_ID
+					|| entityId == WITHER_ENTITY_ID
+					|| entityId == EXPERIENCE_ORB_ENTITY_ID) {
+					reflectionRoughness = 1.0;
+					reflectionF0 = vec3(0.0);
+					reflectionMetalID = 0.0;
+				}
 			#endif
 
 			// Surfaces drawn by the translucent pass have their own reflection
@@ -2675,6 +2739,29 @@ void main() {
 		}
 	#endif
 
+	// ⚠️ AN EXPERIENCE ORB IS SELF-LIT (batch 954).
+	//
+	// An orb is a light source with no surface: the game hands it the lightmap of wherever it happens to
+	// be, so an orb in a cave was being shaded like a rock in a cave - which is what the author asked
+	// to stop. The whole of the fix is to give the fragment its own linear albedo instead of the lit
+	// result. `surfaceColor` is that albedo and was converted to linear space at the top of main, so
+	// EXPERIENCE_ORB_GLOW 1.0 is exactly "the texture's own brightness" - raise it (at the definition)
+	// to push the orb over the bloom threshold.
+	//
+	// Placed AFTER the lighting block and BEFORE the translucent and fog steps, which is what keeps the
+	// orb from being a hole in the weather: fog still mixes over it with distance, and the alpha is
+	// untouched, so its own transparency and the loader's blend are unchanged.
+	//
+	// Which program draws an orb is the loader's business and there are two candidates - the entity
+	// program this file is in, and `gbuffers_spidereyes` for the emissive render type, which is already
+	// fullbright and needs nothing here. See EXPERIENCE_ORB_GLOW for why that is a constant and not an
+	// option.
+	#if defined(MIX_ENTITY_COLOR)
+		if (entityId == EXPERIENCE_ORB_ENTITY_ID) {
+			fragmentColor.rgb = surfaceColor.rgb * EXPERIENCE_ORB_GLOW;
+		}
+	#endif
+
 	#if defined(TRANSLUCENT)
 		// Programs with no material data pass PbrNone() and the face normal, so
 		// that TranslucentLighting has one shape to compile in every case.
@@ -2832,9 +2919,11 @@ void main() {
 	// every entity: making everything opaque would take the slime's outer shell, the player's cape
 	// and an enchanted mob's glint with it. To add one, name it in entity.properties and add its id
 	// to the comparison - the ids are ours to choose.
+	//
+	// ⚠️ CREEPER_ENTITY_ID is defined at the top of the file (batch 954), not here: the reflection
+	// material block asks for it long before this point, and a #define has to be visible at its first
+	// use. The number itself still lives in entity.properties with the other two.
 	#define AURA_GLOW 1.0 // [0.0 0.5 1.0 1.5 2.0]
-
-	#define CREEPER_ENTITY_ID 3001
 
 	#if defined(MIX_ENTITY_COLOR)
 		// The whitelist, as a comparison rather than a function: GLSL has no functions inside main,

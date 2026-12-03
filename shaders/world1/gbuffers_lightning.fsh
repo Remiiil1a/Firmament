@@ -68,7 +68,9 @@ in vec4 boltColour;
 // The pack writes its programs in `#version 150 compatibility`, where `layout(location = ...)` on a
 // fragment output is not available (it arrived with GLSL 4.10), so the attachment is chosen the way
 // every other program here chooses it: with DRAWBUFFERS plus gl_FragData.
-/* DRAWBUFFERS:0 */
+//
+// ⚠️ TWO ATTACHMENTS, NOT ONE, SINCE BATCH 954 - see what is written to the second one at the bottom.
+/* RENDERTARGETS: 0,7 */
 
 void main() {
 	// The tube's coverage. Vanilla writes 0.3 on the outer tube and more on the inner ones, which is
@@ -96,4 +98,29 @@ void main() {
 	// HDR on purpose: the core sits far above 1 so the bloom threshold, whatever it is set to,
 	// picks the bolt up and the halo is already wide when it does.
 	gl_FragData[0] = vec4(energy * (0.35 + 1.65 * core) * mask * strike * 24.0 * LIGHTNING_BOLT_GLOW, 1.0);
+
+	// ⚠️ AND THIS PIXEL MAY NOT BE REFLECTED (batch 954). Additive is the only way to say it here.
+	//
+	// The environment reflection runs in composite1, after this program, and it reads the MATERIAL
+	// buffers - not the depth buffer's opinion. This program writes no material, so a bolt's pixel
+	// carries whatever the surface behind it wrote: in rain, a wet floor with a 0.75 share. composite1
+	// then does `resolved * (1 - weight) + reflection`, which replaces three quarters of the bolt's own
+	// light with a reflection of a floor the bolt is not - the black blob the author reported, and the
+	// reason lightning is on the list of surfaces that may not take the environment.
+	//
+	// The fix cannot be "write a neutral material" the way lit.fsh does, because the blend state for
+	// this program is additive for every attachment: a neutral zero adds nothing and changes nothing.
+	// Addition is the only direction available, so the value is written to the one channel where
+	// growing is the same as refusing - roughness. `PbrReflectionPossible` rejects any pixel whose
+	// roughness is not below 1.0, before the trace, so a pixel pushed to 1.0 or past it takes no
+	// reflection whatever its normal says.
+	//
+	// 1.0 and not something larger on purpose: roughness maxes out at 1.0 on the ground this is added
+	// to, so +1 always crosses the test, and that argument holds whether colortex7 is floating point
+	// (it is RGBA16F today) or eight bits.
+	//
+	// The ender dragon's death rays are drawn through this same program on 1.21.11 - IrisPipelines
+	// assigns DRAGON_RAYS and DRAGON_RAYS_DEPTH to ShaderKey.LIGHTNING - and they are on the same list
+	// for the same reason, so they want the same treatment rather than an exception.
+	gl_FragData[1] = vec4(0.0, 0.0, 0.0, 1.0);
 }
