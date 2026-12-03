@@ -2951,11 +2951,18 @@ void main() {
 	#if defined(MIX_ENTITY_COLOR)
 		// ⚠️ THE A TABLE: OPAQUE, BY RANGE (batch 957).
 		//
+		// ⚠️ AND SINCE BATCH 958 THE BLEND STATE DOES THE SAME JOB MORE SIMPLY, so read this as intent and
+		// as the thing that keeps the rule true if the blend ever comes back. b958 replaced the program's
+		// blend with `ONE ZERO ONE ZERO` - because SRC_ALPHA there was multiplying each attachment's RGB by
+		// its own alpha and this program keeps payload in three alphas - and with no blending at all,
+		// everything drawn here is opaque whatever its alpha says. That makes this write inert today. It
+		// stays because it costs one comparison, it is the statement the author asked for, and it is what
+		// would keep an ordinary mob solid the day the colour buffer needs blending again (the dragon's
+		// death explosion would like it to).
+		//
 		// The alpha test above has already thrown away the texels the texture paints as holes, so
 		// everything still alive here is surface - and a surface with no second layer under it is
-		// meant to be solid. Forcing one here is what stops batch 953's alpha blending from letting an
-		// ordinary mob show the ground through its own skin, which is the author's report and the
-		// reason this is not left to the texture's alpha.
+		// meant to be solid.
 		if (entityId >= A_TABLE_FIRST_ID && entityId <= A_TABLE_LAST_ID) {
 			fragmentColor.a = 1.0;
 		}
