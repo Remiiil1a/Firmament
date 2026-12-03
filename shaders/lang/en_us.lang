@@ -55,7 +55,7 @@ profile.comment=\
 screen.EFFECTS=Effects & post-processing
 screen.EFFECTS_PORTAL_SETTINGS=Portals
 screen.EFFECTS_LIGHT_SETTINGS=Light effects
-screen.WEATHER_SETTINGS=Rain particles
+screen.WEATHER_SETTINGS=Rain effects
 screen.FOG_SETTINGS=Fog
 screen.FOG_SHAPE_SETTINGS=Shape
 screen.FOG_DENSITY_SETTINGS=Thickness
@@ -479,7 +479,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 951]
+option.PBR_DEBUG=Material debug view [build 952]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1314,7 +1314,7 @@ option.LIGHTNING_BOLT_LIGHT=Strike lighting
 option.LIGHTNING_BOLT_LIGHT.comment=How much light a bolt throws on the world around it: a column of glow at the strike and a splash where it lands, both of which fade with the strike itself. 0.0 keeps the bolt and the sky flash and lights nothing; 1.0 is the shipped value. Water and glass dim it the way they dim any other light.
 option.LIGHTNING_BOLT_GLOW=Bolt brightness
 option.LIGHTNING_BOLT_GLOW.comment=How bright the bolt itself is, now that the pack draws it. The game still supplies its shape; what changed is that it adds light instead of covering the sky with a grey column, so it blooms and the water below it dims it correctly. 1.0 is the shipped value, 0.0 leaves only the sky flash, and the brightness follows the strike's own pulse.
-option.LIGHTNING_FLASH=Lightning flash
+option.LIGHTNING_FLASH=Lightning sky flash
 option.LIGHTNING_FLASH.comment=How bright a lightning strike is, on the sky and on everything the sky lights - the ground, the cloud deck and the rain mist. A strike lights the sky for about six frames rather than one: the bolt itself lasts two ticks, and what the eye reads is the afterglow. 0 turns the flash off; the bolt's own geometry is drawn by the game and is not affected by this setting.
 
 option.RAIN_DROP_AMOUNT=Rain drop amount

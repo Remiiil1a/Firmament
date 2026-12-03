@@ -401,6 +401,12 @@ uniform vec2 windowToNdc;
 	// Note: using #if defined instead of #ifdef to prevent this from being
 	// picked up as a shader configuration option.
 	#if defined(MIX_ENTITY_COLOR)
+		// ⚠️ WHICH ENTITY IS BEING DRAWN (batch 952). Iris fills this from entity.properties, which
+		// this pack shipped in the same batch; without that file the loader passes -1 and the
+		// creeper glow below never fires. Declared inside the entity guard so the terrain programs
+		// do not carry a uniform they never read.
+		uniform int entityId;
+
 		// This is an overlay color used when rendering entities in some cases.
 		// It has two functions:
 		// 
@@ -2806,37 +2812,29 @@ void main() {
 		SELECTION_BOX_OVERRIDE
 	#endif
 
-	// ⚠️ THE EFFECTS' OWN GLOW (batch 950), AND THE HONEST LIMIT OF IT.
+	// ⚠️ THE WHOLE CREEPER GLOWS, NOT JUST ITS LAYER (batch 952, the author's call).
 	//
-	// A charged creeper's aura is the vanilla energy-swirl layer, which Iris maps to
-	// ShaderKey.ENTITIES_CUTOUT - the SAME program, the same vertex format and the same entityId as
-	// the creeper it is drawn on. Nothing in the loader distinguishes it: atlasSize is zero on both
-	// (neither is an atlas), entityTextureSize and entityPosition do not exist, and renderStage is
-	// ENTITIES for both. So this is NOT a takeover - see PLAN_lightning_948.md - it is a lift
-	// applied where the pack can at least tell that a pixel is not a solid body.
+	// A charged creeper's aura is the vanilla energy-swirl layer, drawn by the same renderer over
+	// the same entity, and Iris maps it to this very program with the same entityId. Nothing in the
+	// loader separates it from the body - see PLAN_lightning_948.md - and the author's answer was to
+	// stop trying: if the two cannot be told apart, light them both. So the old alpha test is gone
+	// and the discriminator is the entity itself.
 	//
-	// The test is the alpha the game gives the fragment: a mob's body is opaque (1.0) and an energy
-	// layer is not. That is a guess about the resources the author runs, not a fact about the
-	// format, which is why it is an option with a slider and why this comment says so.
+	// ⚠️ `entityId` NEEDS `entity.properties` (shipped in the same batch). Without that file Iris
+	// passes -1 for every entity and this branch never fires; with it, a creeper - charged or not -
+	// is 3001, and its aura carries the same id.
+	//
+	// The lift is a multiply plus a small cool addition rather than a mix towards white: the layer
+	// keeps its own scroll and shape, the body keeps its skin, and both read as lit from the inside.
 	#define AURA_GLOW 1.0 // [0.0 0.5 1.0 1.5 2.0]
 
+	// Must match the id in entity.properties.
+	#define CREEPER_ENTITY_ID 3001
+
 	#if defined(MIX_ENTITY_COLOR)
-		if (AURA_GLOW > 0.0 && fragmentColor.a < 0.99) {
-			float auraLuminance = dot(
-				fragmentColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-
-			// Only the bright part of the layer is lifted, so the edges of the swirl stay edges
-			// instead of the whole overlay turning into a bright plate.
-			float lift = smoothstep(0.25, 0.75, auraLuminance) * AURA_GLOW;
-
-			fragmentColor.rgb *= 1.0 + 1.5 * lift;
-
-			// And the edge is softened towards a smoothstep of itself, which is what turns a
-			// texture drawn on a body into light coming off one.
-			fragmentColor.a = mix(
-				fragmentColor.a,
-				smoothstep(0.0, 0.6, fragmentColor.a),
-				lift);
+		if (AURA_GLOW > 0.0 && entityId == CREEPER_ENTITY_ID) {
+			fragmentColor.rgb = fragmentColor.rgb * (1.0 + 1.6 * AURA_GLOW)
+				+ vec3(0.030, 0.055, 0.090) * AURA_GLOW;
 		}
 	#endif
 
