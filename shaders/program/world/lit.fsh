@@ -442,6 +442,15 @@ uniform vec2 windowToNdc;
 #define WITHER_ENTITY_ID 3002
 #define EXPERIENCE_ORB_ENTITY_ID 3003
 
+// The A table of RECON_entity_layers_953.md, as a contiguous range (batch 957).
+//
+// 122 entity types, every one of them "one draw call, no extra layer", and the author's instruction is
+// that the whole table is opaque. They are numbered 4001..4122 in entity.properties in the order the
+// reconnaissance lists them, so this file only needs the two endpoints and the test is a comparison
+// rather than a list. See the note at the whitelist below for why a range and not 122 `||` terms.
+#define A_TABLE_FIRST_ID 4001
+#define A_TABLE_LAST_ID 4122
+
 // How bright a self-lit experience orb is, as a multiple of its own texture.
 //
 // ⚠️ A CONSTANT, NOT AN OPTION, and that is deliberate. The loader can draw an orb through
@@ -2920,15 +2929,41 @@ void main() {
 	// and an enchanted mob's glint with it. To add one, name it in entity.properties and add its id
 	// to the comparison - the ids are ours to choose.
 	//
+	// ⚠️ AND SINCE BATCH 957 IT IS "EVERY A-TABLE ENTITY PLUS THE CREEPER", WHICH IS THE AUTHOR'S
+	// ANSWER TO THE TRANSPARENT MOB. `RECON_entity_layers_953.md` sorts every entity into A (one draw
+	// call, no extra layer), B (a second translucent or additive layer) and C (no model). The author's
+	// instruction is that the whole A table is opaque - which is exactly the set where forcing alpha to
+	// one cannot cost a layer, because there is no second layer to lose. The B table stays as it was:
+	// its extra layers are the slime's shell, the player's cape, the glint, and those are meant to
+	// blend.
+	//
+	// The A table's ids are a contiguous range in entity.properties (4001..4122) precisely so that this
+	// is ONE range test rather than 122 comparisons, and so that "is this an A entity" is a fact about
+	// the properties file rather than about a list someone has to keep in step here. The endpoints are
+	// the only numbers that reach this file, and both are checked against the properties file by
+	// `_chain/_check_entity_alpha.ps1`.
+	//
 	// ⚠️ CREEPER_ENTITY_ID is defined at the top of the file (batch 954), not here: the reflection
 	// material block asks for it long before this point, and a #define has to be visible at its first
-	// use. The number itself still lives in entity.properties with the other two.
+	// use. The number itself still lives in entity.properties with the others.
 	#define AURA_GLOW 1.0 // [0.0 0.5 1.0 1.5 2.0]
 
 	#if defined(MIX_ENTITY_COLOR)
-		// The whitelist, as a comparison rather than a function: GLSL has no functions inside main,
-		// and a whitelist of one id does not earn a file-scope helper. Add ids here - the comment
-		// above says why the list is short.
+		// ⚠️ THE A TABLE: OPAQUE, BY RANGE (batch 957).
+		//
+		// The alpha test above has already thrown away the texels the texture paints as holes, so
+		// everything still alive here is surface - and a surface with no second layer under it is
+		// meant to be solid. Forcing one here is what stops batch 953's alpha blending from letting an
+		// ordinary mob show the ground through its own skin, which is the author's report and the
+		// reason this is not left to the texture's alpha.
+		if (entityId >= A_TABLE_FIRST_ID && entityId <= A_TABLE_LAST_ID) {
+			fragmentColor.a = 1.0;
+		}
+
+		// The charged creeper, which is B-table: its energy swirl is a second layer over the body and
+		// the author asked for that layer to read as a solid shell (b952). The comparison stays on its
+		// own rather than joining the range above, because the two reasons are different - one is
+		// "there is no layer to lose", the other is "this layer is wanted solid".
 		if (entityId == CREEPER_ENTITY_ID) {
 			fragmentColor.a = 1.0;
 		}
