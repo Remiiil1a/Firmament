@@ -221,7 +221,15 @@ vec4 FogV2(
 	// the other two terms.
 	// The gate described above, written out: what the pixel looks at decides whether there is any
 	// rain medium here at all, and where the viewer stands only ever attenuates it.
-	float rainOpen = smoothstep(0.80, 1.00, skyLightStrength);
+	// ⚠️ THE SAME EYE VOTE AS RainSkyReach, AND THE TWO HAVE TO STAY IN STEP (batch 960).
+	// The two notes above describe one gate; this is the other copy of it, written from the same
+	// `surfaceSky` premise, so it deleted the rain haze over the level-of-detail water too -
+	// Voxy's LOD water writes sky light 0 (batch 960's DEBUG_WATERFLAG view). The eye under open
+	// sky counts by the same argument and with the same `max`: it can only open this gate, and
+	// indoors the eye reads 8 to 14, where the added term is under one per cent.
+	float rainOpen = max(
+		smoothstep(0.80, 1.00, skyLightStrength),
+		smoothstep(0.95, 1.00, eyeSkylight));
 	float rainInside = mix(0.30, 1.0, smoothstep(0.67, 0.93, eyeSkylight));
 
 	atmosphereFog += (1.0 - exp(-reach / RAIN_FOG_DISTANCE))

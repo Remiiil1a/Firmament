@@ -217,7 +217,21 @@ uniform float caveFade;
 // false, drops the definition, and then reports every call as C1503 undefined. fog.glsl inlines its
 // copy at the use site for the same reason.
 float RainSkyReach(float eyeSky, float surfaceSky) {
-	float open = smoothstep(0.80, 1.00, surfaceSky);
+	// ⚠️ THE SURFACE IS NOT THE ONLY WITNESS (batch 960). `surfaceSky` is the sky light the
+	// pixel's surface wrote into colortex2.r, and the two level-of-detail renderers do not always
+	// have a meaningful value to put there: Voxy's LOD water writes 0, which batch 960's
+	// DEBUG_WATERFLAG screenshot shows directly - the whole far lake reads sky light 0 and water
+	// mask 0, so the rain medium was deleted over every metre of it. That is the author's report:
+	// the terrain under the Voxy water reading as if it stood in front of the ground mist.
+	//
+	// The eye is asked as well, and its vote is strictly ADDITIVE: a camera standing under open
+	// sky (level 15, exactly 1.0) is in the rain whatever it happens to be looking at. Written as
+	// a max and not as a replacement, so this can only OPEN the gate - every case batches
+	// 928/929 fixed still behaves the same, because indoors the eye reads 8 to 14 (0.53 to 0.93)
+	// and the second term is under one per cent there.
+	float open = max(
+		smoothstep(0.80, 1.00, surfaceSky),
+		smoothstep(0.95, 1.00, eyeSky));
 	float inside = mix(0.30, 1.0, smoothstep(0.67, 0.93, eyeSky));
 
 	return open * inside;
