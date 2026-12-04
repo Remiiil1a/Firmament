@@ -115,7 +115,7 @@
 // This used to be 0.995, the edge of a disc drawn by this file with a wide glow
 // painted around it, because there was no image to sample. Both of those are
 // gone with the reason for them; BATCH_LOG.md 179 and 180 have the history.
-#define WATER_BODY_SIZE 0.96 // [0.9995 0.998 0.995 0.99 0.985 0.975 0.96 0.94 0.92 0.90 0.85 0.80]
+const float WATER_BODY_SIZE = 0.96;
 
 // How much larger or smaller than the sky's own quad each body is drawn in the
 // water, one control each.
@@ -129,8 +129,23 @@
 // The steps are half a percent, which is what a size has to be matched to, and
 // the range is wide enough to hold both of the tuned values with room either
 // side of them.
-#define WATER_SUN_SIZE 1.075 // [0.700 0.705 0.710 0.715 0.720 0.725 0.730 0.735 0.740 0.745 0.750 0.755 0.760 0.765 0.770 0.775 0.780 0.785 0.790 0.795 0.800 0.805 0.810 0.815 0.820 0.825 0.830 0.835 0.840 0.845 0.850 0.855 0.860 0.865 0.870 0.875 0.880 0.885 0.890 0.895 0.900 0.905 0.910 0.915 0.920 0.925 0.930 0.935 0.940 0.945 0.950 0.955 0.960 0.965 0.970 0.975 0.980 0.985 0.990 0.995 1.000 1.005 1.010 1.015 1.020 1.025 1.030 1.035 1.040 1.045 1.050 1.055 1.060 1.065 1.070 1.075 1.080 1.085 1.090 1.095 1.100 1.105 1.110 1.115 1.120 1.125 1.130 1.135 1.140 1.145 1.150 1.155 1.160 1.165 1.170 1.175 1.180 1.185 1.190 1.195 1.200]
-#define WATER_MOON_SIZE 0.740 // [0.700 0.705 0.710 0.715 0.720 0.725 0.730 0.735 0.740 0.745 0.750 0.755 0.760 0.765 0.770 0.775 0.780 0.785 0.790 0.795 0.800 0.805 0.810 0.815 0.820 0.825 0.830 0.835 0.840 0.845 0.850 0.855 0.860 0.865 0.870 0.875 0.880 0.885 0.890 0.895 0.900 0.905 0.910 0.915 0.920 0.925 0.930 0.935 0.940 0.945 0.950 0.955 0.960 0.965 0.970 0.975 0.980 0.985 0.990 0.995 1.000 1.005 1.010 1.015 1.020 1.025 1.030 1.035 1.040 1.045 1.050 1.055 1.060 1.065 1.070 1.075 1.080 1.085 1.090 1.095 1.100 1.105 1.110 1.115 1.120 1.125 1.130 1.135 1.140 1.145 1.150 1.155 1.160 1.165 1.170 1.175 1.180 1.185 1.190 1.195 1.200]
+const float WATER_SUN_SIZE = 1.075;
+const float WATER_MOON_SIZE = 0.730;
+
+// ⚠️ THE THREE ABOVE ARE CONSTANTS SINCE BATCH 963, and the author's numbers are why:
+// the two bodies were re-measured against the sky, and the results are 0.96 * 1.075 = 1.032 for
+// the sun and 0.96 * 0.730 = 0.700 for the moon. They are products of the body's cosine and the
+// trim - not tangents - so all three keep their own value and the formula below is untouched.
+// The moon moved from 0.740 to the 0.730 the author measured.
+//
+// WHAT REPLACED THEM AS A CONTROL is these two, one per body, and they are the only size options
+// now: they scale the quads drawn here AND the quads the game draws in the sky (see
+// program/world/unlit.vsh, behind SKY_BODY_SIZE), so the body above and the body in the water
+// stay the same size as each other. That is why they are no longer called WATER_* - they are
+// not about the water any more.
+//
+// 1.0 is the size the pack shipped, so the defaults change nothing.
+#include "/environment/sky/body_size.glsl"
 // Where the sun and the moon turn about, as the game itself tilts it: the celestial axis, in degrees.
 //
 // ⚠️ DECLARED HERE RATHER THAN IN environment/lighting/diffuse.glsl, WHERE IT LIVED UNTIL BATCH
@@ -274,8 +289,8 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 	float sunFront = float(muSun > 0.0);
 	float moonFront = float(-muSun > 0.0);
 
-	vec2 quadSun = SkyBodyQuad(viewDir, bodyDir, sunAxisRight, sunAxisUp, halfSize * WATER_SUN_SIZE);
-	vec2 quadMoon = SkyBodyQuad(viewDir, -bodyDir, moonAxisRight, moonAxisUp, halfSize * WATER_MOON_SIZE);
+	vec2 quadSun = SkyBodyQuad(viewDir, bodyDir, sunAxisRight, sunAxisUp, halfSize * WATER_SUN_SIZE * SUN_SIZE);
+	vec2 quadMoon = SkyBodyQuad(viewDir, -bodyDir, moonAxisRight, moonAxisUp, halfSize * WATER_MOON_SIZE * MOON_SIZE);
 
 	// A direction that misses the quad contributes nothing. The images are
 	// black everywhere the body is not - every one of them is opaque, edge to

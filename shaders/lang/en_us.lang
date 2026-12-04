@@ -479,7 +479,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 962]
+option.PBR_DEBUG=Material debug view [build 963]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1694,23 +1694,6 @@ option.WATER_REFLECTION_STRENGTH.comment=How much of the water's reflection to \
 
 option.WATER_SKY_BODIES=Sun and moon reflections
 
-option.WATER_SUN_SIZE=Sun reflection trim
-option.WATER_SUN_SIZE.comment=How much larger or smaller the sun is in the \
-	water than in the sky. 1.000 is the same size; the range is 0.700 to 1.200 in \
-	half-percent steps, and the default of 1.075 was measured against the sky \
-	rather than meant to be copied. The fine control that lines up the reflected \
-	body size above.
-option.WATER_MOON_SIZE=Moon reflection trim
-option.WATER_MOON_SIZE.comment=The same as the sun's size, for the moon alone, \
-	because the sun nearly fills its own square while the moon is a disc painted \
-	inside one - the two need very different factors to come out the same size. \
-	The default of 0.740 is that fact measured.
-option.WATER_BODY_SIZE=Sky body size
-option.WATER_BODY_SIZE.comment=How large the sun and the moon are in the \
-	water, measured as the half-angle of the whole image: 0.96 is the size the \
-	game draws them at, about 16.5 degrees. This is the coarse control, and the \
-	two trims below line it up. Little over a quarter of the image is the lit \
-	body, so raise this towards 1 for a smaller, tighter reflection.
 option.WATER_BODY_BRIGHTNESS=Reflected body brightness
 option.WATER_BODY_BRIGHTNESS.comment=How bright the sun and the moon are in \
 	the water's reflection of the sky. The pack's sky model has no disc in it, so \
@@ -1836,7 +1819,11 @@ screen.VOLUMETRIC_FOG_SETTINGS=Volumetric fog
 screen.NETHER_SETTINGS=The Nether
 
 option.WAVING_FOLIAGE=Waving foliage (wind)
-option.sunPathRotation=Sun path angle (degrees)
+option.sunPathRotation=Celestial tilt (degrees)
+option.SUN_SIZE=Sun size
+option.SUN_SIZE.comment=How large the sun is - in the sky and in the water's reflection at the same time, because those two are one body. 1.0 is the size the pack has always drawn.
+option.MOON_SIZE=Moon size
+option.MOON_SIZE.comment=The same control for the moon. The moon in the water follows this one, not the sun's.
 option.ambientOcclusionLevel=Ambient occlusion (AO)
 value.ambientOcclusionLevel.0.0=Off
 value.ambientOcclusionLevel.0.1=10%

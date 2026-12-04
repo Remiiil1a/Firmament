@@ -229,7 +229,7 @@ option.PBR_HAND_ITEMS.comment=手里的物品或方块是否也使用 PBR 材质
 option.PBR_ENTITIES=实体的 PBR
 option.PBR_ENTITIES.comment=生物等实体是否使用 PBR 材质。这一项是实验性质：只有方块图集被 Iris 与 OptiFine 构建材质贴图，因此实体也可能被套上某个方块的材质数据。验证方法：开启后看着一只生物，在材质调试视图里选「遮蔽通道」——一片均匀的画面说明该实体没有绑定材质数据，应当把它关回去。
 
-option.PBR_DEBUG=材质调试视图 [build 962]
+option.PBR_DEBUG=材质调试视图 [build 963]
 option.DEFERRED_DEBUG= 延迟趟对照视图（几何 vs 后期）
 option.DEFERRED_DEBUG.comment=屏幕左半边显示几何程序写下的原样，右半边显示这一趟写回去的。只有右边单独出现才说明问题：几何没有它，是这一趟造的。两边都有是正常情况，说明不了什么。和另一个对照视图一次只开一个。
 option.TAA_DEBUG= 时间抗锯齿对照视图
@@ -321,12 +321,6 @@ option.WATER_REFLECTION_STRENGTH=水面倒影强度
 option.WATER_REFLECTION_STRENGTH.comment=水面保留多少倒影。1.0 全部保留；调低会拿走水里的画面、只留水自身的颜色和菲涅耳边缘，而倒影正是让水看着像光影而不像水的地方。0.0 是完全不倒影，水和其他表面一样只受光照和雾影响。它不会超过 1.0：菲涅耳是被反射的那部分入射光，不可能超过全部，设得更大只会得到和 1.0 一样的画面。只作用于水；冰与玻璃保留自己的全部倒影。
 
 option.WATER_SKY_BODIES= 水面日月倒影
-option.WATER_SUN_SIZE= 太阳倒影大小微调
-option.WATER_SUN_SIZE.comment=水里的太阳相对天上放大或缩小多少。1.000 就是和天上一样大；范围 0.700～1.200、步进 0.5%，默认 1.075 是对着天上量出来的值，不是让你照抄的起点。它和上面的「日月倒影大小」是粗细分工：那个先找准量级，这个是细调对齐。
-option.WATER_MOON_SIZE= 月亮倒影大小微调
-option.WATER_MOON_SIZE.comment=和太阳那一项一样，但只管月亮：太阳几乎填满自己的方片，月亮却是方片里画的一个圆，两者要看起来一样大就得用差得很远的比例；默认 0.740 就是这个差别的实测值。
-option.WATER_BODY_SIZE= 日月大小
-option.WATER_BODY_SIZE.comment=日月在水里的倒影有多大，量的是整张贴图的半角：0.96 是游戏自己画日月的尺寸（约 16.5°）。这是粗调，下面两个微调用来对齐。贴图里真正发亮的日轮只占四分之一多一点，想让倒影更小更收敛就把这一项调高（越接近 1 越小）。
 option.WATER_BODY_BRIGHTNESS= 日月倒影亮度
 option.WATER_BODY_BRIGHTNESS.comment=日月在水面倒影里的亮度。本包的天空模型里没有圆面，所以它把日月补画进倒影里，只对水面，这一项就是它们比天上亮多少倍。它同样管末地：末地自己的天体靠它在水里发出炫光。调到 1.0 就是和天上一样亮、没有炫光；默认 32.0 是明显的水面反光。
 option.CLOUD_BLOCKY_PHASE_FLAT= 受光亮度（相位常数值）
@@ -942,7 +936,11 @@ screen.ATMOSPHERE=大气
 screen.VOLUMETRIC_FOG_SETTINGS=体积雾
 screen.NETHER_SETTINGS=下界
 
-option.sunPathRotation= 日照倾角（度）
+option.sunPathRotation= 日月倾角（度）
+option.SUN_SIZE= 太阳大小
+option.SUN_SIZE.comment=太阳多大——天上一份、水面倒影一份，同时生效，因为那本来就是同一个太阳。1.0 是这个包一直画的大小。
+option.MOON_SIZE= 月亮大小
+option.MOON_SIZE.comment=月亮的大小，和太阳分开；水里那个月亮跟的是这一项，不是太阳那一项。
 option.ambientOcclusionLevel= 环境光遮蔽（AO）
 value.ambientOcclusionLevel.0.0= 关闭
 value.ambientOcclusionLevel.0.1= 10%

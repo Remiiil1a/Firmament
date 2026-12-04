@@ -20,6 +20,16 @@
 // Uniforms: frameCounter, viewWidth, viewHeight
 #include "/lib/taa.glsl"
 
+#ifdef SKY_BODY_SIZE
+	// The two size options, and the loader's own name for the draw being submitted.
+	#include "/environment/sky/body_size.glsl"
+	uniform int renderStage;
+	// Iris's own numbering, reproduced here the way shadow.vsh and sky.fsh reproduce theirs:
+	// WorldRenderingPhase is NONE, SKY, SUNSET, CUSTOM_SKY, SUN, MOON, so SUN is 4 and MOON is 5.
+	#define MC_RENDER_STAGE_SUN 4
+	#define MC_RENDER_STAGE_MOON 5
+#endif
+
 out vec4 tinting;
 out vec2 texcoord;
 
@@ -33,7 +43,24 @@ void main() {
 	//
 	// Always keep this in sync with the transformations in
 	// that file!
-	vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
+	vec4 vertex = gl_Vertex;
+
+	#ifdef SKY_BODY_SIZE
+		// ⚠️ THE SUN AND THE MOON ARE THE FLAT y=100 QUADS OF THE CELESTIAL PLANE (batch 963).
+		// Their x and z are the lateral axes, so scaling those scales the disc about its own
+		// centre and leaves its distance alone - "the same body, bigger", with no trigonometry:
+		// the quad is a plane, not a sphere.
+		//
+		// Gated on renderStage rather than on the geometry, because the End's sky box arrives
+		// through this same program; scaling its corners by two different factors tears it.
+		if (renderStage == MC_RENDER_STAGE_SUN) {
+			vertex.xz *= SUN_SIZE;
+		} else if (renderStage == MC_RENDER_STAGE_MOON) {
+			vertex.xz *= MOON_SIZE;
+		}
+	#endif
+
+	vec4 viewPos = gl_ModelViewMatrix * vertex;
 	gl_Position = gl_ProjectionMatrix * viewPos;
 
 	// Temporal anti-aliasing: shift this frame's sample position inside the

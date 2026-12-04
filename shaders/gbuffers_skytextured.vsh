@@ -15,4 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #version 150 compatibility
+// The sky's sun and moon are the two draws this asks to size (batch 963). unlit.vsh is shared
+// by four other programs that must stay untouched, so the switch is here and not there.
+#define SKY_BODY_SIZE
 #include "/program/world/unlit.vsh"
