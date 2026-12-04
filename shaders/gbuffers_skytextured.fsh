@@ -100,37 +100,9 @@ void main() {
 		vec4 fragmentColor = SrgbToLinear(srgb);
 		fragmentColor.rgb *= UNLIT_BRIGHTNESS;
 
-		#ifdef CELESTIAL_REAL
-			// Which quad this is, the way Eclipse does it: by renderStage, with the bare literal as
-			// a fallback because MC_RENDER_STAGE_* are not injected by every loader - this pack
-			// learned that in batch 963, and Eclipse's own skytextured.fsh writes both
-			// (`renderStage == MC_RENDER_STAGE_SUN || renderStage == 4`) for the same reason.
-			//
-			// Batch 966 identified the body by its direction instead, dot(worldDir,
-			// worldSunVector) > 0, and the sky never changed: that test is true across a whole
-			// hemisphere and this program draws the sky box through the same path, so it cannot
-			// separate "the sun's quad" from "anything in front of the sun". renderStage asks the
-			// question that is actually being asked.
-			//
-			// The quad's own colour is kept as the base and the pack's picture is mixed over it by
-			// its alpha, so nothing has to reconstruct the sky behind it.
-			if (renderStage == 4 || renderStage == 5) {
-				// The cell the game drew into, mapped onto the crop the pack carries.
-				vec2 bodySprite = (texcoord - 0.5) * CELESTIAL_SPRITE_ZOOM + 0.5;
-				vec4 body = renderStage == 4
-					? textureLod(sunTex, bodySprite, 0.0)
-					: textureLod(moonPhasesTex,
-						vec2((float(worldDay % 8) + bodySprite.x) / 8.0, bodySprite.y), 0.0);
-
-				// body.rgb is LINEAR LIGHT and must not go through SrgbToLinear a second time - a
-				// second decode lifts the dark side by about 2.4 and flattens a crescent back into
-				// a half disc. The tint goes in linear here; for the game's sprite it goes in before
-				// the decode.
-				fragmentColor.rgb = mix(fragmentColor.rgb,
-					body.rgb * UNLIT_BRIGHTNESS * tinting.rgb,
-					body.a);
-			}
-		#endif
+		// The bodies are no longer touched here: batch 968 asked the game not to draw them and
+		// the pack draws them in program/world/sky.fsh. Identifying them by renderStage was
+		// never possible - see the note there.
 
 		#ifdef HORIZON_OCCLUDES_SUN_AND_MOON
 			// The game draws the bodies as flat quads on a sphere: they do not fade,

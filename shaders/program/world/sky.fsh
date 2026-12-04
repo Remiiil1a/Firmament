@@ -121,5 +121,29 @@ void main() {
 /* DRAWBUFFERS:0 */
 
 	// Fade away the sky during blindness
+	// The sun and the moon, drawn here rather than by the game.
+	//
+	// ⚠️ BATCH 968. The game is asked not to draw them at all - `sun=false` and `moon=false`
+	// in shaders.properties, which Iris honours by cancelling renderSun/renderMoon - and the
+	// pack draws them from the view direction with the SAME function the water reflection
+	// uses. Two reasons, and the second is the one that took three batches to find:
+	//
+	//  * the same function in both places means the sky and the water cannot disagree about
+	//    the style, the phase or the size;
+	//  * identifying the game's quads was impossible. `renderStage` is uploaded once per
+	//    program BIND, and the celestial bodies are submitted through a buffer source and
+	//    flushed later, so by the time the fragments are shaded the phase is STARS or NONE -
+	//    never SUN(4) or MOON(5). Both tries in batchess 965-967 were gated on that test and
+	//    neither ever entered. (Batch 963's sky SIZE has the same dead test in
+	//    program/world/unlit.vsh, which is why nobody ever confirmed it in game.)
+	//
+	// The space is world here, so the rotation handed over is the identity - the water's main
+	// call passes the view matrix instead, and mixing the two would put the bodies in the wrong
+	// place. Not divided by Fresnel: there is no water.
+	if (!EndSkyDimension()) {
+		sky += SkyBodies(worldSpaceVector, normalize(worldSunVector), mat3(1.0),
+			SKY_BODY_BRIGHTNESS, SKY_MOON_WEIGHT);
+	}
+
 	gl_FragData[0] = vec4(sky * max(0.0, 1.0 - 10.0 * blindness), 1.0);
 }

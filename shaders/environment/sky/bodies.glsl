@@ -233,6 +233,15 @@ const float	sunPathRotation	= -40.0; // [-45.0 -40.0 -35.0 -30.0 -25.0 -20.0 -15
 // dimmer here too, which is what keeps it a moon rather than a second sun.
 #define MOON_TO_SUN 0.02
 
+// What the same two bodies weigh when they are drawn into the SKY rather than reflected.
+//
+// MOON_TO_SUN is a ratio of LIGHT - the moon is a rock bouncing the sun - and 0.02 is right for
+// a reflection, which is a physical quantity. The sky is a picture: the game draws its moon at
+// about three quarters of the brightness of its sun, and a moon two stops down would read as a
+// dead grey disc. So the sky gets its own two numbers.
+#define SKY_BODY_BRIGHTNESS 1.5
+#define SKY_MOON_WEIGHT 0.75
+
 // The two axes one body's quad is drawn in, in whichever space the directions
 // handed to SkyBodies are in.
 //
@@ -300,7 +309,7 @@ vec2 SkyBodyQuad(vec3 viewDir, vec3 bodyDir, vec3 right, vec3 up, float halfSize
 // The fades at the end of the function still read the world space direction,
 // because how high a body is does not depend on which frame it is measured in,
 // up to the bob; how they are shaped is told where they are computed.
-vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
+vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightness, float moonWeight) {
 #ifndef WATER_SKY_BODIES
 	return vec3(0.0);
 #else
@@ -392,7 +401,7 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 		(float(moonPhase) + moonSprite.x) / 8.0,
 		moonSprite.y);
 
-	vec3 moonColor = textureLod(moonPhasesTex, moonPixel, 0.0).rgb * moonOn * MOON_TO_SUN;
+	vec3 moonColor = textureLod(moonPhasesTex, moonPixel, 0.0).rgb * moonOn * moonWeight;
 #else
 	// The vanilla style's water, drawn here rather than read from a file. Batch 964's
 	// sprites are photographs, and the point of this branch is the game's own look: a
@@ -423,7 +432,13 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 	// right). Both styles therefore show the same phase, from the same day count.
 	int moonPhase = worldDay % 8;
 	float phaseAngle = radians(45.0 * float(min(moonPhase, 8 - moonPhase)));
-	float terminator = cos(phaseAngle) * sqrt(max(0.0, 1.0 - qMoon.y * qMoon.y));
+	// ⚠️ NO `sqrt(1 - y*y)` HERE (batch 968). The terminator of a SPHERE is an ellipse,
+	// x = cos(g) * sqrt(1 - y^2), and that formula is what makes the lit part a DISC. The
+	// silhouette is a square now, so putting the ellipse on it gives a circle of light inside a
+	// dim square - which is exactly the half-round, half-square moon the author photographed.
+	// A flat square body has a flat terminator: a vertical cut at cos(g), and the lit fraction
+	// across it is still (1 + cos g)/2, the same number the sprites have.
+	float terminator = cos(phaseAngle);
 	float lean = (moonPhase >= 1 && moonPhase <= 3) ? -1.0 : 1.0;
 	float lit = clamp(0.5 + (terminator + lean * qMoon.x) / BODY_EDGE, 0.0, 1.0);
 
@@ -432,7 +447,7 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 	vec3 sunColor = CELESTIAL_SUN_TINT * sunOn;
 	// A flat 3% of the full moon on the dark side, which is what the game's own new moon
 	// shows as well: a grey disc rather than a hole in the sky.
-	vec3 moonColor = vec3(lit + 0.03) * moonOn * MOON_TO_SUN;
+	vec3 moonColor = vec3(lit + 0.03) * moonOn * moonWeight;
 #endif
 
 	// Each body fades as it sets and rises rather than switching at the horizon,
@@ -484,7 +499,7 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 	vec3 haloColor = CELESTIAL_SUN_TINT * (sunHalo * sunUp) * CELESTIAL_HALO;
 
 	return (sunColor * sunUp + moonColor * moonUp + haloColor)
-		* (bodyHorizon * WATER_BODY_BRIGHTNESS * clear);
+		* (bodyHorizon * bodyBrightness * clear);
 #endif
 }
 
