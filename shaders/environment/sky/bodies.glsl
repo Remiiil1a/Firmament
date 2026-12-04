@@ -139,27 +139,20 @@ const float WATER_BODY_SIZE = 0.96;
 // the generator's own previews show the body at the size it will have in the water.
 #define CELESTIAL_SPRITE_ZOOM 3.84
 
-// Which of the two celestial styles the pack is showing.
+// Whether the pack's own photographs of the sun and the moon are used.
 //
-// The point of the option is that the sky and the water always agree. The game draws its own
-// sun and moon into the sky and no shader can replace what it loads for them; the water is
-// ours. So each style pairs a sky with a water, and both pairs are complete:
+// On: the sky and the water both show the pack's pictures. Off: the game's own sprites in the
+// sky, and in the water a square sun and a round moon drawn by this file with the phase worked
+// out from the day count - the game's shapes, no image read.
 //
-//   0  vanilla: the game's own sprites in the sky, and in the water a SQUARE sun and a round
-//      moon drawn by this file - the shape the game's own sprites have, no image read.
-//   1  real: this pack's photographed sprites in both places.
-//
-// Neither style needs the game's images to be copied into the pack, which is why this is a
-// style choice and not a licence one: batch 964 made the sprites ours either way.
-//
-// ⚠️ THE VALUES ARE NUMBERS, NOT NAMES, AND THAT IS THE WHOLE POINT OF BATCH 966. An enum
-// written as `// [VANILLA REAL]` with `#if CELESTIAL_STYLE == 1` does not necessarily
-// compare two numbers: the loader rewrites this line to the SELECTED NAME, and if the two names
-// are not themselves defined as integers the preprocessor reads them both as 0 - `0 == 0` is
-// true - so both branches compile into every style and the option does nothing. The author saw
-// exactly that: the sky never changed and the water never changed, whatever the menu said.
-// With numbers there is nothing left to interpret.
-#define CELESTIAL_STYLE 1 // [0 1]
+// ⚠️ THIS IS A BOOLEAN AND NOT A TWO-VALUE LIST, AND BATCH 967 IS WHY. It was written as
+// `// [0 1]` and before that as `// [VANILLA REAL]`, and in both forms the option appeared in
+// the menu and did nothing: the branch that ran was the same whichever way the menu was set.
+// A name comparison is the worst of the two (two undefined names are both zero, so it is
+// always true), but even the numeric form arrived as zero in every program here. `#ifdef` asks
+// the one question a loader cannot answer ambiguously, so it is what this uses until someone
+// can show that a numeric option is really arriving.
+#define CELESTIAL_REAL
 
 // The radius of a body, as a fraction of the quad's half width.
 //
@@ -366,7 +359,7 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 	vec2 quadSun = SkyBodyQuad(viewDir, bodyDir, sunAxisRight, sunAxisUp, halfSize * WATER_SUN_SIZE * SUN_SIZE);
 	vec2 quadMoon = SkyBodyQuad(viewDir, -bodyDir, moonAxisRight, moonAxisUp, halfSize * WATER_MOON_SIZE * MOON_SIZE);
 
-#if CELESTIAL_STYLE == 1
+#ifdef CELESTIAL_REAL
 	// Where in each sprite a direction looks: the quad mapped onto the picture that
 	// sits inside it. See CELESTIAL_SPRITE_ZOOM for the factor.
 	vec2 sunSprite = quadSun * (0.5 * CELESTIAL_SPRITE_ZOOM) + 0.5;
@@ -419,9 +412,11 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 	// camera moves, and a square drawn with a hard edge crawls worst of all.
 	const float BODY_EDGE = 0.03;
 
-	// Square for the sun: the larger of the two distances, which is the level set of a box.
+	// Both bodies are SQUARES, which is the game's own sun and Mellow's draw for the moon.
+	// The moon was a circle here until batch 967, matching the game's own moon sprite; the
+	// author asked for the drawn look Mellow has, and the square is what that look is.
 	float sunShape = 1.0 - smoothstep(1.0 - BODY_EDGE, 1.0, max(abs(qSun.x), abs(qSun.y)));
-	float moonShape = 1.0 - smoothstep(1.0 - BODY_EDGE, 1.0, length(qMoon));
+	float moonShape = 1.0 - smoothstep(1.0 - BODY_EDGE, 1.0, max(abs(qMoon.x), abs(qMoon.y)));
 
 	// The phase, computed the way the generator computes it: forty-five degrees per step
 	// away from full, and cells 1..3 wane (lit on the left) while 5..7 wax (lit on the
