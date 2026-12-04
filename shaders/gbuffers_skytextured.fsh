@@ -80,10 +80,12 @@ void main() {
 		// The sun and the moon, and anything else textured in the sky.
 		//
 		// Note: the two bodies' images are the game's here, and are not replaced
-		// with this pack's copies of them. That was tried, by sampling img/sun.png
-		// and the phase row with this same texcoord instead, and what it drew was
-		// a large, half-transparent body: the coordinate this program is handed is
-		// not the sprite's own. See BATCH_LOG.md 185.
+		// with the pack's own. That was tried, by sampling the pack's sun image and
+		// phase row with this same texcoord instead, and what it drew was a large,
+		// half-transparent body: the coordinate this program is handed is not the
+		// sprite's own. See BATCH_LOG.md 185. Since batch 964 the pack's images are
+		// photographs rather than copies, so replacing them here is a decision about
+		// which style the sky shows, not about which pixels are legal.
 		vec4 srgb = tinting * texture(gtexture, texcoord);
 		vec4 fragmentColor = SrgbToLinear(srgb);
 		fragmentColor.rgb *= UNLIT_BRIGHTNESS;
@@ -105,10 +107,10 @@ void main() {
 			// as the sun leaves, so it comes in at a tenth and brightens as it
 			// clears the horizon.
 			//
-			// None of this touches the pack's own sun.png and moonPhases.png - those
-			// are the images the water reflects, and bodies.glsl fades them on the
-			// same reasoning but on its own curve, because a reflection is seen from
-			// below the horizon as well as above it.
+			// None of this touches the pack's own two sprites - those are the images
+			// the water reflects, and bodies.glsl fades them on the same reasoning but
+			// on its own curve, because a reflection is seen from below the horizon as
+			// well as above it.
 			bool isSun = dot(worldDir, worldSunVector) > 0.0;
 			float fade = clamp(5.0 * worldSunVector.y, 0.0, 1.0);
 			if (!isSun) {

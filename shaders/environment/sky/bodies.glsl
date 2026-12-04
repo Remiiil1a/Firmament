@@ -13,10 +13,12 @@
 // reflecting the air and nothing standing in it, so there was no sun on the
 // water and no path of moonlight across it, however clear the night.
 //
-// So the two bodies are added here, and they are the game's own images of them:
-// sun.png and the eight moon phases, copied into this pack's img folder and
-// bound with customTexture in shaders.properties. See the note on the two
-// samplers below for why they had to be copied rather than read from the game.
+// So the two bodies are added here, and they are pictures of them: img/real_sun.png
+// and img/real_moonPhases.png, bound with customTexture in shaders.properties. See
+// the note on the two samplers below for why the pack needs its own copies at all -
+// which since batch 964 is also why they are photographs of the bodies rather than
+// the game's sprites of them: the game's images are the game's to hand out, and a
+// pack that carries copies of them is a pack that hands them out.
 //
 // They are deliberately not drawn into the sky itself - what is up there is
 // still the game's own sun and moon, drawn by the game's own program, and a
@@ -88,25 +90,22 @@
 // hundred, which puts the edge of one at atan(30/100) from its centre: sixteen
 // and a half degrees, a cosine of 0.96.
 //
-// The two images cover that whole quad, and the body inside them covers a little
-// over a quarter of it. Measured on this pack's own img/sun.png, which is 32x32:
-// the brightest palette entries (255,255,217 / 255,255,170 / 255,213,74) cover
-// exactly 64 pixels in an 8x8 bounding box, a quarter of the quad's width. That
-// puts the sun the sky shows at roughly 2 * 16.7 * 0.25 degrees - about eight and
-// a half, near enough to the nine this comment has always claimed. Setting this
-// to the quad's edge is therefore what makes the sun in the water the same size
-// as the sun in the sky.
+// What changed in batch 964 is what is drawn into it. Until then the pack sampled
+// the game's own sprites, in which the body covers a quarter of the cell and a dim
+// corona fills the rest, so the quad and the picture inside it were the same
+// rectangle and one set of coordinates addressed both.
 //
-// Counting the halo as well, 88 pixels reach past the near-black surround and the
-// box widens to 10x10, a little under a third - so which figure you get depends
-// on where you draw the body's edge, and the quarter is the one this option was
-// tuned against.
+// The pictures are now cropped to the body: the disc fills 96% of the sprite, with
+// two percent of margin all round, which is where the antialiased rim lives. So the
+// quad's coordinates no longer address the sprite directly - they address a box 3.84
+// times wider - and CELESTIAL_SPRITE_ZOOM below is the factor that reconciles the two.
 //
-// (Correction: this comment used to say "64 of the 1024 pixels" of a 1024x1024
-// sun.png. sun.png here is 32x32, so 1024 is the pixel count of the whole image
-// and the 64 is of those - the ratio, and everything drawn from it, is
-// unchanged. The moon sheet is img/moonPhases.png, 256x32, eight 32x32 phases in
-// a row, and both images are opaque edge to edge with alpha 255 throughout.)
+// The SIZE of either body in the water does not move with any of this: the sun still
+// covers 0.96 * 1.075 of the quad's half width and the moon 0.96 * 0.730, which are
+// the numbers b963 measured, because those scale the quad and 964 only changed how
+// many pixels describe the picture inside it. The sun's disc used to be drawn from
+// an 8x8 patch of texels; it is now drawn from 492x492, which is the point of the
+// batch.
 //
 // This is the coarse control. The two below it trim each body on their own, and
 // whether the quad really is sixty at a hundred is not something this pack can
@@ -116,6 +115,29 @@
 // painted around it, because there was no image to sample. Both of those are
 // gone with the reason for them; BATCH_LOG.md 179 and 180 have the history.
 const float WATER_BODY_SIZE = 0.96;
+
+// How many times wider the quad is than the picture drawn inside it.
+//
+// The sprite is cropped close to the body, so the picture covers 26% of the quad's
+// width and the quad is 3.84 times wider than the picture. The quad's coordinates
+// therefore have to be magnified before they address the sprite:
+//
+//     sprite uv = quad * (0.5 * CELESTIAL_SPRITE_ZOOM) + 0.5
+//
+// which puts the body's rim, at quad = 0.25 out of 1, at sprite uv 0.98 - exactly the
+// margin, and exactly where the body filled the cell before batch 964. The quad's own
+// edge lands at uv 2.42, far outside the picture, and the sample is masked rather than
+// clamped for that reason.
+//
+// 3.84 = 0.96 / 0.25: this pack's body fills 96% of a sprite, the game's fills a quarter
+// of a cell (8 px of 32, measured off its celestial sun and moon sprites, not assumed).
+//
+// ⚠️ THIS NUMBER AND THE GENERATOR'S `--disc-fraction` ARE ONE DECISION IN TWO
+// PLACES, and a wrong direction here is silent: dividing instead of multiplying draws a
+// sun ten percent of a percent wide, with no error anywhere. Firmament-Programs/
+// celestial_sprites.py reads this exact line back out and fails if the two disagree, and
+// the generator's own previews show the body at the size it will have in the water.
+#define CELESTIAL_SPRITE_ZOOM 3.84
 
 // How much larger or smaller than the sky's own quad each body is drawn in the
 // water, one control each.
@@ -292,33 +314,37 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 	vec2 quadSun = SkyBodyQuad(viewDir, bodyDir, sunAxisRight, sunAxisUp, halfSize * WATER_SUN_SIZE * SUN_SIZE);
 	vec2 quadMoon = SkyBodyQuad(viewDir, -bodyDir, moonAxisRight, moonAxisUp, halfSize * WATER_MOON_SIZE * MOON_SIZE);
 
-	// A direction that misses the quad contributes nothing. The images are
-	// black everywhere the body is not - every one of them is opaque, edge to
-	// edge, and the shape of the body is painted in rather than cut out - so
-	// they are added the way the game adds them to the sky, and what falls
-	// outside the quad reads as the black edge rather than as a coloured
-	// rectangle. That is why this masks the sample and does not test first.
-	float sunOn = sunFront * float(all(lessThan(abs(quadSun), vec2(1.0))));
-	float moonOn = moonFront * float(all(lessThan(abs(quadMoon), vec2(1.0))));
+	// Where in each sprite a direction looks: the quad mapped onto the picture that
+	// sits inside it. See CELESTIAL_SPRITE_SCALE for the factor.
+	vec2 sunSprite = quadSun * (0.5 * CELESTIAL_SPRITE_ZOOM) + 0.5;
+	vec2 moonSprite = quadMoon * (0.5 * CELESTIAL_SPRITE_ZOOM) + 0.5;
 
-	// Mip level zero, explicitly. The images are mostly black with a small body
-	// in the middle, so any averaging of one is an average of that body spread
-	// over the whole quad, and the quad is more than three times the width of
-	// the body: the result is a faint rectangle the shape of the quad with a
-	// small bright spot at its centre, which is a thing that was seen on the
-	// water. The .mcmeta files beside the images ask for no mipmaps as well, and
-	// this does not depend on whether they are honoured.
-	vec3 sunColor = textureLod(sunTex, quadSun * 0.5 + 0.5, 0.0).rgb * sunOn;
+	// A direction that misses the sprite contributes nothing, and the test is against the
+	// SPRITE's box rather than the quad's - which matters twice. The image is read with
+	// clamping on, so a coordinate past its edge repeats the edge texel, and the edge of
+	// this picture is a rim: letting the quad address the whole texture would smear that
+	// rim outwards across three times its width. And the sprites are transparent outside
+	// the body rather than black, so a body drawn as if it filled the quad would be drawn
+	// 3.84 times too wide.
+	float sunOn = sunFront * float(all(lessThan(abs(sunSprite - 0.5), vec2(0.5))));
+	float moonOn = moonFront * float(all(lessThan(abs(moonSprite - 0.5), vec2(0.5))));
+
+	// Mip level zero, explicitly - the argument changed in batch 964 and the answer did
+	// not. The eight phases share one row of the moon sheet, so any averaging across u
+	// blends a phase into the one beside it, and it does it most at the rim, where a
+	// crescent is thinnest. The .mcmeta files beside the images ask for no mipmaps as
+	// well, and this does not depend on whether they are honoured.
+	vec3 sunColor = textureLod(sunTex, sunSprite, 0.0).rgb * sunOn;
 
 	// The moon's phase, the same way the game takes it: the day count modulo
 	// eight, counting from a full moon on day zero.
 	int moonPhase = worldDay % 8;
 
-	// The eight phases are one image laid out in a row, because this version of
-	// the game keeps them as eight separate files rather than as one sheet.
+	// The eight phases are one image laid out in a row, so a cell's own coordinate has to
+	// be squeezed into an eighth of the sheet's width.
 	vec2 moonPixel = vec2(
-		(float(moonPhase) + quadMoon.x * 0.5 + 0.5) / 8.0,
-		quadMoon.y * 0.5 + 0.5);
+		(float(moonPhase) + moonSprite.x) / 8.0,
+		moonSprite.y);
 
 	vec3 moonColor = textureLod(moonPhasesTex, moonPixel, 0.0).rgb * moonOn * MOON_TO_SUN;
 
