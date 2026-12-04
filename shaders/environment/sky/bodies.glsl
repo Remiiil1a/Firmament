@@ -145,13 +145,21 @@ const float WATER_BODY_SIZE = 0.96;
 // sun and moon into the sky and no shader can replace what it loads for them; the water is
 // ours. So each style pairs a sky with a water, and both pairs are complete:
 //
-//   VANILLA  the game's own sprites in the sky, and in the water a SQUARE sun and a round
-//            moon drawn by this file - the shape the game's own sprites have, no image read.
-//   REAL     this pack's photographed sprites in both places.
+//   0  vanilla: the game's own sprites in the sky, and in the water a SQUARE sun and a round
+//      moon drawn by this file - the shape the game's own sprites have, no image read.
+//   1  real: this pack's photographed sprites in both places.
 //
 // Neither style needs the game's images to be copied into the pack, which is why this is a
 // style choice and not a licence one: batch 964 made the sprites ours either way.
-#define CELESTIAL_STYLE REAL // [VANILLA REAL]
+//
+// ⚠️ THE VALUES ARE NUMBERS, NOT NAMES, AND THAT IS THE WHOLE POINT OF BATCH 966. An enum
+// written as `// [VANILLA REAL]` with `#if CELESTIAL_STYLE == 1` does not necessarily
+// compare two numbers: the loader rewrites this line to the SELECTED NAME, and if the two names
+// are not themselves defined as integers the preprocessor reads them both as 0 - `0 == 0` is
+// true - so both branches compile into every style and the option does nothing. The author saw
+// exactly that: the sky never changed and the water never changed, whatever the menu said.
+// With numbers there is nothing left to interpret.
+#define CELESTIAL_STYLE 1 // [0 1]
 
 // The radius of a body, as a fraction of the quad's half width.
 //
@@ -171,6 +179,17 @@ const float WATER_BODY_SIZE = 0.96;
 // (255, 237, 140) and a good deal warmer than a bare white. A real solar spectrum is close to
 // this: 5772 K sits just warm of the white a display assumes.
 const vec3 CELESTIAL_SUN_TINT = vec3(1.0, 0.86, 0.68);
+
+// How much light the glare around a body adds, as a fraction of the body itself.
+//
+// A disc on water is not only a disc: the surface scatters a halo around it, and without one
+// the reflection reads as a sticker floating on a mirror. Batch 179 drew a bright core inside a
+// wide soft glow for exactly this reason, and the glow went away when there was an image to
+// sample instead. Batch 966 puts it back on top of the image.
+#define CELESTIAL_HALO 0.12
+
+// How far the halo reaches, in body radii.
+#define CELESTIAL_HALO_REACH 2.6
 
 // How much larger or smaller than the sky's own quad each body is drawn in the
 // water, one control each.
@@ -347,7 +366,7 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 	vec2 quadSun = SkyBodyQuad(viewDir, bodyDir, sunAxisRight, sunAxisUp, halfSize * WATER_SUN_SIZE * SUN_SIZE);
 	vec2 quadMoon = SkyBodyQuad(viewDir, -bodyDir, moonAxisRight, moonAxisUp, halfSize * WATER_MOON_SIZE * MOON_SIZE);
 
-#if CELESTIAL_STYLE == REAL
+#if CELESTIAL_STYLE == 1
 	// Where in each sprite a direction looks: the quad mapped onto the picture that
 	// sits inside it. See CELESTIAL_SPRITE_ZOOM for the factor.
 	vec2 sunSprite = quadSun * (0.5 * CELESTIAL_SPRITE_ZOOM) + 0.5;
@@ -461,7 +480,15 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 
 	float clear = 1.0 - rainStrength;
 
-	return (sunColor * sunUp + moonColor * moonUp)
+	// The glare around each body, in the same units the bodies are measured in.
+	//
+	// A cube of the falloff rather than a smoothstep, because a glow around a bright source is
+	// steep near the middle and long in the tail: the first power is too broad and the fourth
+	// is a disc again.
+	float sunHalo = pow(max(0.0, 1.0 - length(quadSun) / (CELESTIAL_HALO_REACH * CELESTIAL_BODY_RADIUS)), 3.0);
+	vec3 haloColor = CELESTIAL_SUN_TINT * (sunHalo * sunUp) * CELESTIAL_HALO;
+
+	return (sunColor * sunUp + moonColor * moonUp + haloColor)
 		* (bodyHorizon * WATER_BODY_BRIGHTNESS * clear);
 #endif
 }

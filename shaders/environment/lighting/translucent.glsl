@@ -1024,7 +1024,8 @@ vec4 TranslucentLighting(
 				skyReflection += SkyBodies(
 					(gbufferModelView * vec4(reflected, 0.0)).xyz,
 					normalize(sunPosition),
-					mat3(gbufferModelView)) * caveFade * (1.0 - cloudCover);
+					mat3(gbufferModelView))
+					/ max(fresnel, 0.05) * caveFade * (1.0 - cloudCover);
 			}
 		#else
 			// The patch's own program. It has neither the view matrix the
@@ -1050,8 +1051,22 @@ vec4 TranslucentLighting(
 				// and moon should not be drawn into water that has no sky over it.
 				// And the same cloud cover (batch 943): the view matrix is the only thing this
 				// branch lacks, not the clouds.
+				// ⚠️ DIVIDED BY THE WATER'S OWN FRESNEL (batch 966), and that is the whole
+				// fix for "the sun in the water has no brightness".
+				//
+				// This value goes into `mix(fragmentColor.rgb, reflectedColor, fresnel)` a few
+				// hundred lines down, so a body worth WATER_BODY_BRIGHTNESS = 32 arrives on
+				// screen at 32 * fresnel - about one, looking down into water - and the
+				// brightness option then has to be multiplied by thirty to do anything at all.
+				// Mellow v3.5 divides its reflected sun by Fresnel for the same reason, and
+				// PLAN_bodies_real_964 section 7bis recorded it before this pack had a body
+				// worth reflecting.
+				//
+				// The floor is 0.05 and not zero: the boost is capped at twenty, which is
+				// enough to make the body the brightest thing on the water and not enough to
+				// put a four-figure number into the fog the reflection is mixed through.
 				skyReflection += SkyBodies(reflected, worldSunVector, mat3(1.0))
-					* caveFade * (1.0 - cloudCover);
+					/ max(fresnel, 0.05) * caveFade * (1.0 - cloudCover);
 			}
 		#endif
 

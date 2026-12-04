@@ -479,7 +479,7 @@ option.PBR_ENTITIES.comment=Whether mobs and other entities get PBR materials. \
 	mob and select the Occlusion channel under the material debug view - a flat, \
 	uniform picture means no material data is bound and this should go back off.
 
-option.PBR_DEBUG=Material debug view [build 965]
+option.PBR_DEBUG=Material debug view [build 966]
 option.DEFERRED_DEBUG=Deferred split view (geometry vs post)
 option.DEFERRED_DEBUG.comment=Shows what the geometry wrote on the left half \
 	of the screen and what this pass writes back on the right. Only the \
@@ -1823,9 +1823,9 @@ option.CELESTIAL_STYLE=Celestial style
 
 option.CELESTIAL_STYLE.comment=Which sun and moon the pack shows. Vanilla keeps the game's own sprites in the sky and draws their reflection in the water as a square sun and a round moon, with the phase worked out from the day - no image is read, so nothing depends on what the pack carries. Real uses this pack's photographs of both bodies, in the sky and in the water.
 
-value.CELESTIAL_STYLE.REAL=Real
+value.CELESTIAL_STYLE.1=Real
 
-value.CELESTIAL_STYLE.VANILLA=Vanilla
+value.CELESTIAL_STYLE.0=Vanilla
 
 option.sunPathRotation=Celestial tilt (degrees)
 option.SUN_SIZE=Sun size
