@@ -239,8 +239,23 @@ const float	sunPathRotation	= -40.0; // [-45.0 -40.0 -35.0 -30.0 -25.0 -20.0 -15
 // a reflection, which is a physical quantity. The sky is a picture: the game draws its moon at
 // about three quarters of the brightness of its sun, and a moon two stops down would read as a
 // dead grey disc. So the sky gets its own two numbers.
-#define SKY_BODY_BRIGHTNESS 1.5
-#define SKY_MOON_WEIGHT 0.75
+#define SKY_BODY_BRIGHTNESS 30.0
+#define SKY_MOON_WEIGHT 0.25
+
+// How much smaller the photographed bodies are than the game's own.
+//
+// The game draws its sun and moon 8.3 degrees across - sixteen times the real half degree -
+// because it always has. Eclipse draws its sun at about 3.4 and its moon at about 4, so this
+// lands between the two: the game's 8.3 divided by 2.2 is 3.8.
+//
+// ⚠️ It is a ZOOM on the quad coordinate, so SUN_SIZE and MOON_SIZE still scale the body: those
+// divide into halfSize upstream of both branches. Turn either up and the photographed body
+// grows, which is what the menu says it does and what batch 963 meant before the sky had a
+// body of its own to scale.
+//
+// The drawn (vanilla) style does not use it: that style is the game's own shapes at the game's
+// own size, and shrinking a square sun would stop it being that.
+#define CELESTIAL_REAL_ZOOM 2.2
 
 // The two axes one body's quad is drawn in, in whichever space the directions
 // handed to SkyBodies are in.
@@ -371,8 +386,8 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightne
 #ifdef CELESTIAL_REAL
 	// Where in each sprite a direction looks: the quad mapped onto the picture that
 	// sits inside it. See CELESTIAL_SPRITE_ZOOM for the factor.
-	vec2 sunSprite = quadSun * (0.5 * CELESTIAL_SPRITE_ZOOM) + 0.5;
-	vec2 moonSprite = quadMoon * (0.5 * CELESTIAL_SPRITE_ZOOM) + 0.5;
+	vec2 sunSprite = quadSun * (0.5 * CELESTIAL_SPRITE_ZOOM * CELESTIAL_REAL_ZOOM) + 0.5;
+	vec2 moonSprite = quadMoon * (0.5 * CELESTIAL_SPRITE_ZOOM * CELESTIAL_REAL_ZOOM) + 0.5;
 
 	// A direction that misses the sprite contributes nothing, and the test is against the
 	// SPRITE's box rather than the quad's - which matters twice. The image is read with
