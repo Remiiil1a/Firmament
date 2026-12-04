@@ -139,6 +139,39 @@ const float WATER_BODY_SIZE = 0.96;
 // the generator's own previews show the body at the size it will have in the water.
 #define CELESTIAL_SPRITE_ZOOM 3.84
 
+// Which of the two celestial styles the pack is showing.
+//
+// The point of the option is that the sky and the water always agree. The game draws its own
+// sun and moon into the sky and no shader can replace what it loads for them; the water is
+// ours. So each style pairs a sky with a water, and both pairs are complete:
+//
+//   VANILLA  the game's own sprites in the sky, and in the water a SQUARE sun and a round
+//            moon drawn by this file - the shape the game's own sprites have, no image read.
+//   REAL     this pack's photographed sprites in both places.
+//
+// Neither style needs the game's images to be copied into the pack, which is why this is a
+// style choice and not a licence one: batch 964 made the sprites ours either way.
+#define CELESTIAL_STYLE REAL // [VANILLA REAL]
+
+// The radius of a body, as a fraction of the quad's half width.
+//
+// ⚠️ THIS IS THE NUMBER BOTH BRANCHES BELOW ARE BUILT ON, and it is the game's own: 8 px of a
+// 32 px cell, measured in batch 964. The textured branch reaches it through the sprite's fit
+// and the zoom above; the drawn branch divides the quad by it directly. Written out twice they
+// would drift, and the symptom would be that switching style resizes the sun - so it is one
+// constant here, and Firmament-Programs/celestial_sprites.py reads it back and compares.
+#define CELESTIAL_BODY_RADIUS 0.25
+
+// The sun's colour, in linear light.
+//
+// ⚠️ THIS IS THE SAME COLOUR THE SPRITE HAS BAKED INTO ITS PIXELS. The drawn branch cannot bake
+// anything, so it reads this; the generator bakes whatever its --sun-tint says and then reads
+// this line back and fails if the two have drifted. (1.0, 0.86, 0.68) is a warm white - on a
+// display about (255, 240, 214), which is a good deal less saturated than the game's own
+// (255, 237, 140) and a good deal warmer than a bare white. A real solar spectrum is close to
+// this: 5772 K sits just warm of the white a display assumes.
+const vec3 CELESTIAL_SUN_TINT = vec3(1.0, 0.86, 0.68);
+
 // How much larger or smaller than the sky's own quad each body is drawn in the
 // water, one control each.
 //
@@ -314,8 +347,9 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 	vec2 quadSun = SkyBodyQuad(viewDir, bodyDir, sunAxisRight, sunAxisUp, halfSize * WATER_SUN_SIZE * SUN_SIZE);
 	vec2 quadMoon = SkyBodyQuad(viewDir, -bodyDir, moonAxisRight, moonAxisUp, halfSize * WATER_MOON_SIZE * MOON_SIZE);
 
+#if CELESTIAL_STYLE == REAL
 	// Where in each sprite a direction looks: the quad mapped onto the picture that
-	// sits inside it. See CELESTIAL_SPRITE_SCALE for the factor.
+	// sits inside it. See CELESTIAL_SPRITE_ZOOM for the factor.
 	vec2 sunSprite = quadSun * (0.5 * CELESTIAL_SPRITE_ZOOM) + 0.5;
 	vec2 moonSprite = quadMoon * (0.5 * CELESTIAL_SPRITE_ZOOM) + 0.5;
 
@@ -347,6 +381,45 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 		moonSprite.y);
 
 	vec3 moonColor = textureLod(moonPhasesTex, moonPixel, 0.0).rgb * moonOn * MOON_TO_SUN;
+#else
+	// The vanilla style's water, drawn here rather than read from a file. Batch 964's
+	// sprites are photographs, and the point of this branch is the game's own look: a
+	// SQUARE sun and a round moon, flat shaded, with the phase worked out from the day.
+	//
+	// No image is read at all, so nothing here depends on what the pack carries. The shape
+	// is not a guess either - batch 964 measured the game's own sprites, and the sun there
+	// is an 8x8 block, not a circle.
+	//
+	// The radius is CELESTIAL_BODY_RADIUS of the quad, which is the fraction the textured
+	// branch covers too, so switching style does not resize either body.
+	vec2 qSun = quadSun / CELESTIAL_BODY_RADIUS;
+	vec2 qMoon = quadMoon / CELESTIAL_BODY_RADIUS;
+
+	// One soft edge, as a fraction of the body's radius. The sprites get theirs from the
+	// coverage ramp in the generator; a hard edge on a body this bright crawls as the
+	// camera moves, and a square drawn with a hard edge crawls worst of all.
+	const float BODY_EDGE = 0.03;
+
+	// Square for the sun: the larger of the two distances, which is the level set of a box.
+	float sunShape = 1.0 - smoothstep(1.0 - BODY_EDGE, 1.0, max(abs(qSun.x), abs(qSun.y)));
+	float moonShape = 1.0 - smoothstep(1.0 - BODY_EDGE, 1.0, length(qMoon));
+
+	// The phase, computed the way the generator computes it: forty-five degrees per step
+	// away from full, and cells 1..3 wane (lit on the left) while 5..7 wax (lit on the
+	// right). Both styles therefore show the same phase, from the same day count.
+	int moonPhase = worldDay % 8;
+	float phaseAngle = radians(45.0 * float(min(moonPhase, 8 - moonPhase)));
+	float terminator = cos(phaseAngle) * sqrt(max(0.0, 1.0 - qMoon.y * qMoon.y));
+	float lean = (moonPhase >= 1 && moonPhase <= 3) ? -1.0 : 1.0;
+	float lit = clamp(0.5 + (terminator + lean * qMoon.x) / BODY_EDGE, 0.0, 1.0);
+
+	float sunOn = sunFront * sunShape;
+	float moonOn = moonFront * moonShape;
+	vec3 sunColor = CELESTIAL_SUN_TINT * sunOn;
+	// A flat 3% of the full moon on the dark side, which is what the game's own new moon
+	// shows as well: a grey disc rather than a hole in the sky.
+	vec3 moonColor = vec3(lit + 0.03) * moonOn * MOON_TO_SUN;
+#endif
 
 	// Each body fades as it sets and rises rather than switching at the horizon,
 	// and rain covers both - the same rain that greys the sky and hides the

@@ -229,7 +229,7 @@ option.PBR_HAND_ITEMS.comment=手里的物品或方块是否也使用 PBR 材质
 option.PBR_ENTITIES=实体的 PBR
 option.PBR_ENTITIES.comment=生物等实体是否使用 PBR 材质。这一项是实验性质：只有方块图集被 Iris 与 OptiFine 构建材质贴图，因此实体也可能被套上某个方块的材质数据。验证方法：开启后看着一只生物，在材质调试视图里选「遮蔽通道」——一片均匀的画面说明该实体没有绑定材质数据，应当把它关回去。
 
-option.PBR_DEBUG=材质调试视图 [build 964]
+option.PBR_DEBUG=材质调试视图 [build 965]
 option.DEFERRED_DEBUG= 延迟趟对照视图（几何 vs 后期）
 option.DEFERRED_DEBUG.comment=屏幕左半边显示几何程序写下的原样，右半边显示这一趟写回去的。只有右边单独出现才说明问题：几何没有它，是这一趟造的。两边都有是正常情况，说明不了什么。和另一个对照视图一次只开一个。
 option.TAA_DEBUG= 时间抗锯齿对照视图
@@ -935,6 +935,14 @@ value.WATER_ABSORPTION_METHOD.REFRACTION_ASSISTED=折射辅助吸收
 screen.ATMOSPHERE=大气
 screen.VOLUMETRIC_FOG_SETTINGS=体积雾
 screen.NETHER_SETTINGS=下界
+
+option.CELESTIAL_STYLE=日月风格
+
+option.CELESTIAL_STYLE.comment=包显示哪一种日月。原版：天空用游戏自己的贴图，水里的倒影由本包画成方形太阳与圆形月亮，相位按日期算出来——不读任何图片，所以与包里带了什么无关。真实：天空和水里都用本包这两张照片。
+
+value.CELESTIAL_STYLE.REAL=真实
+
+value.CELESTIAL_STYLE.VANILLA=原版
 
 option.sunPathRotation= 日月倾角（度）
 option.SUN_SIZE= 太阳大小
