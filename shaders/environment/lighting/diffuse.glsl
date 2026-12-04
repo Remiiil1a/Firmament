@@ -876,14 +876,12 @@ vec3 BlockLighting(
 	return lightColor * (BLOCKLIGHT_STRENGTH * envelope);
 }
 
-// Tilt the path of the sun sideways. This is a standard shader effect that
-// makes shadows look much better.
+// Tilt the path of the sun sideways. This is a standard shader effect that makes shadows look much better.
 //
-// Both declarations below were exposed to the menu in batch 669, following
-// upstream Steadfast 0.9.0, which collects settings like these into its own
-// pipeline file. The value is written as -40.0 rather than -40.0f so the
-// loader can read a default out of the value list.
-const float	sunPathRotation	= -40.0; // [-45.0 -40.0 -35.0 -30.0 -25.0 -20.0 -15.0 -10.0 -5.0 0.0 5.0 10.0 15.0 20.0 25.0 30.0 35.0 40.0 45.0]
+// MOVED TO environment/sky/bodies.glsl IN BATCH 962, and the include graph is the whole reason: its one
+// reader is the water's body axis, and that file is included by five programs that never reach this one,
+// so the declaration has to live where every reader can see it. It is declared once, inside that file's
+// guard - do not declare it again here.
 
 // How much of the ambient occlusion the game bakes into block lighting is
 // allowed to reach the shader. 1.0 is vanilla. Declaring it is what makes

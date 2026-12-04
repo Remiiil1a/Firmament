@@ -131,37 +131,15 @@
 // side of them.
 #define WATER_SUN_SIZE 1.075 // [0.700 0.705 0.710 0.715 0.720 0.725 0.730 0.735 0.740 0.745 0.750 0.755 0.760 0.765 0.770 0.775 0.780 0.785 0.790 0.795 0.800 0.805 0.810 0.815 0.820 0.825 0.830 0.835 0.840 0.845 0.850 0.855 0.860 0.865 0.870 0.875 0.880 0.885 0.890 0.895 0.900 0.905 0.910 0.915 0.920 0.925 0.930 0.935 0.940 0.945 0.950 0.955 0.960 0.965 0.970 0.975 0.980 0.985 0.990 0.995 1.000 1.005 1.010 1.015 1.020 1.025 1.030 1.035 1.040 1.045 1.050 1.055 1.060 1.065 1.070 1.075 1.080 1.085 1.090 1.095 1.100 1.105 1.110 1.115 1.120 1.125 1.130 1.135 1.140 1.145 1.150 1.155 1.160 1.165 1.170 1.175 1.180 1.185 1.190 1.195 1.200]
 #define WATER_MOON_SIZE 0.740 // [0.700 0.705 0.710 0.715 0.720 0.725 0.730 0.735 0.740 0.745 0.750 0.755 0.760 0.765 0.770 0.775 0.780 0.785 0.790 0.795 0.800 0.805 0.810 0.815 0.820 0.825 0.830 0.835 0.840 0.845 0.850 0.855 0.860 0.865 0.870 0.875 0.880 0.885 0.890 0.895 0.900 0.905 0.910 0.915 0.920 0.925 0.930 0.935 0.940 0.945 0.950 0.955 0.960 0.965 0.970 0.975 0.980 0.985 0.990 0.995 1.000 1.005 1.010 1.015 1.020 1.025 1.030 1.035 1.040 1.045 1.050 1.055 1.060 1.065 1.070 1.075 1.080 1.085 1.090 1.095 1.100 1.105 1.110 1.115 1.120 1.125 1.130 1.135 1.140 1.145 1.150 1.155 1.160 1.165 1.170 1.175 1.180 1.185 1.190 1.195 1.200]
-
-// How far the axis the two bodies turn about is tilted, in degrees, away from
-// straight up and towards the north.
+// Where the sun and the moon turn about, as the game itself tilts it: the celestial axis, in degrees.
 //
-// The two do not turn about the world's up, and they do not turn about the
-// horizon either: they rise in the east and set in the west, so the axis is
-// somewhere in the north-south and up plane, and which way it leans is what puts
-// their arc through the southern sky and what makes the sun's square appear
-// tilted as it climbs.
+// ⚠️ DECLARED HERE RATHER THAN IN environment/lighting/diffuse.glsl, WHERE IT LIVED UNTIL BATCH
+// 962. This is the file that reads it, and it is included by five programs that never reach diffuse.glsl
+// - composite1, the sky, the clouds, the copy-and-fog pass and gbuffers_skytextured - so a const read
+// from here would have been a C1503 in exactly those five. The include graph, not taste, decided it.
 //
-// The value is the one that came out of matching the sky by eye, after the
-// spurious flip described in SkyBodyAxes was taken out.
-//
-// It was also argued for by a constant that is not in this pack. The claim was
-// that "everywhere this pack asks how high the sun is it normalises
-// worldSunVector.y by 0.75 rather than 1.0, with a comment reading
-// 'worldSunVector.y never actually gets to 1.0', and a sun that tops out at 0.75
-// has its orbit acos(0.75) = 41.4 degrees off the vertical" - which rounds
-// towards this value. No such normalisation exists here: the only reads of
-// worldSunVector.y in the pack are the horizon fades in this file and stars.glsl,
-// and all of them are smoothsteps over -0.12 to 0.02. The claim that
-// worldSunVector.y never reaches 1.0 is not checkable from the pack either, since
-// the vector is supplied by the game. Treat 48.4 as the by-eye value it is, and
-// do not re-derive it: the arithmetic that was used to justify it does not hold.
-//
-// The option names a direction rather than an axis of rotation, and that only
-// matters past a right angle: a direction and its opposite name the same line
-// but give opposite pictures, so 131.6 and -48.4 are the same orbit as each
-// other and the mirror image of this one. 48.4 is the one that puts the arc
-// through the southern sky.
-#define WATER_BODY_TILT 48.4 // [-180 -175 -170 -165 -160 -155 -150 -145 -140 -135 -130 -125 -120 -115 -110 -105 -100 -95 -90 -85 -80 -75 -70 -65 -60 -55 -50 -45 -40 -35 -30 -25 -20 -15 -10 -5 0 5 10 15 20 25 30 35 40 45 48.4 50 55 60 65 70 75 80 85 90 95 100 105 110 115 120 125 130 131.6 135 140 145 150 155 160 165 170 175 180]
+// The value list is the menu's; the loader reads the default and the range out of this line.
+const float	sunPathRotation	= -40.0; // [-45.0 -40.0 -35.0 -30.0 -25.0 -20.0 -15.0 -10.0 -5.0 0.0 5.0 10.0 15.0 20.0 25.0 30.0 35.0 40.0 45.0]
 
 // How bright a body is in a reflection. A reflection is not a surface being lit,
 // so this is not the scene's exposure: it is the body's own light, and it is
@@ -256,14 +234,15 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace) {
 	// writing.
 	vec3 skyNorth = worldToSpace * vec3(0.0, 0.0, -1.0);
 
-	// The axis the bodies turn about: up, leaned towards the north by the option
-	// and normalised back to a direction.
+	// The axis the bodies turn about: up, leaned towards the north, normalised back to a direction.
 	//
-	// The cast is not decoration. radians() has no integer overload, and an
-	// option whose value is written as a whole number arrives as an int - at
-	// which point the call is ambiguous between the float, mediump and lowp
-	// overloads and nothing compiles at all.
-	float tilt = radians(float(WATER_BODY_TILT));
+	// ⚠️ THE LEAN IS THE GAME'S OWN `sunPathRotation` PLUS A QUARTER TURN (batch 962). The quad
+	// the game draws for a body carries its right axis on the celestial pole, and the pole an Iris `ZP`
+	// rotation by sunPathRotation produces is (0, sin phi, cos phi) in this file's terms - so the angle
+	// from up towards north is phi + 90. The option this replaces shipped as 48.4, which is 1.6 degrees
+	// from the 50 the formula gives at phi = -40; what is still a choice is the 180 degree one, which is
+	// a line and not a roll, and 48.4 says the pack has always drawn the +90 side of it. See PLAN_body_tilt_962.md.
+	float tilt = radians(sunPathRotation + 90.0);
 	vec3 celestialAxis = normalize(skyUp * cos(tilt) + skyNorth * sin(tilt));
 
 	// The half-angle of the quad, as a tangent, from the cosine the option
