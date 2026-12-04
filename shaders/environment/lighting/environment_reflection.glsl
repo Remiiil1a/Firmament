@@ -265,6 +265,24 @@ vec3 EnvironmentReflection(
 		vec3 worldReflected =
 			PbrReflectionDirection(worldNormal, viewDirection);
 
+		// ⚠️ RAIN MAKES THE REFLECTION A MIRROR (batch 961). The author's instruction:
+		// while it rains, a wet surface should neither blur its reflection nor open a cone over one.
+		//
+		// Every wet surface reflects, and every wet surface is the same medium - a film of water.
+		// A film is smooth; the block under it is what is rough. So the roughness below is still the
+		// right number for the highlight the block's own specular gets, and the wrong number for the
+		// mirror the rain has put on top of it.
+		//
+		// `PbrRainWetAmount` is the same expression that decides the wet share of the weight (b927),
+		// so this sharpening follows exactly the surfaces that gained the reflection - not a second
+		// rain test that could disagree with the first. `wetShareAllowed` is the entities' zero from
+		// colortex2.a (b943).
+		//
+		// Written as a scale and not as a switch: at 0.0 every existing pixel is exactly what it was,
+		// and the cone closes as the rain builds instead of snapping shut on the first tick.
+		float rainWet = clamp(wetShareAllowed * PbrRainWetAmount(skyLight), 0.0, 1.0);
+		float reflectionRoughness = roughness * (1.0 - rainWet);
+
 		// How wide the cone of directions this surface reflects over is, and how
 		// many pixels that comes to on screen.
 		//
@@ -307,10 +325,15 @@ vec3 EnvironmentReflection(
 		// is the honest answer. PBR_SSR_BLUR_MIN_CONE_PIXELS is that pixel, and it
 		// is in pixels rather than radians so that it means the same thing at every
 		// field of view.
-		float coneAngle = clamp(roughness, 0.0, 1.0);
+		float coneAngle = clamp(reflectionRoughness, 0.0, 1.0);
 		float pixelsPerRadian = gbufferProjection[1][1]
 			/ max(windowToNdc.y, 1.0e-6);
-		coneAngle = max(coneAngle, PBR_SSR_BLUR_MIN_CONE_PIXELS / pixelsPerRadian);
+		// The floor fades with the wetness as well (batch 961). It exists because a cone narrower
+		// than a pixel cannot be resolved; a wet surface is a mirror, which is the case where one
+		// direction IS the whole answer, so a pixel of blur there would be inventing a spread the
+		// surface does not have.
+		coneAngle = max(coneAngle,
+			PBR_SSR_BLUR_MIN_CONE_PIXELS / pixelsPerRadian * (1.0 - rainWet));
 		float blurPixels = coneAngle * pixelsPerRadian;
 
 		// The sky, which is what an environment reflection is made of on its own,
@@ -519,12 +542,21 @@ vec3 EnvironmentReflection(
 				float tracedFillHits = 0.0;
 
 				for (int sampleIndex = 0; sampleIndex < reflectionSamples; sampleIndex++) {
+					// A mirror has one direction, so the extra draws of a fully wet cone would all walk
+					// the same ray (batch 961). Breaking is cheaper than drawing it PBR_SSR_SAMPLES times
+					// and averaging identical answers, and the loop bound stays the #define it was.
+					if (sampleIndex > 0 && reflectionRoughness <= 0.0) {
+						break;
+					}
+
 					#ifdef PBR_ROUGH_REFLECTION
-						vec3 rayDirection = PbrReflectionDirectionJittered(
-							worldNormal,
-							viewDirection,
-							roughness,
-							PbrReflectionNoisePair(float(sampleIndex)));
+						vec3 rayDirection = reflectionRoughness > 0.0
+							? PbrReflectionDirectionJittered(
+								worldNormal,
+								viewDirection,
+								reflectionRoughness,
+								PbrReflectionNoisePair(float(sampleIndex)))
+							: worldReflected;
 					#else
 						vec3 rayDirection = worldReflected;
 					#endif
@@ -561,7 +593,7 @@ vec3 EnvironmentReflection(
 							colortex4,
 							hitPos,
 							PbrReflectionLod(
-								roughness, length(hitViewPos - viewPos))).rgb;
+								reflectionRoughness, length(hitViewPos - viewPos))).rgb;
 						tracedDistanceSum += length(hitViewPos - viewPos);
 						tracedHits += 1.0;
 					}
