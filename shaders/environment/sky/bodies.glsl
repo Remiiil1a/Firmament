@@ -481,26 +481,30 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightne
 	// is the height of the piece of the body being drawn, and the lower half of
 	// the disc goes into the horizon first.
 	#ifdef HORIZON_OCCLUDES_SUN_AND_MOON
-		// ⚠️ THE FADE HAS TO REACH BELOW THE HORIZON (batch 970). `clamp(5.0 * y, 0, 1)` is
-		// exactly zero at y = 0, i.e. the instant the body's CENTRE crosses the horizon the whole
-		// body goes - so the last thing seen is a body blinking out while half of it is still up
-		// there. The author reported exactly that. A body setting should sink: the per-pixel
-		// `bodyHorizon` below already takes the lower half first, and this term now stays alive
-		// until the centre is 3 degrees UNDER, so what is left above the line fades out as it
-		// goes.
-		float sunUp = smoothstep(-0.06, -0.03, worldSunVector.y);
-		// The moon arrives as the sun leaves, so it comes in dim and brightens as
-		// it clears the horizon - the same curve the sky uses for it, and the same
-		// reach below the horizon.
-		float moonUp = 0.1 * (1.0 - sunUp)
-			+ 0.9 * smoothstep(-0.06, -0.03, -worldSunVector.y);
+		// THE HORIZON IS CLIPPED PER PIXEL, NOT FADED PER BODY (batch 971).
+		//
+		// Bliss and Eclipse have no whole-disc fade at all - grep their trees for a sun-up
+		// term and there is none. The body is simply not drawn where the direction it is being
+		// looked at is below the horizon, which is what a horizon does to a disc: the lower part
+		// goes under and the rest stays. This pack used to multiply the whole body by
+		// `clamp(5 * worldSunVector.y)` and then again by a per-pixel term, so the disc dimmed
+		// and then blinked, and no amount of widening the fade made it read as sinking.
+		//
+		// So the whole-body terms are gone and only the clip is left. The sun is above the
+		// horizon when its direction is, and the moon likewise, so no day/night weighting is
+		// needed to keep either out of the wrong half of the sky - the clip already does that.
+		//
+		// The band is narrow on purpose: one pixel of ramp at the horizon, not the twenty
+		// degrees this used to smear over.
+		float sunUp = 1.0;
+		float moonUp = 1.0;
 
-		// worldToSpace takes a world direction into the space the bodies are drawn
-		// in (view space in this program, world space in the Voxy patch - see the
-		// note at the top of the function), so its transpose takes the pixel's
-		// direction back to world space, where the horizon is.
+		// worldToSpace takes a world direction into the space the bodies are drawn in (view
+		// space in this program, world space in the sky program and the Voxy patch - see the
+		// note at the top of the function), so its transpose takes the pixel's direction back to
+		// world space, where the horizon is.
 		float bodyAltitude = (transpose(worldToSpace) * viewDir).y;
-		float bodyHorizon = clamp(20.0 * bodyAltitude, 0.0, 1.0);
+		float bodyHorizon = smoothstep(-0.002, 0.002, bodyAltitude);
 	#else
 		// The option's off state: the game's own cut, so that the body in the water
 		// goes at the same moment as the body in the sky. (Before batch 671 the
