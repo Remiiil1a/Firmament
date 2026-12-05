@@ -407,6 +407,53 @@ vec3 parallaxWaterNormal(
 	// what water is ever drawn on; anywhere else - a mod's slope, a face at an
 	// angle - they do not agree, and what the difference looks like is which way
 	// across the face the waves run and how the field is stretched over it.
+
+	// BATCH 979: THE WAVE NORMAL IS FADED TOWARD THE FACE WHERE A PIXEL IS TOO BIG TO CARRY IT.
+	//
+	// The flicker this is for: the wave field is indexed by `waterWorldPos`, which is
+	// built from `cameraRelativePos` - and that is rebuilt from `gl_FragCoord`
+	// (lit.fsh:881-913, lit_voxy.fsh:166-170), which TAA jitters every frame. The
+	// field therefore moves under the surface by a fraction of a pixel each frame, and
+	// the antialias footprint cannot average it away: the footprint stops widening at
+	// four texels, which it reaches at 64 m (surface_noise.glsl:509-512). Past there
+	// the sample moves but the box it is averaged over does not, at a distance where a
+	// pixel of water is many blocks across.
+	//
+	// The fix is Sundial's (Water.frag:173-174): as the surface's projected size falls,
+	// take the wave normal out of it and leave the face. `pixelsPerBlock` is one screen
+	// pixel on THIS surface in blocks - the projection's Y scale times the viewport
+	// height, over the distance, over the cosine of the view angle - so it is a property
+	// of the view and the matrices rather than of the wave field, and the jitter cannot
+	// reach it: it moves the position by a fraction of a pixel, and this is a smooth
+	// function of the distance. The cosine is an ABSOLUTE value, not a clamp: the
+	// underwater refraction reads this same normal, and a surface seen from below is
+	// foreshortened exactly as much as one seen from above.
+	//
+	// The weight is `pixelsPerBlock / (pixelsPerBlock + 0.2)`: one half where a pixel
+	// covers five blocks of surface (0.2 pixels per block), 0.83 at one pixel per block,
+	// a tenth at fifty blocks per pixel. 0.2 is Sundial's constant, kept rather than
+	// re-derived: it is where a grain of the wave field is no longer worth drawing, and
+	// that is a look.
+	//
+	// ⚠️ NOT THE FADE BATCH 754 REMOVED. That one took each wave LAYER to its average
+	// from 16 m out and reached the average at 64 m, which flattened the far water into
+	// a mirror (surface_noise.glsl:514). This one is driven by the projected size, so a
+	// high-resolution screen with a narrow field of view keeps its waves much further,
+	// and it approaches flat only where a pixel really does cover many blocks.
+	//
+	// ⚠️ WATER ONLY, and the callers are what guarantee it: this function is reached
+	// only for `materialID == WATER`. Ice and glass keep the normal their material maps
+	// give them, which is a surface rather than a wave field and does not scintillate
+	// the same way.
+	float viewDistance = max(length(cameraRelativePos), 1.0e-3);
+	float viewFacing = abs(dot(-cameraRelativePos / viewDistance, worldNormal));
+	// windowToNdc is 2 / the viewport size (shaders.properties:1749), so 2 / its Y
+	// component is the height in pixels - and the same expression serves the Voxy
+	// patch, which is handed that uniform by the mod.
+	float pixelsPerBlock = abs(projectionMatrix[1][1]) * (2.0 / windowToNdc.y)
+		* viewFacing / viewDistance;
+	float waveWeight = pixelsPerBlock / (pixelsPerBlock + 0.2);
+
 	if (sideways) {
 		vec3 sidewaysNormal = normalize(
 			worldTBN[0] * waterNormal.x
@@ -416,7 +463,7 @@ vec3 parallaxWaterNormal(
 		// No simulated ripple here: the field is a top-down height map, and a
 		// standing face is not what it describes. The normal was left untouched
 		// above for the same reason.
-		return sidewaysNormal;
+		return normalize(mix(worldNormal, sidewaysNormal, waveWeight));
 	}
 
 	// Water lying flat on the ground, which is the common case: the face is
@@ -433,7 +480,7 @@ vec3 parallaxWaterNormal(
 	// reads what this function returns, and the simulated ripple is already part
 	// of `waterNormal` by this point, so it affects all of them at once, the way a
 	// real surface would.
-	return facing * waterNormal.xzy;
+	return normalize(mix(worldNormal, facing * waterNormal.xzy, waveWeight));
 }
 
 #if !defined(EXTERNALLY_DEFINED_UNIFORMS)
