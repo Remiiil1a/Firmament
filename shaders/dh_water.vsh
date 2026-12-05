@@ -27,4 +27,8 @@
 	// Whether to lower distant water faces to the same height as vanilla water
 	#define LOWER_DISTANT_WATER_HEIGHT
 #endif
+// The fragment program defines this too, and the vertex stage needs the same
+// answer: a program drawn after the temporal resolve skips the TAA jitter on its
+// geometry, because the resolve never sees its pixels. See lit.vsh.
+#define AFTER_DEFERRED
 #include "/program/world/lit.vsh"

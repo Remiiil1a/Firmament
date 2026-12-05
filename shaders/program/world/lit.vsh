@@ -904,7 +904,23 @@ void main() {
 	// Temporal anti-aliasing: shift this frame's sample position inside the
 	// pixel. Scaling by w keeps the offset constant in pixels rather than in
 	// world space.
-	gl_Position.xy += TaaJitter() * gl_Position.w;
+	//
+	// ⚠️ NOT FOR AN AFTER-DEFERRED PROGRAM (batch 980), and this is not a style:
+	// those programs are drawn after composite1, where the temporal resolve
+	// runs, so their pixels are never in its history. The jitter there is not a
+	// sample the resolve can average - it is a sub-pixel wobble of the surface's
+	// own position, and water rebuilds everything it shades from gl_FragCoord:
+	// the wave field, the parallax, the trace's start, and the screen position
+	// the terrain reflection is read at. That last one is the author's report -
+	// the terrain reflection moves with the jitter every frame and shimmers,
+	// because nothing downstream averages it. Skipping the jitter makes the
+	// water shade the same position on every frame. Coverage is then the only
+	// thing left unantialiased, which it was not being antialiased by this
+	// either. The macro is defined by the four after-deferred root programs; see
+	// the note on AFTER_DEFERRED in lit.fsh's colortex4 bundle (batch 629).
+	#if !defined(AFTER_DEFERRED)
+		gl_Position.xy += TaaJitter() * gl_Position.w;
+	#endif
 
 	#ifdef CLIP_WATER_TO_COVER_SCREEN
 		// This is a fairly novel hack to overcome a minor, but extremely
