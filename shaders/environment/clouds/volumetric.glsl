@@ -356,23 +356,33 @@ uniform vec3 cloudLightDirect;
 
 // The light direction, read out of view space against the world's axes.
 //
-// The obvious alternative - the pack's own worldLightVector - is this same
-// direction put through the inverse of the camera's matrix, and that inverse
-// is not quite the inverse of it while the view is bobbing. The error is
-// small, but the light the layer lets through is read a distance away that is
-// the layer's height divided by the sine of the sun's elevation, so a
-// direction that is a degree or two out slides the whole reading by a block or
-// two, back and forth at the walking bob: enough, when this fed the shadow the
-// layer cast on the ground, to make it shiver with every step. That is the
-// same failure the End's star had before its angle was taken from a normalised
-// direction - see the note in /environment/sky/end.glsl.
+// WHICH FORM BELOW IS EXACT DEPENDS ON HOW THE LOADER BUILDS shadowLightPosition,
+// and nothing at run time can tell the two apart. The Iris trees in
+// _tmp_iris_src split cleanly: 1.20.1, 1.21.1 and 1.21.4 build it as a DIRECTION
+// with w = 0, and the 1.21.11 tree - the one this pack's author runs, Iris 1.10.7
+// in BATCH_LOG - builds it as a POSITION with w = 1. On that one the value carries
+// gbufferModelView's translation column, and in a camera-relative modelview that
+// column is the view bobbing's own offset: only the full 4x4 inverse takes it back
+// out, while the 3x3 transpose leaves M3^T*b/100 behind - 0.03 to 0.3 degrees that
+// swing with the walk. That is the same column, and the same argument, as
+// sunPosition at composite1.fsh:1570.
 //
-// gbufferModelView is the matrix the geometry here was drawn with, so the
-// world's axes taken from it are the axes this fragment was placed in.
-// Dotting the view-space direction against them is that matrix's transpose,
-// which for a rotation is its inverse - and unlike the inverse the shader mod
-// hands out, it is exact for this pair by construction.
+// On a w = 0 loader the value holds no translation at all, the 3x3 transpose IS its
+// exact inverse, and the 4x4 form would add |b|/100 to the light direction instead.
+// Lengths cannot tell the two apart - both candidates are 100 blocks long to within
+// half a block - so the loader's version is the only discriminator there is, and
+// 1.10.0 is the threshold the trees support (1.21.4 ships Iris 1.8.x).
+//
+// The test is written so that BOTH answers are compiled and type-checked: with no
+// loader macros defined it takes the w = 1 form, and a build that defines
+// IRIS_VERSION below 1.10 takes the other. A test on MC_VERSION would leave one of
+// the two never compiled here, which is how a version guard fails silently.
 vec3 CloudLightWorld(vec3 lightView) {
+#if !defined(IS_IRIS) || !defined(IRIS_VERSION) || IRIS_VERSION >= 11000
+	// w = 1: a position. The fourth column is part of the value.
+	return normalize((gbufferModelViewInverse * vec4(lightView, 1.0)).xyz);
+#else
+	// w = 0: a direction. The transpose is its exact inverse.
 	mat3 view = mat3(gbufferModelView);
 	vec3 lightDir = normalize(lightView);
 
@@ -380,6 +390,7 @@ vec3 CloudLightWorld(vec3 lightView) {
 		dot(lightDir, view * vec3(1.0, 0.0, 0.0)),
 		dot(lightDir, view * vec3(0.0, 1.0, 0.0)),
 		dot(lightDir, view * vec3(0.0, 0.0, 1.0)));
+#endif
 }
 
 // How much sunlight reaches `worldPos` without passing through the layer, where
