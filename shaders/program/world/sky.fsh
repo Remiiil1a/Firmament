@@ -142,7 +142,8 @@ void main() {
 	// place. Not divided by Fresnel: there is no water.
 	if (!EndSkyDimension()) {
 		sky += SkyBodies(worldSpaceVector, normalize(worldSunVector), mat3(1.0),
-			SKY_BODY_BRIGHTNESS, SKY_MOON_WEIGHT);
+			SKY_BODY_BRIGHTNESS, SKY_MOON_WEIGHT,
+			CelestialSunTint(SkyColor(normalize(worldSunVector))));
 	}
 
 	gl_FragData[0] = vec4(sky * max(0.0, 1.0 - 10.0 * blindness), 1.0);

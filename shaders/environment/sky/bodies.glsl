@@ -173,6 +173,26 @@ const float WATER_BODY_SIZE = 0.96;
 // this: 5772 K sits just warm of the white a display assumes.
 const vec3 CELESTIAL_SUN_TINT = vec3(1.0, 0.86, 0.68);
 
+// The sun's colour as the ATMOSPHERE has already coloured it, normalised to its own luma.
+//
+// CELESTIAL_SUN_TINT is what a sun looks like overhead and it stays the fixed floor. It is not
+// what a sun looks like on the horizon, and batch 973 is the author pointing at a white disc
+// sitting in an orange sky: the body was tinted by a constant while the air around it was tinted
+// by the atmosphere, so the two disagreed at the only moment the disagreement is visible.
+//
+// ⚠️ THE TINT COMES IN AS AN ARGUMENT RATHER THAN BEING READ HERE. This file is included by five
+// programs that never reach diffuse.glsl, and the atmosphere's own sun colour lives behind that
+// - batch 962 hit the same wall with sunPathRotation, and the fix then was to declare it where
+// the reader is. Here the reader cannot have it, so the caller supplies it: each one already has
+// the sky around the sun's direction and passes SkyColor(normalize(worldSunVector)).
+//
+// Only the HUE is taken. The body keeps whatever brightness WATER_BODY_BRIGHTNESS and
+// SKY_BODY_BRIGHTNESS give it, because a lens does not dim the sun when it reddens it.
+vec3 CelestialSunTint(vec3 skyAtSun) {
+	vec3 lit = max(skyAtSun, vec3(1.0e-4));
+	return lit / max(dot(lit, vec3(0.2126, 0.7152, 0.0722)), 1.0e-4);
+}
+
 // How much light the glare around a body adds, as a fraction of the body itself.
 //
 // A disc on water is not only a disc: the surface scatters a halo around it, and without one
@@ -324,7 +344,8 @@ vec2 SkyBodyQuad(vec3 viewDir, vec3 bodyDir, vec3 right, vec3 up, float halfSize
 // The fades at the end of the function still read the world space direction,
 // because how high a body is does not depend on which frame it is measured in,
 // up to the bob; how they are shaped is told where they are computed.
-vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightness, float moonWeight) {
+vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightness,
+	float moonWeight, vec3 sunTint) {
 #ifndef WATER_SKY_BODIES
 	return vec3(0.0);
 #else
@@ -404,7 +425,7 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightne
 	// blends a phase into the one beside it, and it does it most at the rim, where a
 	// crescent is thinnest. The .mcmeta files beside the images ask for no mipmaps as
 	// well, and this does not depend on whether they are honoured.
-	vec3 sunColor = textureLod(sunTex, sunSprite, 0.0).rgb * sunOn;
+	vec3 sunColor = textureLod(sunTex, sunSprite, 0.0).rgb * sunOn * mix(vec3(1.0), sunTint, clamp(worldSunVector.y / 0.01, 0.0, 1.0));
 
 	// The moon's phase, the same way the game takes it: the day count modulo
 	// eight, counting from a full moon on day zero.
@@ -459,7 +480,7 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightne
 
 	float sunOn = sunFront * sunShape;
 	float moonOn = moonFront * moonShape;
-	vec3 sunColor = CELESTIAL_SUN_TINT * sunOn;
+	vec3 sunColor = CELESTIAL_SUN_TINT * sunOn * mix(vec3(1.0), sunTint, clamp(worldSunVector.y / 0.01, 0.0, 1.0));
 	// A flat 3% of the full moon on the dark side, which is what the game's own new moon
 	// shows as well: a grey disc rather than a hole in the sky.
 	vec3 moonColor = vec3(lit + 0.03) * moonOn * moonWeight;
@@ -517,13 +538,17 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightne
 
 	float clear = 1.0 - rainStrength;
 
+	// The atmosphere's tint, and it is switched off once the sun is down: at night the sky around
+	// the sun's direction is dark blue, and normalising that would turn the moon blue.
+	vec3 tint = mix(vec3(1.0), sunTint, clamp(worldSunVector.y / 0.01, 0.0, 1.0));
+
 	// The glare around each body, in the same units the bodies are measured in.
 	//
 	// A cube of the falloff rather than a smoothstep, because a glow around a bright source is
 	// steep near the middle and long in the tail: the first power is too broad and the fourth
 	// is a disc again.
 	float sunHalo = pow(max(0.0, 1.0 - length(quadSun) / (CELESTIAL_HALO_REACH * CELESTIAL_BODY_RADIUS)), 3.0);
-	vec3 haloColor = CELESTIAL_SUN_TINT * (sunHalo * sunUp) * CELESTIAL_HALO;
+	vec3 haloColor = CELESTIAL_SUN_TINT * mix(vec3(1.0), sunTint, clamp(worldSunVector.y / 0.01, 0.0, 1.0)) * (sunHalo * sunUp) * CELESTIAL_HALO;
 
 	return (sunColor * sunUp + moonColor * moonUp + haloColor)
 		* (bodyHorizon * bodyBrightness * clear);
