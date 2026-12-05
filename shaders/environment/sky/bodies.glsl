@@ -173,24 +173,26 @@ const float WATER_BODY_SIZE = 0.96;
 // this: 5772 K sits just warm of the white a display assumes.
 const vec3 CELESTIAL_SUN_TINT = vec3(1.0, 0.86, 0.68);
 
-// The sun's colour as the ATMOSPHERE has already coloured it, normalised to its own luma.
+// The sun's colour as the atmosphere has coloured it: white overhead, red as it sets.
 //
-// CELESTIAL_SUN_TINT is what a sun looks like overhead and it stays the fixed floor. It is not
-// what a sun looks like on the horizon, and batch 973 is the author pointing at a white disc
-// sitting in an orange sky: the body was tinted by a constant while the air around it was tinted
-// by the atmosphere, so the two disagreed at the only moment the disagreement is visible.
+// NOT SkyColor(sunDirection), WHICH IS WHAT BATCH 973 USED AND WHY 974 EXISTS. The author
+// photographed three faults in one build and they are one mistake seen three times: the sky
+// around the sun is blue at midday, so normalising it turned the disc, its halo and the water's
+// reflection cold; it is already pink at sunrise, so multiplying the warm sprite by it gave pink;
+// and the gate `y / 0.01` is zero at the horizon, so a sun whose centre had not yet cleared the
+// line stayed white while the sky behind it was orange.
 //
-// ⚠️ THE TINT COMES IN AS AN ARGUMENT RATHER THAN BEING READ HERE. This file is included by five
-// programs that never reach diffuse.glsl, and the atmosphere's own sun colour lives behind that
-// - batch 962 hit the same wall with sunPathRotation, and the fix then was to declare it where
-// the reader is. Here the reader cannot have it, so the caller supplies it: each one already has
-// the sky around the sun's direction and passes SkyColor(normalize(worldSunVector)).
+// What a sun's colour is, is a TRANSMITTANCE: how much of each wavelength survives the air between
+// it and the eye. White at the zenith, red at the horizon, never blue - the blue in the sky is
+// light that took the long way round, not light arriving from the disc.
 //
-// Only the HUE is taken. The body keeps whatever brightness WATER_BODY_BRIGHTNESS and
-// SKY_BODY_BRIGHTNESS give it, because a lens does not dim the sun when it reddens it.
-vec3 CelestialSunTint(vec3 skyAtSun) {
-	vec3 lit = max(skyAtSun, vec3(1.0e-4));
-	return lit / max(dot(lit, vec3(0.2126, 0.7152, 0.0722)), 1.0e-4);
+// The dusk anchor is this pack's own: at the horizon the atmosphere's sunlight is
+// (1.600, 0.320, 0.0038), which normalised is (1.00, 0.20, 0.0024). Stopping well short of that
+// keeps the disc a sun rather than a coal, and the square makes the change happen over the last
+// few degrees rather than across the whole sky.
+vec3 CelestialSunTint(float sunY) {
+	float low = 1.0 - clamp(sunY / 0.22, 0.0, 1.0);
+	return mix(vec3(1.0), vec3(1.0, 0.55, 0.22), low * low);
 }
 
 // How much light the glare around a body adds, as a fraction of the body itself.
@@ -404,6 +406,36 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightne
 	vec2 quadSun = SkyBodyQuad(viewDir, bodyDir, sunAxisRight, sunAxisUp, halfSize * WATER_SUN_SIZE * SUN_SIZE);
 	vec2 quadMoon = SkyBodyQuad(viewDir, -bodyDir, moonAxisRight, moonAxisUp, halfSize * WATER_MOON_SIZE * MOON_SIZE);
 
+	// How far below the horizon each gate stays on, DERIVED rather than written down (batch
+	// 974). Two units meet here and they are not the same one. Every extent in this file is a
+	// TANGENT - SkyBodyQuad divides by the tangent half-width - while worldSunVector.y is the
+	// SINE of the sun's altitude. So the tangent reach is converted with sin(atan(r)), which is
+	// r / sqrt(1 + r*r), and what the gate is given is a depth it can compare against y directly.
+	//
+	// The reason it is computed and not a constant: sunQuad is the quad unit, and SUN_SIZE
+	// scales it, so every extent below grows with that option while a literal would not. A
+	// written-down 0.09 covers the square's corner at SUN_SIZE 1.0 and loses it at 1.25; the
+	// halo at 0.21 covers the default and is nine degrees short at 2.00. Derived, both hold
+	// across the whole 0.30 .. 2.00 range.
+	float sunQuad = halfSize * WATER_SUN_SIZE * SUN_SIZE;
+	
+	// The furthest point of each thing that can be drawn, in quad units, times the quad unit:
+	//
+	//   drawn body   CELESTIAL_BODY_RADIUS * sqrt(2) = 0.3536 - the CORNER of the square, not
+	//                its 0.25 half-width. The shape test is max(abs(qSun.x), abs(qSun.y)), so
+	//                the corner is the last part of it to leave the sky, and a gate sized to
+	//                the edge leaves 0.91 degrees of untinted corner above the line.
+	//   halo         CELESTIAL_HALO_REACH * CELESTIAL_BODY_RADIUS = 0.65. It is built from
+	//                quadSun and CELESTIAL_BODY_RADIUS alone, so it is the same in both
+	//                styles and does not depend on the body's size.
+	//
+	// The photographed body needs nothing of its own: 0.25 / CELESTIAL_REAL_ZOOM = 0.1136 quad
+	// units, which is inside the drawn square's corner and so inside the same gate.
+	float bodyReach = CELESTIAL_BODY_RADIUS * sqrt(2.0) * sunQuad;
+	float haloReach = CELESTIAL_HALO_REACH * CELESTIAL_BODY_RADIUS * sunQuad;
+	float bodyDepth = bodyReach / sqrt(1.0 + bodyReach * bodyReach);
+	float haloDepth = haloReach / sqrt(1.0 + haloReach * haloReach);
+
 #ifdef CELESTIAL_REAL
 	// Where in each sprite a direction looks: the quad mapped onto the picture that
 	// sits inside it. See CELESTIAL_SPRITE_ZOOM for the factor.
@@ -425,7 +457,7 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightne
 	// blends a phase into the one beside it, and it does it most at the rim, where a
 	// crescent is thinnest. The .mcmeta files beside the images ask for no mipmaps as
 	// well, and this does not depend on whether they are honoured.
-	vec3 sunColor = textureLod(sunTex, sunSprite, 0.0).rgb * sunOn * mix(vec3(1.0), sunTint, clamp(worldSunVector.y / 0.01, 0.0, 1.0));
+	vec3 sunColor = textureLod(sunTex, sunSprite, 0.0).rgb * sunOn * mix(vec3(1.0), sunTint, clamp((worldSunVector.y + bodyDepth) / 0.02, 0.0, 1.0));
 
 	// The moon's phase, the same way the game takes it: the day count modulo
 	// eight, counting from a full moon on day zero.
@@ -480,7 +512,22 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightne
 
 	float sunOn = sunFront * sunShape;
 	float moonOn = moonFront * moonShape;
-	vec3 sunColor = CELESTIAL_SUN_TINT * sunOn * mix(vec3(1.0), sunTint, clamp(worldSunVector.y / 0.01, 0.0, 1.0));
+	// The gate reaches BELOW the horizon (batch 974), and how far below is DERIVED from the
+	// body rather than picked by eye - see `bodyDepth` above. Two units meet here and they are
+	// not the same one: the altitude arrives as worldSunVector.y, a SINE, while every extent
+	// in this file is a TANGENT, because SkyBodyQuad divides by the tangent half-width.
+	//
+	// The depth is the SQUARE'S CORNER, not its edge. The shape test is
+	// max(abs(qSun.x), abs(qSun.y)), so the last part of the body to leave the sky is a corner,
+	// at CELESTIAL_BODY_RADIUS * sqrt(2) = 0.3536 quad units - 6.07 deg of altitude at
+	// SUN_SIZE 1.0 - against the edge's 0.25 quad units and 4.30 deg. A gate sized to the edge
+	// leaves 0.91 deg of untinted corner above the line, which is batch 973's fault (its gate
+	// was zero AT the line) preserved at the corners.
+	//
+	// At SUN_SIZE 1.0 the tint is full to 4.92 deg below the line and zero at 6.07 deg. The
+	// photographed body needs nothing of its own: 0.25 / CELESTIAL_REAL_ZOOM = 0.1136 quad
+	// units, 1.96 deg, well inside the corner.
+	vec3 sunColor = CELESTIAL_SUN_TINT * sunOn * mix(vec3(1.0), sunTint, clamp((worldSunVector.y + bodyDepth) / 0.02, 0.0, 1.0));
 	// A flat 3% of the full moon on the dark side, which is what the game's own new moon
 	// shows as well: a grey disc rather than a hole in the sky.
 	vec3 moonColor = vec3(lit + 0.03) * moonOn * moonWeight;
@@ -538,17 +585,25 @@ vec3 SkyBodies(vec3 viewDir, vec3 bodyDir, mat3 worldToSpace, float bodyBrightne
 
 	float clear = 1.0 - rainStrength;
 
-	// The atmosphere's tint, and it is switched off once the sun is down: at night the sky around
-	// the sun's direction is dark blue, and normalising that would turn the moon blue.
-	vec3 tint = mix(vec3(1.0), sunTint, clamp(worldSunVector.y / 0.01, 0.0, 1.0));
-
 	// The glare around each body, in the same units the bodies are measured in.
 	//
 	// A cube of the falloff rather than a smoothstep, because a glow around a bright source is
 	// steep near the middle and long in the tail: the first power is too broad and the fourth
 	// is a disc again.
 	float sunHalo = pow(max(0.0, 1.0 - length(quadSun) / (CELESTIAL_HALO_REACH * CELESTIAL_BODY_RADIUS)), 3.0);
-	vec3 haloColor = CELESTIAL_SUN_TINT * mix(vec3(1.0), sunTint, clamp(worldSunVector.y / 0.01, 0.0, 1.0)) * (sunHalo * sunUp) * CELESTIAL_HALO;
+	// !! THE HALO HAS ITS OWN GATE (batch 974), and it is DEEPER than the body's, not
+	// shallower, because the halo is a bigger thing on screen:
+	// CELESTIAL_HALO_REACH * CELESTIAL_BODY_RADIUS = 0.65 quad units, which is 11.07 deg of
+	// altitude at SUN_SIZE 1.0 against the square's 6.07 deg corner. It reaches further, so it
+	// holds its tint longer.
+	//
+	// That is a FIXED angular radius, not a foreshortened one - the earlier note here had the
+	// right answer by the wrong cause. The test is length(quadSun), and length() makes the
+	// boundary a CIRCLE in the quad plane; a circle there subtends one angle whatever way the
+	// body is turned. (The square, defined by max(|x|, |y|), is the shape that foreshortens its
+	// corner. A length() test does not.) `haloDepth` is that angle as a sine, so the halo does
+	// not turn white while any lit part of it is above the line.
+	vec3 haloColor = CELESTIAL_SUN_TINT * mix(vec3(1.0), sunTint, clamp((worldSunVector.y + haloDepth) / 0.02, 0.0, 1.0)) * (sunHalo * sunUp) * CELESTIAL_HALO;
 
 	return (sunColor * sunUp + moonColor * moonUp + haloColor)
 		* (bodyHorizon * bodyBrightness * clear);

@@ -143,7 +143,7 @@ void main() {
 	if (!EndSkyDimension()) {
 		sky += SkyBodies(worldSpaceVector, normalize(worldSunVector), mat3(1.0),
 			SKY_BODY_BRIGHTNESS, SKY_MOON_WEIGHT,
-			CelestialSunTint(SkyColor(normalize(worldSunVector))));
+			CelestialSunTint(worldSunVector.y));
 	}
 
 	gl_FragData[0] = vec4(sky * max(0.0, 1.0 - 10.0 * blindness), 1.0);

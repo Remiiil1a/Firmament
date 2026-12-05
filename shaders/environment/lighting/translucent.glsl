@@ -1025,7 +1025,7 @@ vec4 TranslucentLighting(
 					(gbufferModelView * vec4(reflected, 0.0)).xyz,
 					normalize(sunPosition),
 					mat3(gbufferModelView), WATER_BODY_BRIGHTNESS, MOON_TO_SUN,
-					CelestialSunTint(SkyColor(normalize(sunPosition))))
+					CelestialSunTint(worldSunVector.y))
 					/ max(fresnel, 0.05) * caveFade * (1.0 - cloudCover);
 			}
 		#else
@@ -1067,7 +1067,7 @@ vec4 TranslucentLighting(
 				// enough to make the body the brightest thing on the water and not enough to
 				// put a four-figure number into the fog the reflection is mixed through.
 				skyReflection += SkyBodies(reflected, worldSunVector, mat3(1.0), WATER_BODY_BRIGHTNESS, MOON_TO_SUN,
-					CelestialSunTint(SkyColor(normalize(worldSunVector))))
+					CelestialSunTint(worldSunVector.y))
 					/ max(fresnel, 0.05) * caveFade * (1.0 - cloudCover);
 			}
 		#endif
