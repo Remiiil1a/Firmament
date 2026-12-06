@@ -24,7 +24,12 @@
 // immediately below is commented out, so the default state of this file is the
 // else branch; turning the option on makes Iris define the name for the build,
 // which is what makes the #ifdef true.
-//#define SATURATED_TONEMAP
+// Saturated is Fantasy's own tonemap curve - see environment/style_profile.glsl, which
+// is where the style picks it up. The separate option is gone; the name is still the
+// one this file tests.
+#if STYLE_PROFILE == 0
+	#define SATURATED_TONEMAP
+#endif
 
 // Uncharted 2 Tonemap from https://64.github.io/tonemapping/#uncharted-2
 vec3 Uncharted2TonemapPartial(vec3 x) {

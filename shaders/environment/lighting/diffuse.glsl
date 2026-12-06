@@ -95,10 +95,12 @@
 #define RETRO 2
 
 // The style of direct and ambient sky lighting to use during the day.
-#define DAY_SKY_LIGHTING SEMI_NATURAL // [FANTASY SEMI_NATURAL RETRO]
+#include "/environment/style_profile.glsl"
+
+// DAY_SKY_LIGHTING is derived from STYLE_PROFILE; see environment/style_profile.glsl.
 
 // The style of direct and ambient sky lighting to use at night.
-#define NIGHT_SKY_LIGHTING SEMI_NATURAL // [FANTASY SEMI_NATURAL RETRO]
+// NIGHT_SKY_LIGHTING is derived from STYLE_PROFILE; see environment/style_profile.glsl.
 
 // Whether real-time shadows using shadow mapping are enabled for entities.
 #define REAL_TIME_ENTITY_SHADOWS

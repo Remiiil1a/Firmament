@@ -60,7 +60,11 @@
 // The four passes that build it are skipped whole when this is off - see
 // program.composite7 through program.composite10 in shaders.properties - and
 // final.fsh then adds nothing.
-#define BLOOM
+// Bloom is on for Fantasy and Semi-Natural and off for Retro; see
+// environment/style_profile.glsl. This used to be an option of its own.
+#if STYLE_PROFILE != 2
+	#define BLOOM
+#endif
 
 // How much of the blurred light is added back.
 //
