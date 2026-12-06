@@ -479,7 +479,7 @@ vec3 VolumetricFogTint() {
 // 0.0 switches the mist off and leaves the fog exactly as b891 shipped it.
 // Also zero since b931, for the same reasons (see RAIN_FOG_DENSITY above). The mists own
 // height band, noise and brightness stand-ins are all still here.
-#define RAIN_MIST 0.0 // [0.0 0.02 0.04 0.06 0.08 0.10 0.14 0.18 0.25]
+#define RAIN_MIST 0.04 // [0.0 0.02 0.04 0.06 0.08 0.10 0.14 0.18 0.25]
 
 // How much the mist churns rather than slides, 0 to 1 (batch 892).
 //

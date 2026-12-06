@@ -37,7 +37,7 @@
 // `undefined variable "SkyNebula"` instead of the `worldTime` it had said before.
 // The Voxy case is handled inside SkyNebula itself, where the function is
 // defined; see the note there.
-#define NEBULA
+//#define NEBULA
 
 #ifdef NEBULA
 	// How much of the sky the nebula covers, as a threshold on its own mask.

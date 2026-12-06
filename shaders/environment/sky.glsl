@@ -62,7 +62,7 @@
 // ⚠️ THE TRANSITION NEEDS NO CODE: the override's alpha IS rainStrength, which the game already
 // smooths over several seconds in both directions, so clear -> rain -> clear fades through this
 // factor instead of switching. Nothing here decides when it rains.
-#define RAIN_SKY_DIM 0.35 // [0.15 0.25 0.35 0.5 0.7 1.0]
+#define RAIN_SKY_DIM 0.15 // [0.05 0.15 0.25 0.35 0.5 0.7 1.0]
 
 #if ATMOSPHERE_MODEL == GRADIENT
 	#include "sky/gradient.glsl"

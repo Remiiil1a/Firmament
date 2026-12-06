@@ -280,7 +280,7 @@ const float PBR_ENTITY_REFLECTION_MIN = 0.35;
 // so on). With this off, those materials are shaded as albedo-based metals
 // instead, which is a much closer approximation than treating a metal as a
 // dielectric.
-#define PBR_METALS
+//#define PBR_METALS
 
 // Whether to add the emission stored in the alpha channel of the specular map.
 #define PBR_EMISSION
@@ -366,7 +366,7 @@ const float PBR_ENTITY_REFLECTION_MIN = 0.35;
 // view shows the same number, scaled by a fixed eighth - level 8 is white and
 // everything past it saturates - which is how to place this exactly: pick the
 // level at which the surface stops looking like it has any detail left.
-#define PBR_NORMAL_FADE_LOD 2.0 // [1.0 1.5 2.0 2.5 3.0 4.0 6.0]
+#define PBR_NORMAL_FADE_LOD 3.0 // [1.0 1.5 2.0 2.5 3.0 4.0 6.0]
 
 // Whether what the material maps and the base texture are sampled at is moved
 // along the direction the fragment is seen from, by the height the resource pack

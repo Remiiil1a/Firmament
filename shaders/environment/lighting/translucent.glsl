@@ -1056,9 +1056,10 @@ vec4 TranslucentLighting(
 				// fix for "the sun in the water has no brightness".
 				//
 				// This value goes into `mix(fragmentColor.rgb, reflectedColor, fresnel)` a few
-				// hundred lines down, so a body worth WATER_BODY_BRIGHTNESS = 32 arrives on
-				// screen at 32 * fresnel - about one, looking down into water - and the
-				// brightness option then has to be multiplied by thirty to do anything at all.
+				// hundred lines down, so without the division a body worth the row's value
+				// arrives on screen at that value times fresnel - well under one, looking
+				// down into water - and the brightness row then has to be multiplied by a
+				// factor of many to do anything at all.
 				// Mellow v3.5 divides its reflected sun by Fresnel for the same reason, and
 				// PLAN_bodies_real_964 section 7bis recorded it before this pack had a body
 				// worth reflecting.
@@ -1088,8 +1089,9 @@ vec4 TranslucentLighting(
 		//
 		// The multiplier is WATER_BODY_BRIGHTNESS - 1.0 rather than
 		// WATER_BODY_BRIGHTNESS, because the sky reflection above already
-		// contains the body once. Adding 32 times it would make the water 33
-		// times the sky; adding 31 makes it 32, which is what the option means
+		// contains the body once. Adding the row's value times it would make the
+		// water that many times the sky plus one; adding one less gives exactly
+		// the row's value, which is what the option means
 		// and what the Overworld's water shows. At the option's lowest step of
 		// 1.0 there is no glare at all, which is the honest reading of it.
 		//
@@ -1131,8 +1133,8 @@ vec4 TranslucentLighting(
 				//
 				// ⚠️ NOT SCALED BY THE IN-WATER BRIGHTNESS ROW (batch 987). That row is
 				// for the Overworld's small discs; the End's body is a huge disc that the
-				// sky reflection above already carries once, so multiplying by it - one
-				// short of thirty-two at the row's default - made the giant far too bright
+				// sky reflection above already carries once, so multiplying by it - the
+				// row's default minus one - made the giant far too bright
 				// in the End. The factor is one extra copy of the body instead, and the
 				// division above cancels with the `mix(..., fresnel)` this value lands in:
 				// the water shows the body at about twice the sky's brightness, at every

@@ -497,8 +497,8 @@ uniform vec2 windowToNdc;
 	// and the two controls stay independent of each other. Snow is drawn by
 	// this program too, so both act on snow as well, and 1.0 is the untouched
 	// vanilla particle for either one.
-	#define RAIN_DROP_AMOUNT 3.0 // [0.5 0.75 1.0 1.25 1.5 2.0 2.5 3.0 4.0 6.0 8.0]
-	#define RAIN_DROP_SIZE 0.5 // [0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
+	#define RAIN_DROP_AMOUNT 2.0 // [0.5 0.75 1.0 1.25 1.5 2.0 2.5 3.0 4.0 6.0 8.0]
+	#define RAIN_DROP_SIZE 0.2 // [0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
 
 	// ⚠️ HOW BRIGHT A DROP IS, AGAINST THE SKY IT TRANSMITS (batch 924).
 	//

@@ -152,7 +152,7 @@ const float WATER_BODY_SIZE = 0.96;
 // always true), but even the numeric form arrived as zero in every program here. `#ifdef` asks
 // the one question a loader cannot answer ambiguously, so it is what this uses until someone
 // can show that a numeric option is really arriving.
-#define CELESTIAL_REAL
+//#define CELESTIAL_REAL
 
 // The radius of a body, as a fraction of the quad's half width.
 //
@@ -248,7 +248,7 @@ const float	sunPathRotation	= -40.0; // [-45.0 -40.0 -35.0 -30.0 -25.0 -20.0 -15
 // How bright a body is in a reflection. A reflection is not a surface being lit,
 // so this is not the scene's exposure: it is the body's own light, and it is
 // meant to be the brightest thing on the water.
-#define WATER_BODY_BRIGHTNESS 32.0 // [1.0 2.0 4.0 8.0 16.0 32.0 64.0]
+#define WATER_BODY_BRIGHTNESS 16.0 // [1.0 2.0 4.0 8.0 16.0 32.0 64.0]
 
 // What the moon is worth against the sun. It is the same sun's light, bounced
 // off a rock, and the game draws it far dimmer up in the sky - so it is far
