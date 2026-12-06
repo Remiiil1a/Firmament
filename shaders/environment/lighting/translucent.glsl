@@ -1122,8 +1122,26 @@ vec4 TranslucentLighting(
 				float endRing = 0.0;
 				EndLensBackground(reflected, endAxis, endMagnification, endRing);
 
+				// ⚠️ DIVIDED BY THE WATER'S OWN FRESNEL AND CUT BY THE CLOUD COVER
+				// (batch 986) - the same two factors the Overworld's bodies get above, for
+				// the same reason. This value goes into
+				// `mix(fragmentColor.rgb, reflectedColor, fresnel)` a few hundred lines down,
+				// so without the division the body arrives on screen at
+				// (WATER_BODY_BRIGHTNESS - 1) * fresnel, and the brightness option stops
+				// doing anything at a downward angle. Batch 966 fixed exactly that for the
+				// sun and the moon.
+				//
+				// ⚠️ NOT MULTIPLIED BY `caveFade`, AND THAT IS NOT AN OVERSIGHT.
+				// `caveFade` is built from the eye's sky light (`shaders.properties`,
+				// `fogInCave`), and the End has no sky light to read: it is zero everywhere
+				// there for reasons that have nothing to do with caves, so the curve is zero
+				// too. Multiplying this End-only branch by it would delete the body from
+				// every End water surface instead of fading it. The sky's own comment says
+				// the fog solves this by applying `caveFade` on its Overworld branch alone;
+				// this branch is the End by definition, so it takes the same answer.
 				skyReflection += EndGiantBody(reflected, endAxis, endRing)
-					* max(WATER_BODY_BRIGHTNESS - 1.0, 0.0);
+					* max(WATER_BODY_BRIGHTNESS - 1.0, 0.0)
+					/ max(fresnel, 0.05) * (1.0 - cloudCover);
 			}
 		#endif
 
