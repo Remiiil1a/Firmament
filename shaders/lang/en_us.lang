@@ -488,7 +488,7 @@ option.WATER_CAUSTICS_DISTANCE = Water caustics distance
 option.NUM_CAUSTICS = Caustic waves
 option.NUM_CAUSTICS.comment = How many waves the underwater caustic pattern is built from. Each adds a set of bright lines, so lower values are cheaper and blobbier.
 option.WATER_BODY_BRIGHTNESS = Reflected body brightness
-option.WATER_BODY_BRIGHTNESS.comment = How bright the sun and moon are in water's reflection of the sky. 1.0 is no glare; the 32.0 default is clear.
+option.WATER_BODY_BRIGHTNESS.comment = How bright the sun and moon are in water's reflection of the sky. 1.0 is no glare; the 32.0 default is clear. The End's giant does not follow this row; it keeps its own fixed brightness.
 
 screen.WATER_OPTICS_SETTINGS = Reflections and refraction
 option.SCREENSPACE_REFRACTION = Screen-space refraction
@@ -812,7 +812,7 @@ value.SURFACE_COLORS.NONE = None (whiteworld)
 value.SURFACE_COLORS.VERTEX_COLOR = Vertex color (foliage)
 value.SURFACE_COLORS.WORLD_POSITION = World position
 value.SURFACE_COLORS.WORLD_NORMAL = World normal
-option.PBR_DEBUG = Material debug view [build 986]
+option.PBR_DEBUG = Material debug view [build 987]
 option.PBR_DEBUG.comment = Draws the resource pack's material data instead of the picture. Flat grey or white means the pack supplies nothing; black in tangent normal means a texel outside the sprite.
 value.PBR_DEBUG.PBR_DEBUG_NONE = Off
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = Height channel

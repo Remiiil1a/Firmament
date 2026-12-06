@@ -1123,24 +1123,30 @@ vec4 TranslucentLighting(
 				EndLensBackground(reflected, endAxis, endMagnification, endRing);
 
 				// ⚠️ DIVIDED BY THE WATER'S OWN FRESNEL AND CUT BY THE CLOUD COVER
-				// (batch 986) - the same two factors the Overworld's bodies get above, for
-				// the same reason. This value goes into
-				// `mix(fragmentColor.rgb, reflectedColor, fresnel)` a few hundred lines down,
-				// so without the division the body arrives on screen at
-				// (WATER_BODY_BRIGHTNESS - 1) * fresnel, and the brightness option stops
-				// doing anything at a downward angle. Batch 966 fixed exactly that for the
-				// sun and the moon.
+				// (batch 986) - the same two factors the Overworld's bodies get above, and
+				// for the same reason: this value goes into
+				// `mix(fragmentColor.rgb, reflectedColor, fresnel)` a few hundred lines
+				// down, so the division is what keeps the body's brightness in the water
+				// the same at every viewing angle.
+				//
+				// ⚠️ NOT SCALED BY THE IN-WATER BRIGHTNESS ROW (batch 987). That row is
+				// for the Overworld's small discs; the End's body is a huge disc that the
+				// sky reflection above already carries once, so multiplying by it - one
+				// short of thirty-two at the row's default - made the giant far too bright
+				// in the End. The factor is one extra copy of the body instead, and the
+				// division above cancels with the `mix(..., fresnel)` this value lands in:
+				// the water shows the body at about twice the sky's brightness, at every
+				// angle and at every setting of that row.
 				//
 				// ⚠️ NOT MULTIPLIED BY `caveFade`, AND THAT IS NOT AN OVERSIGHT.
 				// `caveFade` is built from the eye's sky light (`shaders.properties`,
 				// `fogInCave`), and the End has no sky light to read: it is zero everywhere
 				// there for reasons that have nothing to do with caves, so the curve is zero
 				// too. Multiplying this End-only branch by it would delete the body from
-				// every End water surface instead of fading it. The sky's own comment says
-				// the fog solves this by applying `caveFade` on its Overworld branch alone;
-				// this branch is the End by definition, so it takes the same answer.
+				// every End water surface instead of fading it. The fog solves the same
+				// thing by applying `caveFade` on its Overworld branch alone; this branch
+				// is the End by definition, so it takes the same answer.
 				skyReflection += EndGiantBody(reflected, endAxis, endRing)
-					* max(WATER_BODY_BRIGHTNESS - 1.0, 0.0)
 					/ max(fresnel, 0.05) * (1.0 - cloudCover);
 			}
 		#endif
@@ -1337,24 +1343,22 @@ vec4 TranslucentLighting(
 				// the reflection is left alone to the edge of the screen for a
 				// level or upward view and taken out there for a downward one.
 				//
-				// The quantity that decides it is meant to be the Z-component of
-				// the face normal in view space, which is positive for an
-				// upward-facing face the camera is looking down on: view space
-				// looks along -Z, so a face turned back towards the camera has a
-				// positive Z. See the warning below for what the line actually
-				// computes.
+				// The quantity that decides it is the Z-component of the face
+				// normal in view space, which is positive for an upward-facing
+				// face the camera is looking down on: view space looks along -Z,
+				// so a face turned back towards the camera has a positive Z.
 				//
-				// What this line computes is not the view-space Z of the normal,
-				// and it is worth writing down because the intent above needs that
-				// quantity. gbufferModelView[2].xyz is the matrix's third COLUMN -
-				// which is the world Z axis carried into view space - and it is
-				// being dotted with a WORLD-space normal, so it is not
-				// (mat3(gbufferModelView) * worldNormal).z, which would be the
-				// matrix's third ROW against the same normal. For a camera turned
-				// in yaw the two come out with opposite signs; for a camera with
-				// only pitch they agree, because a rotation about x is symmetric.
-				// Written down as what the line does, not fixed: reported instead.
-				float viewNormalZ = dot(gbufferModelView[2].xyz, worldNormal);
+				// ⚠️ THE MATRIX HAS TO BE APPLIED TO THE NORMAL, NOT ITS THIRD
+				// COLUMN DOTTED WITH IT (batch 987). The third COLUMN is the world
+				// Z axis carried into view space, so dotting it with a WORLD-space
+				// normal mixes the two spaces and returns
+				// (transpose(gbufferModelView) * worldNormal).z - the inverse
+				// rotation's answer. A level camera made both forms zero, and a
+				// pitched one flipped the sign, so the fade below never opened on
+				// calm water seen from above; add any yaw and the answer swung with
+				// the camera instead of staying still. The line below is the
+				// view-space Z of the normal, which is what the fade asks for.
+				float viewNormalZ = (mat3(gbufferModelView) * worldNormal).z;
 				visibility = mix(1.0, visibility, clamp(viewNormalZ, 0.0, 1.0));
 
 				// What the ray hit, in the world axes of this frame, and where the
