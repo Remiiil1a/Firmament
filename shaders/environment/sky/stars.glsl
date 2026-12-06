@@ -36,18 +36,18 @@
 
 // The peak brightness of a single star, before the tonemapper. This is the one
 // knob that decides whether the field reads as a sky or as a light show.
-#define STAR_BRIGHTNESS 5.0 // [0.5 1.0 1.5 2.0 3.0 5.0 8.0]
+#define STAR_BRIGHTNESS 36.0 // [0.5 1.0 1.5 2.0 3.0 5.0 8.0 12.0 16.0 24.0 36.0]
 
 // Cells across the sky sphere. More cells means more stars and smaller ones.
 #define STAR_CELLS 48.0 // [16.0 24.0 32.0 48.0 64.0 96.0]
 
 // The fraction of cells that hold a star.
-#define STAR_DENSITY 0.08 // [0.01 0.02 0.03 0.05 0.08 0.12]
+#define STAR_DENSITY 0.12 // [0.01 0.02 0.03 0.05 0.08 0.12 0.2 0.3 0.4 0.48]
 
 // A star's radius, in cells. At the default of 48 cells this is under a fifth
 // of a degree - about 3.4 pixels across at 1080p - which is what a star
 // should be. Past that it stops reading as a point.
-#define STAR_RADIUS 0.15 // [0.05 0.1 0.15 0.25 0.35 0.45]
+#define STAR_RADIUS 0.1 // [0.05 0.1 0.15 0.25 0.35 0.45]
 
 // The shape a star is drawn with (batch 816).
 //
@@ -89,7 +89,7 @@
 // brightness, which the eye reads as a flat scatter of dots. With it the bright
 // ones spread - which is what a real optical system does to a bright point, and
 // what makes a constellation legible.
-#define STAR_SIZE_BY_MAGNITUDE
+//#define STAR_SIZE_BY_MAGNITUDE
 #ifdef STAR_SIZE_BY_MAGNITUDE
 	// How much larger the brightest star is than the faintest, as a multiple.
 	// 1.0 is every star the same size.

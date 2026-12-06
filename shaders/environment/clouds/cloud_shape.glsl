@@ -43,7 +43,7 @@
 // label. The labels are in lang/*.lang as value.VOLUMETRIC_CLOUD_STYLE.N.
 //
 // 0 = off, 1 = blocky, 2 = realistic, 3 = fantasy.
-#define VOLUMETRIC_CLOUD_STYLE 1 // [0 1 2 3]
+#define VOLUMETRIC_CLOUD_STYLE 2 // [0 1 2 3]
 
 // How fast the layer drifts, as a multiplier on the same wind the planar clouds
 // move with, so that the two agree if both are on.

@@ -64,6 +64,10 @@
 // factor instead of switching. Nothing here decides when it rains.
 #define RAIN_SKY_DIM 0.15 // [0.05 0.15 0.25 0.35 0.5 0.7 1.0]
 
+// The day/night style names, declared for every model - see the file's own header for
+// why they cannot live in gradient.glsl.
+#include "/environment/style_options.glsl"
+
 #if ATMOSPHERE_MODEL == GRADIENT
 	#include "sky/gradient.glsl"
 #else

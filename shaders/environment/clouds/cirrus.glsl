@@ -21,7 +21,7 @@
 // enabling these is almost free, since this is just a pile of texture sampling,
 // fused multiply-add, and a few other miscellaneous arithmetic operations.
 
-#define PLANAR_CLOUD_LAYERS 0 // Number of layers of planar clouds [0 1 2 3 4]
+#define PLANAR_CLOUD_LAYERS 1 // Number of layers of planar clouds [0 1 2 3 4]
 
 // Only enable clouds if we need to draw cloud layers
 #if PLANAR_CLOUD_LAYERS > 0

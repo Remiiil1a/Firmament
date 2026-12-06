@@ -1,10 +1,16 @@
 #shaders/lang/en_us.lang
 
 #Profiles
-profile.FIRMAMENT_HIGH = §2✎ Firmament§r - §b🔥 High§r
-profile.FIRMAMENT_MEDIUM = §2✎ Firmament§r - §a» Medium§r
-profile.FIRMAMENT_LOW = §2✎ Firmament§r - §e↓ Low§r
-profile.comment = Quality presets: High adds the PBR SSR reflection cone (rough reflections), PBR parallax and a wider coloured-light range; Medium is the default; Low disables PBR SSR, volumetric fog, coloured lights and the water simulation.
+profile.SEMI_HIGH = §2✎ Semi-natural§r - §b🔥 High§r
+profile.SEMI_MEDIUM = §2✎ Semi-natural§r - §a» Medium§r
+profile.SEMI_LOW = §2✎ Semi-natural§r - §e↓ Low§r
+profile.FANTASY_HIGH = §d🪄 Fantasy§r - §b🔥 High§r
+profile.FANTASY_MEDIUM = §d🪄 Fantasy§r - §a» Medium§r
+profile.FANTASY_LOW = §d🪄 Fantasy§r - §e↓ Low§r
+profile.RETRO_HIGH = §6😎 Retro§r - §b🔥 High§r
+profile.RETRO_MEDIUM = §6😎 Retro§r - §a» Medium§r
+profile.RETRO_LOW = §6😎 Retro§r - §e↓ Low§r
+profile.comment = Nine presets: three looks (Semi-natural, Fantasy, Retro), each in three quality tiers. Semi-natural Medium is the default. The style is part of the preset, so the sky, stars, clouds and water change together with the cost.
 
 #Screens
 screen.EFFECTS = Effects & post-processing
@@ -814,7 +820,7 @@ value.SURFACE_COLORS.NONE = None (whiteworld)
 value.SURFACE_COLORS.VERTEX_COLOR = Vertex color (foliage)
 value.SURFACE_COLORS.WORLD_POSITION = World position
 value.SURFACE_COLORS.WORLD_NORMAL = World normal
-option.PBR_DEBUG = Material debug view [build 989]
+option.PBR_DEBUG = Material debug view [build 992]
 option.PBR_DEBUG.comment = Draws the resource pack's material data instead of the picture. Flat grey or white means the pack supplies nothing; black in tangent normal means a texel outside the sprite.
 value.PBR_DEBUG.PBR_DEBUG_NONE = Off
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = Height channel

@@ -27,11 +27,9 @@ float pow4(float x) {
 #define SEMI_NATURAL 1
 #define RETRO 2
 
-// The atmosphere (sun) color contribution from the sun during the day.
-#define DAY_ATMOSPHERE SEMI_NATURAL // [FANTASY SEMI_NATURAL RETRO]
-
-// The atmosphere (sun) color contribution from the moon at night.
-#define NIGHT_ATMOSPHERE SEMI_NATURAL // [FANTASY SEMI_NATURAL RETRO]
+// DAY_ATMOSPHERE and NIGHT_ATMOSPHERE are declared in environment/style_options.glsl:
+// this file is only included under the GRADIENT model, and they are needed under every
+// model (batch 992).
 
 // Whether the sky gradient should have a less soft horizon during the day
 #define HARDER_HORIZON_DAY 
