@@ -33,6 +33,10 @@ const int colortex0Format = R11F_G11F_B10F;
 #include "/lib/tonemap_uchimura.glsl"
 #include "/lib/srgb.glsl"
 
+// The dither the final write applies: see lib/dither.glsl for why it is here, why
+// it is not Bayer8, and why it has no frame term.
+#include "/lib/dither.glsl"
+
 // The bloom's options, and its weights for the two levels the blur produces.
 //
 // Included here as well as in the four passes that build the blur, for two
@@ -672,6 +676,6 @@ void main() {
 			vec3 tonemapped = UchimuraTonemap(color);
 		#endif
 
-		finalColor = LinearToSrgb(tonemapped);
+		finalColor = DitherSrgb8(LinearToSrgb(tonemapped));
 	#endif
 }
