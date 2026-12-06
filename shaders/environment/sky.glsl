@@ -170,8 +170,12 @@ vec3 SkyColor(vec3 worldDir) {
 // Recorded: credit to MakeUp Ultra Fast for the idea of dithering the sky
 // gradient - it really helped fix the otherwise obvious banding.
 vec3 SkyDither(vec2 fragCoord, vec3 skyColor) {
-	// Intensity of sky dithering.
-	#define SKY_DITHER 0.1 // [0.0 0.025 0.05 0.075 0.1 0.125 0.15]
+	// Intensity of sky dithering. Fixed at the value this option used to default
+	// to: the image-wide dither (lib/dither.glsl, COLOR_DITHER) is the adjustable
+	// one now, and this stays because it acts on the HDR sky before the tonemap
+	// and inside reflections, where the output dither cannot reach. A constant
+	// keeps the two from being tuned against each other.
+	const float SKY_DITHER = 0.1;
 
 	float ditherFactor = SKY_DITHER;
 	
