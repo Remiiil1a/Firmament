@@ -20,13 +20,7 @@
 #define BASIC 0
 #define NOISE 1
 // The water surface model. Each option has varying quality and performance.
-// Retro asks for the simplified surface; the other two keep the modelled one. See
-// environment/style_profile.glsl. This used to be an option of its own.
-#if STYLE_PROFILE == 2
-	#define WATER_SURFACE BASIC
-#else
-	#define WATER_SURFACE NOISE
-#endif
+#define WATER_SURFACE NOISE // [BASIC NOISE]
 #if WATER_SURFACE == NOISE
 	#include "/environment/water/surface_noise.glsl"
 	#define WATER_PARALLAX

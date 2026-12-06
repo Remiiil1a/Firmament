@@ -37,10 +37,7 @@
 // `undefined variable "SkyNebula"` instead of the `worldTime` it had said before.
 // The Voxy case is handled inside SkyNebula itself, where the function is
 // defined; see the note there.
-// Fantasy has a nebula; the other two do not. See environment/style_profile.glsl.
-#if STYLE_PROFILE == 0
-	#define NEBULA
-#endif
+//#define NEBULA
 
 #ifdef NEBULA
 	// How much of the sky the nebula covers, as a threshold on its own mask.

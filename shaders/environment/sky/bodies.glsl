@@ -152,11 +152,7 @@ const float WATER_BODY_SIZE = 0.96;
 // always true), but even the numeric form arrived as zero in every program here. `#ifdef` asks
 // the one question a loader cannot answer ambiguously, so it is what this uses until someone
 // can show that a numeric option is really arriving.
-// Semi-Natural uses the photographed sun and moon; the other two keep the game's
-// own sprites. See environment/style_profile.glsl.
-#if STYLE_PROFILE == 1
-	#define CELESTIAL_REAL
-#endif
+//#define CELESTIAL_REAL
 
 // The radius of a body, as a fraction of the quad's half width.
 //

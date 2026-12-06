@@ -28,8 +28,10 @@ float pow4(float x) {
 #define RETRO 2
 
 // The atmosphere (sun) color contribution from the sun during the day.
-// DAY_ATMOSPHERE and NIGHT_ATMOSPHERE are derived from STYLE_PROFILE now; see
-// environment/style_profile.glsl. They used to be listed here as options.
+#define DAY_ATMOSPHERE SEMI_NATURAL // [FANTASY SEMI_NATURAL RETRO]
+
+// The atmosphere (sun) color contribution from the moon at night.
+#define NIGHT_ATMOSPHERE SEMI_NATURAL // [FANTASY SEMI_NATURAL RETRO]
 
 // Whether the sky gradient should have a less soft horizon during the day
 #define HARDER_HORIZON_DAY 

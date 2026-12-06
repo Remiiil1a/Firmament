@@ -65,9 +65,7 @@
 #define RAIN_SKY_DIM 0.15 // [0.05 0.15 0.25 0.35 0.5 0.7 1.0]
 
 #if ATMOSPHERE_MODEL == GRADIENT
-	#include "/environment/style_profile.glsl"
-
-#include "sky/gradient.glsl"
+	#include "sky/gradient.glsl"
 #else
 	#include "sky/minishita.glsl"
 #endif
