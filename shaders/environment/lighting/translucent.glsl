@@ -903,14 +903,6 @@ vec4 TranslucentLighting(
 		// Which direction the sky term is taken along, kept in a variable because the cloud term
 		// below has to follow the same direction: a vertical face is reflected at the zenith a few
 		// lines down, and a cloud deck at the horizon under a zenith-blue sky would be two skies.
-		vec3 skyDirection = reflected;
-
-		vec3 skyReflection = SkyDither(
-			gl_FragCoord.xy,
-			EndSkyDimension()
-				? SkyColor(reflected)
-				: SkyColor(reflected) + SkyNebula(reflected) + SkyStars(reflected));
-
 		// A face that stands up reflects the zenith rather than the horizon
 		// (batch 675, and the fix is upstream 0.9.0's, word for word).
 		//
@@ -930,13 +922,26 @@ vec4 TranslucentLighting(
 		// leans - water on a stair, a mod's slope - has a reflection that really is
 		// part way between the two, and the waves already tilt it; this is only for
 		// the case where the face normal carries no height at all.
-		if (abs(worldNormal.y) <= 1.0e-4) {
-			skyDirection = vec3(0.0, 1.0, 0.0);
+		//
+		// ⚠️ THE DIRECTION IS CHOSEN BEFORE THE SKY IS READ (batch 995). This used to
+		// evaluate SkyColor + SkyNebula + SkyStars at `reflected` and then throw that
+		// away and evaluate SkyColor alone at the zenith - which both wasted a nebula
+		// and left a standing face reflecting a nebula-free, star-free sky while the
+		// sky directly above it had both. A waterfall's side therefore never showed
+		// the nebula the water in front of it showed. Reading every term at one
+		// direction fixes both halves at once, and the End guard stays: the End has no
+		// Overworld starfield to reflect (batch 338).
+		vec3 skyDirection = abs(worldNormal.y) <= 1.0e-4
+			? vec3(0.0, 1.0, 0.0)
+			: reflected;
 
-			skyReflection = SkyDither(
-				gl_FragCoord.xy,
-				SkyColor(vec3(0.0, 1.0, 0.0)));
-		}
+		vec3 skyReflection = SkyDither(
+			gl_FragCoord.xy,
+			EndSkyDimension()
+				? SkyColor(skyDirection)
+				: SkyColor(skyDirection)
+					+ SkyNebula(skyDirection)
+					+ SkyStars(skyDirection));
 
 		// ⚠️ THE CLOUD LAYER IN THE REFLECTION (batch 909). The sky term above is atmosphere only -
 		// SkyColor has no clouds in it - and the traced buffer cannot supply them either, because

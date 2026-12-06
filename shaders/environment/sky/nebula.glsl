@@ -263,24 +263,23 @@
 			//
 			// The two directions differ so that it does not simply slide.
 			//
-			// ⚠️ AND THE TICK OF THE DAY IS NOT ALWAYS OURS TO READ (b942, undoing the half of
-			// b938 that broke Voxy). b938 took the `EXTERNALLY_DEFINED_UNIFORMS` stub out of the
-			// test above so that a Voxy build gets a real nebula instead of zero - correct - but
-			// that also put this line back into Voxy's translation unit, and the patch is handed
-			// the names in voxy.json, which lists `worldDay` and NOT `worldTime`. The author's log
-			// is the name being refused, twice, once per Voxy program:
+			// ⚠️ BATCH 995: ONE CLOCK, AND THE PATCH NOW SUPPLIES THE TICK.
 			//
-			//   0(10558) : error C1503: undefined variable "worldTime"
+			// b942 gave a Voxy build the lower branch below, because voxy.json listed
+			// `worldDay` and not `worldTime` and the patch refused the name with
+			// C1503. That bought compilation at the cost of a nebula that only moved
+			// between one in-game day and the next: measured, the dropped intra-day
+			// term is up to 23999 ticks x NEBULA_DRIFT_SPEED = 12 units of `p`, and the
+			// mask samples at `p * 0.45`, so Voxy water reflected a nebula up to about
+			// five mask cells away from the sky's. Five cells of that field is a
+			// different part of it, not a slight slide - which is exactly what the
+			// author saw as the reflection not corresponding.
 			//
-			// and Voxy then fell back to its own pipeline. The DAY is enough on its own: the drift
-			// is a slow wander, so losing the intra-day part costs a nebula that moves between one
-			// in-game day and the next rather than smoothly within a night - which is what the
-			// clouds already accept on the same path (environment/clouds/cloud_density.glsl).
-			#if defined(EXTERNALLY_DEFINED_UNIFORMS)
-				float nebulaClock = float(worldDay) * 24000.0;
-			#else
-				float nebulaClock = float(worldTime) + float(worldDay) * 24000.0;
-			#endif
+			// The name was there all along; the pack simply had not asked for it. Three
+			// other packs in this workspace list `worldTime` in their own voxy uniform
+			// arrays, so Voxy does supply it. It is now listed in voxy.json and this is
+			// the same formula everywhere.
+			float nebulaClock = float(worldTime) + float(worldDay) * 24000.0;
 			p += vec2(
 				nebulaClock * NEBULA_DRIFT_SPEED,
 				nebulaClock * NEBULA_DRIFT_SPEED * 0.6);
@@ -338,7 +337,7 @@
 
 		return colour * (falloff * night * NEBULA_BRIGHTNESS);
 
-		#endif // EXTERNALLY_DEFINED_UNIFORMS
+		#endif // !defined(NEBULA): the else arm of the option test above
 	}
 #endif
 

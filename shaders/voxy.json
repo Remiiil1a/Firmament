@@ -64,6 +64,7 @@
 		"skyLightNight",
 		"taaJitter",
 		"worldDay",
+		"worldTime",
 		"rainOnlyStrength"
 	],
 	"taaOffset": "{ return taaJitter; }",
