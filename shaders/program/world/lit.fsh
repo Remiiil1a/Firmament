@@ -830,12 +830,21 @@ void main() {
 	// After the debug block above rather than before it: that block is how a
 	// program is identified, and an option that could hide the evidence would
 	// make identifying one harder.
-	#if defined(DRAWING_LINES) && SELECTION_BOX == SELECTION_BOX_NONE
-		discard;
-		// Paired with a return for the reason the alpha test's own discard gives
-		// further down: the spec guarantees a discarded fragment has no
-		// framebuffer effect, but not that the shader stops running.
-		return;
+	//
+	// ⚠️ A RUNTIME TEST INSIDE THE GUARD, NOT A `#if` (batch 989). The outline is
+	// recognised from the fragment's own colour varying, which no preprocessor can
+	// see, so the `#if` here decides only whether this program could ever be asked
+	// the question, and SELECTION_BOX_IS_OUTLINE answers it per fragment. The guard
+	// names the macro because _check_shader_sources.ps1 requires a use to sit under
+	// a guard on its own name.
+	#if defined(DRAWING_LINES) && defined(SELECTION_BOX_IS_OUTLINE) && SELECTION_BOX == SELECTION_BOX_NONE
+		if (SELECTION_BOX_IS_OUTLINE) {
+			discard;
+			// Paired with a return for the reason the alpha test's own discard
+			// gives further down: the spec guarantees a discarded fragment has no
+			// framebuffer effect, but not that the shader stops running.
+			return;
+		}
 	#endif
 
 	#if defined(SUPPRESS_END_FLASH)
@@ -2905,8 +2914,15 @@ void main() {
 	// is compiled in the one program that draws lines and dropped in the other
 	// fourteen. See where it is defined for why the guard is written this way
 	// rather than as a test on that program's flag.
-	#if defined(SELECTION_BOX_OVERRIDE)
-		SELECTION_BOX_OVERRIDE
+	//
+	// ⚠️ AND ONLY THE OUTLINE, WHEN THE SCOPE SAYS SO (batch 989). Same shape as
+	// the discard above: the `#if` asks whether this program draws lines at all, and
+	// the scope macro answers per fragment, so a hitbox keeps the pack's ordinary
+	// shading while the selection box gets the colour.
+	#if defined(SELECTION_BOX_OVERRIDE) && defined(SELECTION_BOX_IS_OUTLINE)
+		if (SELECTION_BOX_IS_OUTLINE) {
+			SELECTION_BOX_OVERRIDE
+		}
 	#endif
 
 	// ⚠️ THE CREEPER'S AURA IS SOLID, AND SO IS THE WHOLE A TABLE (b952/b953, b957).

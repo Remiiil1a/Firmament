@@ -28,11 +28,13 @@
 // because there is only one program for all of them - gbuffers_basic.fsh, which
 // defines DRAWING_LINES - and it is handed the outline, the entity hitboxes that
 // F3+B shows, the bounding boxes of a structure block, and anything else with a
-// line render type. What the pack can tell is that a fragment came from that
-// program; what it cannot tell is which kind of line it is, because they arrive
-// with the same material and nothing else to go on. So every one of these
-// options applies to all of them. Worth knowing before wondering why a hitbox
-// changed colour.
+// line render type. Until batch 989 there was nothing to tell them apart, so
+// every option here applied to all of them.
+//
+// There is something now: the outline's own colour, which is near black with an
+// alpha of 0.4. SELECTION_BOX_ONLY decides whether that is used, and it is on by
+// default, so these options change the selection box and leave the hitboxes
+// alone. Turn it off for the old behaviour.
 
 // Which look the outline gets.
 //
@@ -44,6 +46,38 @@
 #define SELECTION_BOX_GLOW 2
 #define SELECTION_BOX_RGB 3
 #define SELECTION_BOX SELECTION_BOX_VANILLA // [SELECTION_BOX_VANILLA SELECTION_BOX_NONE SELECTION_BOX_GLOW SELECTION_BOX_RGB]
+
+// What the options above apply to. On (the default): only the block selection
+// outline. Off: every line the game draws, which is what this pack did before.
+//
+// The game has one program for all of its lines - this one - and until batch 989
+// there was nothing to tell them apart, so every option above applied to hitboxes,
+// structure boxes, fishing line and leads as well. There is something: the outline
+// is drawn in the vanilla outline colour, which is near black with an alpha of
+// 0.4. See SELECTION_BOX_IS_OUTLINE below for what is tested and why it is only
+// the alpha.
+//
+// On by default, because a pack that recolours a debug overlay it was never asked
+// to touch is the more surprising of the two behaviours.
+#define SELECTION_BOX_ONLY
+
+// Whether this fragment is the selection outline.
+//
+// ⚠️ THE ALPHA ALONE, NOT THE WHOLE SUM Complementary TESTS. Theirs is
+// `abs(a - 0.4) + dot(rgb, rgb) < 0.01`, and it is exact for them because their
+// colour varying is `flat` - one value for the whole line. Ours is interpolated,
+// so rgb can drift along a line while alpha cannot; testing alpha alone asks the
+// same question with the part that is constant on a line. This is the one
+// deliberate difference from the reference implementation.
+//
+// Both arms define the same name, so no use site can see an undefined macro - the
+// b965 trap - and the `#if` in the world shader names this macro in its guard,
+// which is what _check_shader_sources.ps1 requires of a symbol used under one.
+#ifdef SELECTION_BOX_ONLY
+	#define SELECTION_BOX_IS_OUTLINE (abs(tinting.a - 0.4) < 0.01)
+#else
+	#define SELECTION_BOX_IS_OUTLINE (true)
+#endif
 
 // What GLOW lights the outline with, one value per channel, 0 to 255.
 //

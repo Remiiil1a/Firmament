@@ -30,9 +30,9 @@
 //
 // Named for what it is rather than for the outline, because it is not only
 // the outline: entity hitboxes, structure block bounds and anything else on a
-// line render type arrive here too, and there is no material to tell them apart.
-// The selection box options therefore apply to all of them, which is written
-// down where the options are.
+// line render type arrive here too. They are told apart by the fragment's own
+// colour - see SELECTION_BOX_ONLY in environment/lighting/selection_box.glsl -
+// and by default only the outline is affected.
 //
 // The world shader tests this with #ifdef, so the block that reads it is
 // compiled in this program and nowhere else - which is the point of a define
