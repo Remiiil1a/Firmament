@@ -4,7 +4,7 @@
 profile.FIRMAMENT_HIGH = §2✎ Firmament§r - §b🔥 High§r
 profile.FIRMAMENT_MEDIUM = §2✎ Firmament§r - §a» Medium§r
 profile.FIRMAMENT_LOW = §2✎ Firmament§r - §e↓ Low§r
-profile.comment = High adds full-res fog and PBR parallax; Medium is default; Low drops volumetric fog, the PBR reflection trace and water simulation.
+profile.comment = Quality presets: High adds the PBR SSR reflection cone (rough reflections), PBR parallax and a wider coloured-light range; Medium is the default; Low disables PBR SSR, volumetric fog, coloured lights and the water simulation.
 
 #Screens
 screen.EFFECTS = Effects & post-processing
@@ -809,7 +809,7 @@ value.SURFACE_COLORS.NONE = None (whiteworld)
 value.SURFACE_COLORS.VERTEX_COLOR = Vertex color (foliage)
 value.SURFACE_COLORS.WORLD_POSITION = World position
 value.SURFACE_COLORS.WORLD_NORMAL = World normal
-option.PBR_DEBUG = Material debug view [build 982]
+option.PBR_DEBUG = Material debug view [build 983]
 option.PBR_DEBUG.comment = Draws the resource pack's material data instead of the picture. Flat grey or white means the pack supplies nothing; black in tangent normal means a texel outside the sprite.
 value.PBR_DEBUG.PBR_DEBUG_NONE = Off
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = Height channel

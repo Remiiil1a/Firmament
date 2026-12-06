@@ -4,7 +4,7 @@
 profile.FIRMAMENT_HIGH = §2✎ Firmament§r - §b🔥 高§r
 profile.FIRMAMENT_MEDIUM = §2✎ Firmament§r - §a» 中§r
 profile.FIRMAMENT_LOW = §2✎ Firmament§r - §e↓ 低§r
-profile.comment = 性能预设：高＝全分辨率体积雾＋PBR 视差；中＝默认；低＝关体积雾、波浪模拟与反射步进。
+profile.comment = 性能预设：高＝开启 PBR 屏幕空间反射的反射锥（粗糙反射）、PBR 视差与更宽的彩色光照范围；中＝默认；低＝关闭 PBR 屏幕空间反射、体积雾、彩色光照与水波模拟。
 
 #Screens
 screen.EFFECTS = 特效与后期处理
@@ -809,7 +809,7 @@ value.SURFACE_COLORS.NONE = 关闭（纯白世界）
 value.SURFACE_COLORS.VERTEX_COLOR = 顶点色（保留植被颜色）
 value.SURFACE_COLORS.WORLD_POSITION = 世界位置
 value.SURFACE_COLORS.WORLD_NORMAL = 世界正常
-option.PBR_DEBUG = 材质调试视图 [build 982]
+option.PBR_DEBUG = 材质调试视图 [build 983]
 option.PBR_DEBUG.comment = 用材质通道的可视化替换画面；均匀的灰或白说明资源包对该方块没有这项数据。
 value.PBR_DEBUG.PBR_DEBUG_NONE = 关闭
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = 高度通道
