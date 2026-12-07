@@ -18,111 +18,79 @@ report problems in this project, not in Steadfast's.
 
 ## v1.0.10 - 2026-12-07
 
-The clouds are rebuilt: the two noise styles are a real field with a lit underside
-rather than a gradient, the phase function is normalised, and the whole page is laid
-out around a style selector. Rain becomes a system of its own - falling drops that
-lean with the wind, ground mist, a wet share on every surface the sky can reach, and
-lightning that throws light. The sun and the moon are drawn by the pack and are
-photographs, in the sky and in the water. Nine presets put three looks against three
-quality tiers, and every look now writes every style option, so switching between them
-leaves nothing behind. Two long-standing reflection defects are fixed: the exposure no
-longer steps at sunrise, and a nebula in water is the nebula above it.
+The clouds go from one blocky style to three, the last two generated from noise; rain
+becomes a system of its own, with drops, ground mist, wet surfaces and lightning; the
+sun and the moon become real bodies, and two vanilla textures that violated the EULA
+are deleted; the star field gains shape, spectral colour and sizes that follow
+brightness, and a nebula is added. Three look presets and three quality tiers can be
+combined freely.
 
 ### Added
 
-* **A weather system.** `RAIN_DROP_AMOUNT` and `RAIN_DROP_SIZE` and
-  `RAIN_DROP_DEFLECTION` control falling drops that travel along their lean and take
-  the sky's colour; `RAIN_MIST` and its churn, brightness and extinction dials put a
-  haze on the ground that lives above sea level and clears with the weather;
-  `RAIN_FOG_DENSITY` closes the middle distance and is a fixed density rather than a
-  distance fade; `RAIN_SKY_DIM` darkens a rainy sky while keeping its hue. Wet surfaces
-  get `PBR_RAIN_WETTING`, `PBR_RAIN_WET_REFLECTION` and `PBR_RAIN_WET_DARKENING`, and
-  rain takes the highlights away instead of only adding shine.
-* **Lightning.** A program of its own (`gbuffers_lightning`), a strike that lights what
-  is around it, and `LIGHTNING_FLASH`, `LIGHTNING_BOLT_GLOW` and `LIGHTNING_BOLT_LIGHT`
-  to shape it. A charged creeper's energy layer becomes light.
-* **The sun and the moon are drawn by the pack.** `CELESTIAL_REAL` switches between the
-  game's own square textures and photographed bodies generated from public-domain
-  source images; `SUN_SIZE` and `MOON_SIZE` size them, `CELESTIAL_SUN_TINT` warms the
-  sun, and the water reflects the same bodies at their own brightness
-  (`WATER_BODY_BRIGHTNESS`, `WATER_BODY_SIZE`). `STAR_SIZE_BY_MAGNITUDE` gives the
-  brighter stars a larger disc, which is what makes the star field read as depth.
-* **Nine presets: three looks by three tiers.** Semi-natural, Fantasy and Retro, each
-  in High, Medium and Low, so a look and a cost can be chosen independently. They are
-  ordinary profiles, so the loader applies a whole group at once.
-* **A nebula.** `NEBULA` and its coverage, warp, octaves, scale, brightness, daylight,
-  drift and nine colour dials draw a warped fractal field with a mask, a body and a
-  detail layer, drifting on the world clock rather than a frame counter.
-* **`COLOR_DITHER` and `COLOR_DITHER_STRENGTH`**, dithering the final 8-bit write so a
-  smooth gradient is noise rather than bands.
-* **A reflection readout.** `REFLECTION_DEBUG` paints why a reflection ray missed.
-* **Language files rewritten.** Both are one convention now - one `key = value` per
-  line, no continuation backslashes, LF endings - because the previous mixed line
-  endings made the loader read 832 keys as 1356 entries.
+* **Two more cloud styles - realistic and fantasy**, both generated from noise, each
+  with its own page of settings and chosen by one style option. The blocky style is
+  kept as the third. Cloud reflections gain switches for water, ice and glass.
+* **A rain system**: `RAIN_DROP_AMOUNT`, `RAIN_DROP_SIZE`, `RAIN_DROP_DEFLECTION` and
+  its jitter for the drops; `RAIN_MIST` with churn, brightness and extinction for the
+  ground mist; `RAIN_FOG_DENSITY`; `RAIN_SKY_DIM`; and `PBR_RAIN_WETTING`,
+  `PBR_RAIN_WET_REFLECTION`, `PBR_RAIN_WET_DARKENING` for wet surfaces.
+* **Lightning**, with a program of its own (`gbuffers_lightning`) and
+  `LIGHTNING_FLASH`, `LIGHTNING_BOLT_GLOW`, `LIGHTNING_BOLT_LIGHT`.
+* **Real sun and moon** - `CELESTIAL_REAL` switches between them and an algorithmic
+  vanilla-like pair, and `SUN_SIZE` / `MOON_SIZE` size both, in the sky and in the
+  water.
+* **Star shape and colour** - `STAR_SHAPE`, `STAR_COLOUR`, `STAR_COLOUR_STRENGTH`,
+  `STAR_SIZE_BY_MAGNITUDE`, `STAR_SIZE_CONTRAST`.
+* **A nebula** - `NEBULA` with nine shape dials and nine colours on a page of its own.
+  The End's nebula uses the same algorithm.
+* **`COLOR_DITHER` and `COLOR_DITHER_STRENGTH`**, an output dither against 8-bit
+  banding.
+* **`END_FLASH` and `END_FLASH_SKY`**, adapting to the End's light flash the game added
+  in 1.21.9.
+* **`SELECTION_BOX_ONLY`**, so the selection box options can leave collision boxes and
+  the rest alone.
+* **`ATMOSPHERE_FOG`**, and four dials on the Nether's plumes.
+* **`WATER_RAYMARCH_STEPS` and `SOLID_RAYMARCH_STEPS`** - water and glass/ice have
+  separate ray budgets, because one counts metres and the other counts screen
+  divisions.
 
 ### Changed
 
-* **The cloud page is rebuilt around a style selector**, the way Sundial builds its own:
-  `VOLUMETRIC_CLOUD_STYLE` chooses between the blocky style and the two noise styles,
-  and each style's settings live on its own page. `VOLUMETRIC_CLOUD_STYLE` now really
-  empties the sky at its OFF position.
-* **The noise clouds are a body, not a gradient.** They are built from octaves again on
-  a shipped Perlin-Worley volume, the detail erodes the shape before the profile rather
-  than decorating it, the volume wraps rather than clamping, and the light march reaches
-  the far side of the cloud - which is what lights the underside. The phase function is
-  normalised to side-lit and fades to isotropic as the light crosses the horizon, so
-  sunset stops stepping. The scale is derived from the visible distance rather than
-  guessed, and the shape span is the fade distance, so the repeat is arithmetic.
-* **The realistic layer is a shell rather than a slab**, and it fades per sample rather
-  than being cut at a distance. The vertical profile shifts the threshold instead of
-  scaling the density, and it peaks instead of plateauing.
-* **Cloud shadows are gone in every form.** They never resolved at any resolution the
-  map could afford, and the blocky style stays as the cheap look.
-* **The default settings are the author's tuned values** - the star brightness and
-  density, the cloud dials, the rain numbers, the metal response and the nine settings
-  exported from his own configuration.
-* **`WATER_SURFACE` moved to the surface-shape page**, the water page is now
-  `Water & translucent rendering`, and the two reflection tracers each have their own
-  ray-step slider (`WATER_RAYMARCH_STEPS`, `SOLID_RAYMARCH_STEPS`) because one counts
-  metres and the other counts screen divisions.
-* **Rain reflections are separate from the sky's.** A rain-wet surface reflects like the
-  mirror it is - no cone, no mip blur - and the rain gate asks the eye as well as the
-  surface, because LOD water reports no light.
+* **Three presets replace three tiers.** `FIRMAMENT_HIGH/MEDIUM/LOW` became nine:
+  Semi-natural, Fantasy and Retro, each in High, Medium and Low, so the look and the
+  cost are chosen separately.
+* **The cloud page is five pages and a style selector.** The old basic, scatter and
+  volumetric pages, and the `VOLUMETRIC_CLOUDS` master switch with its dials, are gone;
+  `VOLUMETRIC_CLOUD_STYLE` chooses a style and each style has its own page.
+* **The sun and moon are the pack's, not the game's.** `img/sun.png` and
+  `img/moonPhases.png` were byte-identical to the game's own body textures and are
+  deleted; the pack draws both, in the sky and in the water.
+* **The water's body dials are one pair.** `WATER_BODY_SIZE`, `WATER_SUN_SIZE` and
+  `WATER_MOON_SIZE` are constants now and `SUN_SIZE` / `MOON_SIZE` scale the sky and
+  the reflection together; `WATER_BODY_TILT` is gone because `sunPathRotation` is the
+  tilt.
+* **The two tone-mapping options are named `Uncharted 2` and `Uchimura`** rather than
+  by a Chinese translation.
 
 ### Fixed
 
-* **A lighting step at sunrise, on every look but one.** The godray exposure chose
-  between the night and morning values on the sign of the sun's height, so it changed
-  between two frames - and because the volumetric fog weights its ambient term by a
-  constant rather than by whether the sun is visible, the step landed on every ray in
-  the frame. Only Semi-natural happened to be continuous, because its two values are
-  both 0.16. It now hands over across the same band the sun-to-moon fade already uses.
-* **Voxy water reflected a nebula that was not the one above it.** The Voxy program
-  computed the nebula's drift from the day alone, dropping the tick within the day, so
-  the reflected field sat up to about five mask cells away from the sky's. Voxy does
-  supply the tick; the pack had not asked for it.
-* **A standing water face reflected a sky with no nebula and no stars**, so every
-  waterfall side and every vertical face of water showed a different sky from the one
-  above it.
-* **Reflections are no longer sampled from a buffer that predates the water**, which had
-  moved every reflection by one frame of camera motion.
-* **Glass and ice trace in the screen, water traces in the world.** Glass was using the
-  water tracer, whose tolerance doubles with distance, so a pane could show a reflection
-  of somewhere hundreds of blocks away - and it swung with the view because the samples
-  were anchored to the screen.
-* **A black screen on the first frame after a world load, black squares on distant
-  water, and a run of full-screen defects** that turned out to be one NaN each: the
-  reflection weight, the rain scattering medium, the wet share and the history guard.
-* **The End's distant terrain was covered by the sky, and clouds always drew over it.**
-  Distant Horizons writes its depth to its own textures, so every "is anything here"
-  test that read the game's depth answered no.
-* **The sun and moon in the water** now have light in them (they were divided by Fresnel
-  twice), keep the same brightness at every viewing angle, and follow `sunPathRotation`.
-* **The selection box options can tell the outline from every other line**, via
-  `SELECTION_BOX_ONLY`, so the NONE style stops hiding collision boxes and fences.
-* **A reflection of something the ray only went beside is drawn quiet**, the screen
-  trace caps its bound instead of refusing the ray, and a shadowed side stops being
-  flat.
+* **The terrain reflection in distant water flickered with TAA on.** Water is drawn
+  after the temporal resolve, so the jitter was half a pixel of noise per frame rather
+  than a sample the resolve could average.
+* **The End's distant terrain was not drawn**, the sky being painted over it, and
+  **clouds were always drawn on top of distant terrain**. Distant Horizons writes its
+  depth to its own textures, so reading the game's depth answered "nothing here".
+* **Glass and ice showed a wrong distant reflection that swung with the view.** They
+  used the water tracer, whose tolerance grows with distance; they are traced in the
+  screen now, and past the vanilla render distance a pane keeps its sky reflection and
+  gets no terrain reflection.
+* **Ice and glass under Distant Horizons are no longer shaded as water.**
+* **A lighting step at sunrise**, visible with the Fantasy or Retro sky lighting: the
+  godray exposure switched on the sign of the sun's height within one tick, and the
+  volumetric fog weights its ambient term by a constant, so the step landed on every
+  ray.
+* **Coloured shadows' seam and offset**: the colour is gathered over the same taps as
+  the shadow and read at the fragment's own position.
 
 ## v1.0.9 - 2026-11-21
 
