@@ -719,7 +719,7 @@ const float PBR_WETNESS_DARKENING = 0.30;
 // ⚠️ AND THE GLOSS ALONE CANNOT SHOW A REFLECTION. PbrReflectionSmoothness is ZERO for every
 // surface at or below a smoothness of PBR_REFLECTION_SMOOTHNESS_MIN - at the shipped 0.9 that
 // is a roughness of 0.01 - while the wet gloss target is 0.06. A wet surface therefore only
-// ever got a brighter highlight: `_team_bfog/rain_wetting_927.py` prints 0.000 for it. That is
+// ever got a brighter highlight: `_chain/_team_bfog/rain_wetting_927.py` prints 0.000 for it. That is
 // why "wet" never looked reflective in this pack. PbrReflectionWeight below is the fix: the
 // dry gate keeps its meaning exactly, and a wet surface is allowed a share of the environment
 // on top of it.
@@ -733,7 +733,7 @@ const float PBR_WETNESS_DARKENING = 0.30;
 // picture, and how much darker it gets (batch 928: both are the author's dials now).
 //
 // ⚠️ 0.50 AND 0.30 WERE TOO QUIET, AND THE AUTHOR SAID SO: the ground did not read as wet.
-// 0.75 and 0.45 are raised defaults rather than measurements - _team_bfog/rain_fade_928.py
+// 0.75 and 0.45 are raised defaults rather than measurements - _chain/_team_bfog/rain_fade_928.py
 // prints what they buy at every roughness - and both are options now, so the next judgement
 // costs a slider instead of a batch.
 #define PBR_RAIN_WET_REFLECTION 0.75 // [0.0 0.25 0.5 0.6 0.7 0.75 0.8 0.9 1.0]
@@ -857,7 +857,7 @@ const float PBR_RAIN_WET_ROUGHNESS_FLOOR = 0.06;
 //
 // Batch 631 cut this from 24 to 12 when the reflection's eight-tap ring was
 // removed, and batch 661 put it back, because that cut was the wrong half of the
-// trade: the ring was blur, but the steps are reach. `_team_bfog/ssr_step_budget_660.py`
+// trade: the ring was blur, but the steps are reach. `_chain/_team_bfog/ssr_step_budget_660.py`
 // runs the screen-space ladder of lib/raytrace.glsl through the b621 model and
 // counts, for rays whose true hit is on screen and unoccluded, how many it finds:
 //
@@ -3017,7 +3017,7 @@ vec3 PbrDebugColor(
 			// stripped cherry log, seen at a grazing angle, only with PBR_SSR on. At a grazing
 			// angle `PbrDiffuseWeight` above has already taken the diffuse away (Fresnel
 			// reaches 1), so the pixel was left with this term alone - and this term had been
-			// multiplied by 1 - roughness = 0.17 on that block. `_team_bfog/
+			// multiplied by 1 - roughness = 0.17 on that block. `_chain/_team_bfog/
 			// ambient_standdown_923.py` prints it: at NdotV 0.1 the pixel is 0.0756 as shipped
 			// and 0.1998 with the gates, a factor of 2.6, and the band's edge is where the
 			// normal map turns the face away.

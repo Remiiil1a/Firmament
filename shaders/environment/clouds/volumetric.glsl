@@ -191,7 +191,7 @@
 // ⚠️ AND SINCE BATCH 853 IT IS NOT HERE EITHER - it is in cloud_density.glsl,
 // because the shadow needs the same drift and this file is not on its include
 // chain. The value is unchanged: 7.68 blocks/second = 0.384 blocks/tick. Measured
-// in _team_bfog/drift_units_822.py.
+// in _chain/_team_bfog/drift_units_822.py.
 
 // Light that bounces inside a cloud instead of passing straight through it.
 //

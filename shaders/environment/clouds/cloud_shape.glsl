@@ -167,7 +167,7 @@
 //
 // 0.02 is what resolves the detail field's finest octave looking up (2.78 steps
 // per feature) and the base field's finest from ten degrees up. Measured in
-// _team_bfog/cloud_sampling_857.py.
+// _chain/_team_bfog/cloud_sampling_857.py.
 #define VOLUMETRIC_CLOUD_STEP_GROWTH 0.06 // [0.0 0.005 0.01 0.015 0.02 0.03 0.04 0.06 0.08 0.1]
 
 // The smallest step the view ray may take, in blocks.
@@ -563,7 +563,7 @@ bool CloudStyleIsBlocky() {
 // the layer it returned a span entirely BEHIND the camera, so the deck vanished
 // when the player flew over it. The three branches below are the correction, and
 // they were checked against a brute-force walk of the same ray at four camera
-// heights and ten elevations each - see _team_bfog/cloud_shell_855.py.
+// heights and ten elevations each - see _chain/_team_bfog/cloud_shell_855.py.
 //
 // NOTE: THE QUADRATIC IS SOLVED IN THE FORM THAT DOES NOT LOSE PRECISION. `b` is
 // the dot product of two vectors of length ~6.4e6, so it is ~4e13 and its square

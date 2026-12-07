@@ -188,7 +188,7 @@ bool Raytrace(
 	// ceiling the reflected ray keeps the view's own Z, so nothing was going
 	// behind anything. What it actually refused was every pixel where you look
 	// down at more than 45 degrees: a conic on a plane, a disc on the screen,
-	// 16% of the frame at a 30-degree pitch and 32% at 45. `_team_bfog/reflection_45deg_refusal.py`
+	// 16% of the frame at a 30-degree pitch and 32% at 45. `_chain/_team_bfog/reflection_45deg_refusal.py`
 	// counts it. On a wall the two tests agree by accident, which is why the
 	// mistake could live this long. Batch 662 replaced it.
 	if (reflectDirection.z > 0.0) {
@@ -277,7 +277,7 @@ bool Raytrace(
 		// in front of the ray as well, and geometry standing between the eye
 		// and the pane was accepted as part of what the pane reflects. A pane
 		// needs no guard of its own against this, because the trace should
-		// never have offered it. `_team_bfog/ssr_near_tolerance_722.py`
+		// never have offered it. `_chain/_team_bfog/ssr_near_tolerance_722.py`
 		// measures the class: 10.3% of the glass rays and 20.6% of the water
 		// ones land on a surface nearer than the ray, and none of them does
 		// once the near end is closed.
@@ -389,7 +389,7 @@ bool Raytrace(
 // itself, and how far it is behind them is the whole difference in their
 // distances: batch 723 measured 32 to 57 m on a mirror 21 to 40 m deep, where
 // the fallback painted the nearest object over every mirror pixel it was asked
-// about. `_team_bfog/ssr_behind_fallback_723.py` counts that case and what this
+// about. `_chain/_team_bfog/ssr_behind_fallback_723.py` counts that case and what this
 // bound does to a reflection that is real.
 #define SCREEN_BEHIND_THICKNESS 1.0
 
@@ -529,7 +529,7 @@ float ScreenLadderParameter(
 //   to read, and a sample fetched there is whatever the texture's edge happens
 //   to hold, which reads as a reflection of a place that does not exist.
 //
-// Measured in _team_bfog/ssr_step_model.py, over a cross-section of a world of
+// Measured in _chain/_team_bfog/ssr_step_model.py, over a cross-section of a world of
 // one-metre steps and walls: of the reflections really present, the world-space
 // ladder at this pack's 24 steps finds 37% and accepts a wrong surface for most
 // of the rest; this one, at the same 24 and with the five bisections above,
@@ -896,7 +896,7 @@ bool ScreenSpaceRaytrace(
 	// filled. Unbounded, the fallback answers with whatever the ray's screen
 	// path happens to pass behind, and how far it is behind is the whole
 	// difference in their distances - 32 to 57 m on the mirror measured in
-	// _team_bfog/ssr_behind_fallback_723.py, where it painted the nearest object
+	// _chain/_team_bfog/ssr_behind_fallback_723.py, where it painted the nearest object
 	// over all 60 of the fragments it was asked about. The reference packs do
 	// less here, not more: Sundial has no fallback at all and returns the sky on
 	// a miss; Bliss and Eclipse return a miss sentinel that their callers answer

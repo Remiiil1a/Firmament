@@ -701,7 +701,7 @@ vec3 EnvironmentReflection(
 		// hit below the floor kept the reflective surface's own colour instead of
 		// replacing it: on a pale polished block the darkest content came out the
 		// brightest, with the shape and the hue intact and at every viewing
-		// angle. `_team_bfog/reflection_value_chain_725.py` sweeps the chain:
+		// angle. `_chain/_team_bfog/reflection_value_chain_725.py` sweeps the chain:
 		// d(out)/d(hit luminance) was negative, down to -20.8 at a hit luminance
 		// of 0.01, and is +0.73 everywhere once the flag below is used.
 		//

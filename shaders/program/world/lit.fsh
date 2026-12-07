@@ -2316,7 +2316,7 @@ void main() {
 				// DARKEST content there is, and what it is answered with is the SKY. The
 				// reflected term jumps from the hit's 0.00007 to the sky's 0.15 - a factor of
 				// 2165 - and the composition switches from `+=` to `mix` as it does so, so the
-				// pixel also stops being an addition. `_team_bfog/item_reflection_chain_921.py`
+				// pixel also stops being an addition. `_chain/_team_bfog/item_reflection_chain_921.py`
 				// sweeps it: as shipped the map from hit colour to output is not monotone, and
 				// on a pale item it is a 0.15 step instead.
 				//

@@ -189,7 +189,7 @@ in vec4 at_tangent;
 	// along the surface normal to keep the shadow from acneing, and that offset
 	// is `1.5 * length(shadowPosDistort.xy)` plus a facing term - so it is zero
 	// at the centre of the shadow map and grows to about a block and a half at
-	// its edge, measured in _team_bfog/shadow_bias_809.py.
+	// its edge, measured in _chain/_team_bfog/shadow_bias_809.py.
 	//
 	// Sampling the colour there reads the colour of a texel the fragment is NOT
 	// standing on, and because the offset grows with distance from the centre the

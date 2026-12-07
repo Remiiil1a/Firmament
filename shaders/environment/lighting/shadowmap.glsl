@@ -107,7 +107,7 @@ const float entityShadowDistanceMul = 0.25;
 // takes a row of neighbouring fog texels and makes their neighbour-to-neighbour
 // contrast 3.46 times WORSE, and their spread across the row 2.86 times worse. In
 // time it makes every frame differ from the last, which is the definition of the
-// artifact being fixed. The numbers are in _team_bfog/fog_jitter_spatial.py.
+// artifact being fixed. The numbers are in _chain/_team_bfog/fog_jitter_spatial.py.
 //
 // So the rotation is GONE from both filters and the irregular kernel stays. An
 // irregular kernel with no rotation is the same answer every frame for the same

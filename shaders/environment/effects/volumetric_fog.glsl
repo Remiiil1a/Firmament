@@ -1960,7 +1960,7 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 		//
 		// What stood here was `exp(-(y - BASE) / HEIGHT_SCALE)`, which is densest
 		// at the lava and thins upwards. Measured against Bliss's profile in
-		// _team_bfog/plume_shape_824.py: 15.4% of our density sat in the top half
+		// _chain/_team_bfog/plume_shape_824.py: 15.4% of our density sat in the top half
 		// of the layer against 91.2% of theirs. The two put the smoke in opposite
 		// halves.
 		//

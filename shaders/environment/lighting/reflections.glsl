@@ -55,7 +55,7 @@
 //
 // Two things follow from that, and together they are the bright line along every
 // block edge - recorded in BATCH_LOG b621 section 31, measured in
-// _team_bfog/bevel_facing_model.py:
+// _chain/_team_bfog/bevel_facing_model.py:
 //
 // * Fresnel is asked for the reflectance at a grazing angle and answers with its
 // maximum, 1.0 - a full mirror - where the texel next door answers with the few
@@ -540,7 +540,7 @@ uniform int frameCounter;
 // independent pair gives 0.2887, and both of the above are there. What the
 // texture buys is the TAIL - chi2/dof 2.4 against 1.6 - because an analytic hash
 // has a little more structure than a lookup does. Measured by
-// _team_bfog/noise_port_782.py.
+// _chain/_team_bfog/noise_port_782.py.
 //
 // The hash that used to be the first number is gone rather than kept beside this
 // one: it had no other caller, and a function nothing calls is a function that

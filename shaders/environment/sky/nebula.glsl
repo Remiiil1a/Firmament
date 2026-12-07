@@ -153,7 +153,7 @@
 		// it: the default is that value, and the ends are a crossing every eight
 		// minutes and one every twenty-five seconds.
 		//
-		// Measured in _team_bfog/drift_units_822.py.
+		// Measured in _chain/_team_bfog/drift_units_822.py.
 		#define NEBULA_DRIFT_SPEED 0.0005 // [0.0001 0.0002 0.00035 0.0005 0.0007 0.001 0.0015 0.002 0.003 0.005]
 	#endif
 #endif

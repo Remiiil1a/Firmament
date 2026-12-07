@@ -238,7 +238,7 @@
 // So eight bits is worse than the linear encoding it would replace, and the
 // logarithmic form only pays off at sixteen. The field stays RGBA16, the encoding
 // becomes logarithmic, and the memory does not change. The probe
-// _team_bfog/light_field_739.py asserts these numbers rather than trusting this
+// _chain/_team_bfog/light_field_739.py asserts these numbers rather than trusting this
 // comment.
 //
 // The range is fifteen because that is the game's own block light span: a torch

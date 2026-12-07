@@ -1407,7 +1407,7 @@ void main() {
 	//
 	// The ramp between them is short, and worth knowing before tuning it. The
 	// ratio is the movement over what the clamp produced, so it reaches one at
-	// about twice the band's edge - `_team_bfog/pullback_781.py` measures, for a
+	// about twice the band's edge - `_chain/_team_bfog/pullback_781.py` measures, for a
 	// band of [0.0387, 0.0702]: a sample of 0.075 is pulled 7%, 0.090 28%,
 	// 0.120 71%, and 0.150 and above are replaced outright. So a sample barely
 	// outside the band is nudged toward the mean and a genuinely stale one is

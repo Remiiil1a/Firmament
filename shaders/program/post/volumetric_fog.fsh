@@ -1368,7 +1368,7 @@ void main() {
 			// AN IRREGULAR KERNEL, SPANNING ONE WHOLE STEP, AND DELIBERATELY NOT
 			// ROTATED (batch 586). This replaces two earlier attempts, and the
 			// measurement that replaced them is the whole of the reasoning - see
-			// _team_bfog/fog_jitter_sweep.py and fog_jitter_spatial.py.
+			// _chain/_team_bfog/fog_jitter_sweep.py and fog_jitter_spatial.py.
 			//
 			// The march sums a fixed pattern of shadow answers over 48 steps, and as
 			// the camera moves every sample slides across the canopy. What the eye
