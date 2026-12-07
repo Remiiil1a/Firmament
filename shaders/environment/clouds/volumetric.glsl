@@ -358,7 +358,7 @@ uniform vec3 cloudLightDirect;
 //
 // WHICH FORM BELOW IS EXACT DEPENDS ON HOW THE LOADER BUILDS shadowLightPosition,
 // and nothing at run time can tell the two apart. The Iris trees in
-// _tmp_iris_src split cleanly: 1.20.1, 1.21.1 and 1.21.4 build it as a DIRECTION
+// Iris_Source split cleanly: 1.20.1, 1.21.1 and 1.21.4 build it as a DIRECTION
 // with w = 0, and the 1.21.11 tree - the one this pack's author runs, Iris 1.10.7
 // in BATCH_LOG - builds it as a POSITION with w = 1. On that one the value carries
 // gbufferModelView's translation column, and in a camera-relative modelview that

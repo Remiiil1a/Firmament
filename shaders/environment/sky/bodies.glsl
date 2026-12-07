@@ -160,7 +160,7 @@ const float WATER_BODY_SIZE = 0.96;
 // 32 px cell, measured in batch 964. The textured branch reaches it through the sprite's fit
 // and the zoom above; the drawn branch divides the quad by it directly. Written out twice they
 // would drift, and the symptom would be that switching style resizes the sun - so it is one
-// constant here, and Firmament-Programs/celestial_sprites.py reads it back and compares.
+// constant here, and Firmament-Programs/celestial/celestial_sprites.py reads it back and compares.
 #define CELESTIAL_BODY_RADIUS 0.25
 
 // The sun's colour, in linear light.

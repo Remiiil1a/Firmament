@@ -170,7 +170,7 @@ float CloudDetailPixel(vec3 worldPos, float cellSize) {
 // something else. Sundial normalises for the same reason.
 //
 // ⚠️ THE READ IS THE CPU INSTRUMENT'S SINCE 2026-11-27, AND IT IS A PORT RATHER THAN A
-// REWRITE. `Firmament-Programs/cloudfield/pw.py::shape_octaves` is what the four
+// REWRITE. `Firmament-Programs/volumetric_clouds/cloudfield/pw.py::shape_octaves` is what the four
 // acceptance criteria measure, and until this was ported the pack rendered a different
 // construction: measured on the shipped bake, the two fields correlate 0.19 pointwise,
 // and the same cloud-share metric reads 46.2% on the instrument against 53.4% here.

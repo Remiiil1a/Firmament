@@ -396,7 +396,7 @@ const float CLOUD_EDGE_COVERAGE_GAIN = 0.29;
 // cut with dithering rather than a gradient.
 //
 // The value is solved against the field the bake actually produces (see build_volume in
-// Firmament-Programs/cloudfield/pw.py, which is what bakes the volume this reads) and
+// Firmament-Programs/volumetric_clouds/cloudfield/pw.py, which is what bakes the volume this reads) and
 // against two constraints that pull opposite ways:
 //
 //   SOFT ENOUGH   an edge has to span about two view steps to be renderable as a slope at
