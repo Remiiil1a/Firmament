@@ -573,7 +573,7 @@ float CloudNoiseDensity(
 // solved against the baked field at the coverage the author asks for, and the sweep
 // that solved it is Firmament-Programs/coverage_sweep.py. Moving the distribution
 // moves this number - see PLAN_cloud_field_size.md.
-const float CLOUD_FIELD_EDGE_BASE = 0.641;
+const float CLOUD_FIELD_EDGE_BASE = 0.778;
 const float CLOUD_FIELD_COVERAGE_GAIN = 0.29;
 const float CLOUD_FIELD_RAMP_WIDTH = 0.060;
 
@@ -601,16 +601,26 @@ float CloudFieldDensity(
 	// The body: where a cloud may grow, and how much of it there is.
 	float shape = CloudDistributionRead(drifted);
 
-	// The erosion. Same intent as the volume's - carve the boundary rather than
-	// sharpen the gradient - but the field is read once, at one scale, in three
-	// dimensions, so the ragged edge follows the distortion's cells rather than a
-	// lattice laid over the cloud.
+	// The distortion, and WHY THE LOWER BOUND IS NEGATIVE.
+	//
+	// ⚠️ THE FIRST VERSION USED `remap(shape, warp * 0.35, 1.0)`, AND IT MADE THE CLOUD
+	// A SLAB. Two things follow from a lower bound in [0, 0.35]: everything below it is
+	// erased (fine, that is the erosion) and everything above it is squeezed towards 1
+	// (not fine), so a cloud's interior loses its contrast and a column of it reads the
+	// same at every height. A grazing ray then integrates a constant for thousands of
+	// blocks and the deck smears into the parallel bands that got this batch reported.
+	//
+	// The volume's own construction has the bound BELOW zero - `remap(perlin, -(1 -
+	// worley), 1)` in cloudTexture.glsl - which fills the gaps between lobes without
+	// flattening what is left. Same idiom here, and it is also what gives the interior
+	// its vertical structure: the distortion is read in three dimensions, so the cloud
+	// now varies up the column instead of only at its edge.
 	if (detailed) {
 		float warp = CloudVoronoiRead(vec3(
 			drifted.x / CLOUD_FIELD_TILE,
 			heightFraction,
 			drifted.z / CLOUD_FIELD_TILE));
-		shape = CloudRemap(shape, warp * CLOUD_FIELD_WARP_STRENGTH, 1.0);
+		shape = CloudRemap(shape, -(1.0 - warp) * CLOUD_FIELD_WARP_STRENGTH, 1.0);
 	}
 
 	float edge = CLOUD_FIELD_EDGE_BASE - coverage * CLOUD_FIELD_COVERAGE_GAIN

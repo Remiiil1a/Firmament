@@ -273,7 +273,7 @@ float CloudShapeOctaves(vec3 worldPos, float cellSize, int octaves,
 // (1,000 blocks) over 32 voxels is also 31.25 - the pair is isotropic by
 // construction. See Firmament_ABOUT/PLAN_cloud_field_size.md for why 32,000 and not
 // the reference pack's 70,000.
-const float CLOUD_FIELD_TILE = 32000.0;
+const float CLOUD_FIELD_TILE = 48000.0;
 
 // ⚠️ THE DECLARATIONS ARE GUARDED AND SKIP VOXY, for the same two reasons the
 // volume's are (see the note above): a program can reach this file twice, and the
