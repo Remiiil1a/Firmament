@@ -253,4 +253,63 @@ float CloudShapeOctaves(vec3 worldPos, float cellSize, int octaves,
 	return total / max(weightSum, 1.0e-5);
 }
 
+// ---------------------------------------------------------------------------
+// The single-body cloud's two fields (C1 of v1.1.0).
+// ---------------------------------------------------------------------------
+//
+// The 64-cube above answers "is there cloud here" from a three-dimensional field
+// read several times. The pair below answers it differently: a baked 2D
+// distribution says WHERE clouds may grow and the small 3D field distorts their
+// edges. Both are baked by Firmament-Programs/cloud_field/, both tile, and both are
+// raw bytes bound through the long form of `customTexture`.
+//
+// ⚠️ THE WORLD SCALE IS NOT IN THE TEXTURES, and that is the whole point of
+// CLOUD_FIELD_TILE. A baked field can only promise "16 cells across this tile"; how
+// many blocks that is, is this constant. Moving it re-sizes every cloud without
+// re-baking - b863 raised the span and b875 had to rebuild the whole volume because
+// that number lived in the bake.
+//
+// 32,000 blocks over 1024 texels is 31.25 blocks per texel, and one layer thickness
+// (1,000 blocks) over 32 voxels is also 31.25 - the pair is isotropic by
+// construction. See Firmament_ABOUT/PLAN_cloud_field_size.md for why 32,000 and not
+// the reference pack's 70,000.
+const float CLOUD_FIELD_TILE = 32000.0;
+
+// ⚠️ THE DECLARATIONS ARE GUARDED AND SKIP VOXY, for the same two reasons the
+// volume's are (see the note above): a program can reach this file twice, and the
+// Voxy programs are handed their samplers by the mod and cannot have a custom
+// texture at all.
+#if !defined(CLOUD_FIELD_TEXTURES_DECLARED) && !defined(EXTERNALLY_DEFINED_UNIFORMS)
+	#define CLOUD_FIELD_TEXTURES_DECLARED
+	uniform sampler2D cloudDistribution;
+	uniform sampler3D cloudVoronoi;
+#endif
+
+// The coverage map: where a cloud may grow, in [0,1]. Sampled in the horizontal
+// plane only, so a column of sky reads one value - the layer's vertical shape comes
+// from the height gradient in cloud_density.glsl, not from this field.
+//
+// NOTE: `textureLod` for the same reason as CloudNoiseRead: this is called from a
+// march with non-uniform control flow, and there are no mips to choose from anyway.
+float CloudDistributionRead(vec3 worldPos) {
+#ifdef EXTERNALLY_DEFINED_UNIFORMS
+	// Voxy cannot have it. It only reads the shadow, which is a soft patch tens of
+	// blocks across - a flat mid-grey is honest about having nothing better.
+	return 0.5;
+#else
+	return textureLod(cloudDistribution, worldPos.xz / CLOUD_FIELD_TILE, 0.0).r;
+#endif
+}
+
+// The distortion field, read in three dimensions: `coords` is built by the caller as
+// (x / CLOUD_FIELD_TILE, height fraction through the layer, z / CLOUD_FIELD_TILE), so
+// one voxel is one texel of the distribution at the shipped layer.
+float CloudVoronoiRead(vec3 coords) {
+#ifdef EXTERNALLY_DEFINED_UNIFORMS
+	return 0.5;
+#else
+	return textureLod(cloudVoronoi, coords, 0.0).r;
+#endif
+}
+
 #endif // CLOUD_TEXTURE_INCLUDED

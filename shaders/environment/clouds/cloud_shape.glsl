@@ -198,6 +198,28 @@
 // what the loader requires before it will show the row at all.
 #define VOLUMETRIC_CLOUD_DITHER
 
+// ⚠️ RESTORES THE b1001 DENSITY SOURCE (C1 of v1.1.0). The realistic and fantasy
+// fields were built from the 64-cubed volume. They are now built from the baked 2D
+// distribution plus the 32-cubed distortion field (cloud_field/), and this switch
+// puts the volume back.
+//
+// WHY IT IS A COMMENTED DEFINE AND NOT A MENU SETTING:
+//
+//   * the shipped build must be the NEW field, so the new path cannot be the one
+//     behind a switch;
+//   * the old path is then the one no normal run compiles - and `glslang_sweep`
+//     compiles exactly this shape: every `//#define` is turned on and every program
+//     is rebuilt. So both paths are compiled by the chain, one by the batch and one
+//     by the sweep, and neither is dead code.
+//
+// A value option (0/1) would have been the obvious shape and it is the wrong one
+// here: no chain stage compiles a value option's other value - `_run_all.ps1` says so
+// itself where it explains that `--off` cannot express one - so a 0 branch would go
+// unbuilt and the chain would stay green on code nothing had ever compiled.
+//
+// Rollback is therefore one line: uncomment this and the layer is b1001 again.
+//#define VOLUMETRIC_CLOUD_FIELD_OLD
+
 // How large the cloud masses are. This is a multiplier on the noise's frequency,
 // so larger is bigger clouds and fewer of them.
 #define VOLUMETRIC_CLOUD_REALISTIC_SCALE 1.0 // [0.25 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.4 1.7 2.0 2.4 3.0 4.0]

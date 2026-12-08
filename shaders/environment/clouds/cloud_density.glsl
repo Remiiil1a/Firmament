@@ -557,8 +557,82 @@ float CloudNoiseDensity(
 	return density;
 }
 
+// ---------------------------------------------------------------------------
+// The single-body field: a baked distribution, and a distortion field on it (C1).
+// ---------------------------------------------------------------------------
+//
+// ⚠️ THIS IS A DIFFERENT KIND OF FIELD, not the same one tuned differently. The
+// volume above is read several times at several frequencies and its level sets are
+// what a threshold cuts. Here a baked 2D distribution says where a cloud MAY grow,
+// a small 3D field distorts the result, and the height gradient shapes the column -
+// so a cell of the distribution is one cloud rather than one lobe of a field.
+//
+// WHY THE THRESHOLD IS ITS OWN CONSTANT AND NOT CLOUD_EDGE_BASE. A threshold is only
+// meaningful against the distribution under it; 0.835 was solved against the
+// Perlin-Worley sum and means nothing against a Worley-FBM coverage map. This one was
+// solved against the baked field at the coverage the author asks for, and the sweep
+// that solved it is Firmament-Programs/coverage_sweep.py. Moving the distribution
+// moves this number - see PLAN_cloud_field_size.md.
+const float CLOUD_FIELD_EDGE_BASE = 0.641;
+const float CLOUD_FIELD_COVERAGE_GAIN = 0.29;
+const float CLOUD_FIELD_RAMP_WIDTH = 0.060;
+
+// How hard the distortion field eats into the cloud's edge. 0 is a clean cut of the
+// distribution; 1 removes up to half of what the threshold admitted.
+const float CLOUD_FIELD_WARP_STRENGTH = 0.35;
+
+float CloudFieldDensity(
+	vec3 worldPos,
+	float coverage,
+	bool detailed,
+	float hardness,
+	float rainShift
+) {
+	float bottom = CloudLayerBottom();
+	float thickness = CloudLayerThickness();
+
+	float heightFraction = (worldPos.y - bottom) / thickness;
+	if (heightFraction <= 0.0 || heightFraction >= 1.0) {
+		return 0.0;
+	}
+
+	vec3 drifted = worldPos + CloudWorldOffset();
+
+	// The body: where a cloud may grow, and how much of it there is.
+	float shape = CloudDistributionRead(drifted);
+
+	// The erosion. Same intent as the volume's - carve the boundary rather than
+	// sharpen the gradient - but the field is read once, at one scale, in three
+	// dimensions, so the ragged edge follows the distortion's cells rather than a
+	// lattice laid over the cloud.
+	if (detailed) {
+		float warp = CloudVoronoiRead(vec3(
+			drifted.x / CLOUD_FIELD_TILE,
+			heightFraction,
+			drifted.z / CLOUD_FIELD_TILE));
+		shape = CloudRemap(shape, warp * CLOUD_FIELD_WARP_STRENGTH, 1.0);
+	}
+
+	float edge = CLOUD_FIELD_EDGE_BASE - coverage * CLOUD_FIELD_COVERAGE_GAIN
+		- CLOUD_RAIN * rainShift;
+	float density = CloudRemap(shape, edge, edge + CLOUD_FIELD_RAMP_WIDTH);
+
+	// The height gradient, identical to the volume's: flat at the bottom, rounded at
+	// the top, and the same two constants, so the two fields agree about the column.
+	float bottomRamp = CloudRemap(heightFraction, 0.0, CLOUD_BOTTOM_RAMP);
+	float topRamp = CloudRemap(heightFraction, CLOUD_TOP_START, 1.0);
+	density *= bottomRamp * (1.0 - topRamp);
+
+	if (hardness > 0.0) {
+		density = CloudRemap(density, 0.0, mix(1.0, 0.15, hardness));
+	}
+
+	return density;
+}
+
 // The realistic field at a world position.
 float CloudRealisticDensity(vec3 worldPos, bool detailed) {
+#ifdef VOLUMETRIC_CLOUD_FIELD_OLD
 	return CloudNoiseDensity(
 		worldPos,
 		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
@@ -570,6 +644,14 @@ float CloudRealisticDensity(vec3 worldPos, bool detailed) {
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE,
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST,
 		VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT);
+#else
+	return CloudFieldDensity(
+		worldPos,
+		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
+		detailed,
+		0.0,
+		VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT);
+#endif
 }
 
 // The same, for the shadow, at a fixed two octaves.
@@ -579,6 +661,7 @@ float CloudRealisticDensity(vec3 worldPos, bool detailed) {
 // resolve the finer octaves, and every surface program in the pack pays for this
 // include. Two reads is where the shape stops changing and the cost keeps going.
 float CloudRealisticDensityCoarse(vec3 worldPos) {
+#ifdef VOLUMETRIC_CLOUD_FIELD_OLD
 	return CloudNoiseDensity(
 		worldPos,
 		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
@@ -590,6 +673,16 @@ float CloudRealisticDensityCoarse(vec3 worldPos) {
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE,
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST,
 		VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT);
+#else
+	// The shadow asks for the distribution alone: one read, no distortion, which is
+	// the same trade the volume's coarse path makes (the octave count drops to two).
+	return CloudFieldDensity(
+		worldPos,
+		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
+		false,
+		0.0,
+		VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT);
+#endif
 }
 
 // The fantasy field at a world position.
@@ -599,6 +692,7 @@ float CloudRealisticDensityCoarse(vec3 worldPos) {
 // makes this one fantasy is the hard edge and the outline, which are applied by the
 // caller because they are properties of the picture rather than of the field.
 float CloudFantasyDensity(vec3 worldPos, bool detailed) {
+#ifdef VOLUMETRIC_CLOUD_FIELD_OLD
 	return CloudNoiseDensity(
 		worldPos,
 		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
@@ -610,11 +704,20 @@ float CloudFantasyDensity(vec3 worldPos, bool detailed) {
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE,
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST,
 		VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT);
+#else
+	return CloudFieldDensity(
+		worldPos,
+		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
+		detailed,
+		VOLUMETRIC_CLOUD_FANTASY_HARDNESS,
+		VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT);
+#endif
 }
 
 // The fantasy field at two octaves, for the shadow. Same reasoning as the realistic
 // one's: a shadow does not resolve the finer octaves.
 float CloudFantasyDensityCoarse(vec3 worldPos) {
+#ifdef VOLUMETRIC_CLOUD_FIELD_OLD
 	return CloudNoiseDensity(
 		worldPos,
 		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
@@ -626,6 +729,14 @@ float CloudFantasyDensityCoarse(vec3 worldPos) {
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE,
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST,
 		VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT);
+#else
+	return CloudFieldDensity(
+		worldPos,
+		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
+		false,
+		VOLUMETRIC_CLOUD_FANTASY_HARDNESS,
+		VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT);
+#endif
 }
 
 // ---------------------------------------------------------------------------
