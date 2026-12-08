@@ -207,6 +207,13 @@ bool CloudDimension() {
 // NOTE: Named CloudRemap rather than Remap because this file is on the include
 // chain of every lit program, and a short generic name is how two files end up
 // declaring the same function.
+// Vibroscat writes this as saturate, and it is in half of the code this
+// construction was ported from. Named clamp01 here so that a reader coming
+// from cloud_density.glsl does not go looking for a builtin that is not one.
+float clamp01(float value) {
+	return clamp(value, 0.0, 1.0);
+}
+
 float CloudRemap(float value, float low, float high) {
 	return clamp((value - low) / max(high - low, 1.0e-5), 0.0, 1.0);
 }
@@ -561,25 +568,45 @@ float CloudNoiseDensity(
 // The single-body field: a baked distribution, and a distortion field on it (C1).
 // ---------------------------------------------------------------------------
 //
-// ⚠️ THIS IS A DIFFERENT KIND OF FIELD, not the same one tuned differently. The
-// volume above is read several times at several frequencies and its level sets are
-// what a threshold cuts. Here a baked 2D distribution says where a cloud MAY grow,
-// a small 3D field distorts the result, and the height gradient shapes the column -
-// so a cell of the distribution is one cloud rather than one lobe of a field.
+// ⚠️ THIS IS A DIFFERENT KIND OF FIELD, and the first two attempts at it were the old
+// field wearing new clothes. The author's words for that: "the whole thing is trying to
+// reach the old picture with the old parameters". What follows is not - it is
+// Vibroscat's construction (lib/cloud/density.glsl:36-86) with this pack's uniforms,
+// and the three things it does differently are the three things that were wrong.
 //
-// WHY THE THRESHOLD IS ITS OWN CONSTANT AND NOT CLOUD_EDGE_BASE. A threshold is only
-// meaningful against the distribution under it; 0.835 was solved against the
-// Perlin-Worley sum and means nothing against a Worley-FBM coverage map. This one was
-// solved against the baked field at the coverage the author asks for, and the sweep
-// that solved it is Firmament-Programs/coverage_sweep.py. Moving the distribution
-// moves this number - see PLAN_cloud_field_size.md.
-const float CLOUD_FIELD_EDGE_BASE = 0.778;
-const float CLOUD_FIELD_COVERAGE_GAIN = 0.29;
-const float CLOUD_FIELD_RAMP_WIDTH = 0.060;
+// 1. COVERAGE IS A STRETCH, NOT A THRESHOLD. `(fetch - (1 - coverage)) / coverage`
+//    maps the whole distribution into [0,1] and lets coverage decide how much of it
+//    lands above zero. The old field's `remap(shape, edge, edge + ramp)` put a hard
+//    cut and a fixed-width ramp on it: every cloud edge came out the same width, and
+//    a threshold is a thing a distribution has to be re-solved against.
+//
+// 2. THE TOP FADE'S HEIGHT FOLLOWS THE LOCAL DENSITY. `1 - smoothstep(d*0.4,
+//    d*0.5 + 0.5, h)` means a dense patch reaches higher up the column than a thin one.
+//    THIS IS WHAT THE FIRST TWO ATTEMPTS MISSED AND WHY THE BANDS SURVIVED THEM: with
+//    a fixed height ramp every column of the sky has the same vertical profile, so a
+//    grazing ray integrates a constant for thousands of blocks and the deck smears
+//    into parallel stripes. Rescaling the erosion's lower bound could not fix that,
+//    because it only changed the value, not the fact that all columns agree.
+//
+// 3. THE EROSION IS SUBTRACTIVE AND READ IN ALTITUDE, not in height fraction:
+//    `(base - noise*strength*exposure) / (1 - ...)`, with the noise coordinate's third
+//    component the cloud's actual height in blocks, so the erosion cells do not stretch
+//    with the layer.
+const float CLOUD_FIELD_VORONOI_TILE = 666.7;  // blocks; one distortion cell is ~83
+const float CLOUD_FIELD_EROSION_STRENGTH = 0.6;
+const float CLOUD_FIELD_BOTTOM_RAMP = 0.20;
 
-// How hard the distortion field eats into the cloud's edge. 0 is a clean cut of the
-// distribution; 1 removes up to half of what the threshold admitted.
-const float CLOUD_FIELD_WARP_STRENGTH = 0.35;
+// How far apart the march's samples may be, in blocks, along the ray.
+//
+// ⚠️ THIS IS THE OTHER HALF OF THE BANDING FIX, and it lives here because it is a
+// property of the field: a step longer than the field's own smallest feature cannot see
+// it. A quarter of the layer (250 at the shipped 1,000) keeps three or four samples
+// inside any cloud, which is where the difference between a cloud and a sheet is
+// decided. The march grows its step with distance; with this it stops.
+const float CLOUD_FIELD_TARGET_STEP = 250.0;
+
+// The fewest samples a ray through the layer may take, however short it is.
+const int CLOUD_FIELD_MIN_RAY_STEPS = 6;
 
 float CloudFieldDensity(
 	vec3 worldPos,
@@ -598,40 +625,34 @@ float CloudFieldDensity(
 
 	vec3 drifted = worldPos + CloudWorldOffset();
 
-	// The body: where a cloud may grow, and how much of it there is.
-	float shape = CloudDistributionRead(drifted);
+	// Rain pushes coverage towards full, rather than shifting a threshold: with a
+	// stretch there is no threshold to shift.
+	float rainCoverage = clamp01(CLOUD_RAIN * rainShift);
+	float cov = mix(coverage, 1.0, rainCoverage);
+	float floorValue = 1.0 - cov;
 
-	// The distortion, and WHY THE LOWER BOUND IS NEGATIVE.
-	//
-	// ⚠️ THE FIRST VERSION USED `remap(shape, warp * 0.35, 1.0)`, AND IT MADE THE CLOUD
-	// A SLAB. Two things follow from a lower bound in [0, 0.35]: everything below it is
-	// erased (fine, that is the erosion) and everything above it is squeezed towards 1
-	// (not fine), so a cloud's interior loses its contrast and a column of it reads the
-	// same at every height. A grazing ray then integrates a constant for thousands of
-	// blocks and the deck smears into the parallel bands that got this batch reported.
-	//
-	// The volume's own construction has the bound BELOW zero - `remap(perlin, -(1 -
-	// worley), 1)` in cloudTexture.glsl - which fills the gaps between lobes without
-	// flattening what is left. Same idiom here, and it is also what gives the interior
-	// its vertical structure: the distortion is read in three dimensions, so the cloud
-	// now varies up the column instead of only at its edge.
-	if (detailed) {
-		float warp = CloudVoronoiRead(vec3(
-			drifted.x / CLOUD_FIELD_TILE,
-			heightFraction,
-			drifted.z / CLOUD_FIELD_TILE));
-		shape = CloudRemap(shape, -(1.0 - warp) * CLOUD_FIELD_WARP_STRENGTH, 1.0);
+	float distribution = clamp01((CloudDistributionRead(drifted) - floorValue)
+		/ max(cov, 1.0e-5));
+
+	if (distribution < 0.001) {
+		return 0.0;
 	}
 
-	float edge = CLOUD_FIELD_EDGE_BASE - coverage * CLOUD_FIELD_COVERAGE_GAIN
-		- CLOUD_RAIN * rainShift;
-	float density = CloudRemap(shape, edge, edge + CLOUD_FIELD_RAMP_WIDTH);
+	float bottomRamp = smoothstep(0.0, CLOUD_FIELD_BOTTOM_RAMP, heightFraction);
+	float topFade = 1.0 - smoothstep(distribution * 0.4,
+		distribution * 0.5 + 0.5, heightFraction);
+	float base = distribution * bottomRamp * topFade;
 
-	// The height gradient, identical to the volume's: flat at the bottom, rounded at
-	// the top, and the same two constants, so the two fields agree about the column.
-	float bottomRamp = CloudRemap(heightFraction, 0.0, CLOUD_BOTTOM_RAMP);
-	float topRamp = CloudRemap(heightFraction, CLOUD_TOP_START, 1.0);
-	density *= bottomRamp * (1.0 - topRamp);
+	float density = base;
+
+	if (detailed) {
+		float exposure = smoothstep(0.0, 0.5, heightFraction) * 0.6 + 0.4;
+		float noise = CloudVoronoiRead(vec3(
+			drifted.xz / CLOUD_FIELD_VORONOI_TILE,
+			drifted.y / CLOUD_FIELD_VORONOI_TILE));
+		float threshold = clamp01(noise * CLOUD_FIELD_EROSION_STRENGTH * exposure);
+		density = clamp01((base - threshold) / max(1.0 - threshold, 1.0e-5));
+	}
 
 	if (hardness > 0.0) {
 		density = CloudRemap(density, 0.0, mix(1.0, 0.15, hardness));

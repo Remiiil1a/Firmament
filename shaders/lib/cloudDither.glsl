@@ -70,4 +70,46 @@ float CloudDither(vec2 fragCoord, bool animate) {
 	return dither;
 }
 
+// ---------------------------------------------------------------------------
+// The blue-noise dither (C1).
+// ---------------------------------------------------------------------------
+//
+// WHY BAYER8 WAS NOT ENOUGH. The ordered dither above spreads the samples across the
+// step, and the frame term makes it change over time - but an 8x8 Bayer tile only has
+// 64 distinct offsets and a regular structure, so at a grazing angle, where the step
+// is long and the density along it varies slowly, the pattern it leaves is a *regular*
+// one: that is the layering the author saw after the field changed.
+//
+// The pack already carries a spatiotemporal blue noise (shaders/img/stbn_scalar_128x
+// 128x64.dat, batch 1001, bound as `customTexture.stbn`). Its spatial half is
+// reference class: inside every one of the 128x128 slices the low-frequency power is
+// suppressed, which is exactly the property that turns a regular offset pattern into
+// something the eye reads as grain instead of as sheets. Its temporal half is weaker
+// than the reference's (see Firmament-Programs/stbn/NOTES.md), and for a *dither* that
+// is the harmless direction: a dither wants successive frames to be unrelated.
+//
+// ⚠️ SCREEN-ANCHORED, NOT WORLD-ANCHORED. `gl_FragCoord` rather than a world position:
+// a world-anchored blue noise slides across the screen as the camera moves and stops
+// being blue in screen space, where the aliasing we are hiding lives. This is also
+// what the reference does (Vibroscat lib/cloud/noise.glsl:20-23).
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS)
+	#if !defined(STBN_TEXTURE_DECLARED)
+		#define STBN_TEXTURE_DECLARED
+		uniform sampler3D stbn;
+	#endif
+#endif
+
+// One texel per pixel per frame: x and y from the pixel, z from the frame. The mask is
+// the texture's own size, so the pattern tiles every 128 pixels and every 64 frames.
+float CloudDitherBlue(vec2 fragCoord) {
+#ifdef EXTERNALLY_DEFINED_UNIFORMS
+	// Voxy is not given custom textures (see lib/cloudTexture.glsl). It only reads the
+	// shadow, which is a soft patch; the ordered dither is honest there.
+	return Bayer8(fragCoord);
+#else
+	ivec3 texel = ivec3(ivec2(fragCoord) & 127, frameCounter & 63);
+	return texelFetch(stbn, texel, 0).r;
+#endif
+}
+
 #endif // CLOUD_DITHER_INCLUDED
