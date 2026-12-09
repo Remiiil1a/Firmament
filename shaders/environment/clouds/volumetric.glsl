@@ -964,13 +964,40 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	float transmittance = 1.0;
 	vec3 scattered = vec3(0.0);
 
-	// The first sample is offset by the dither, and every one after it by a whole
-	// step.
-	float stepLength = max(minStep, tEnter * stepGrowth);
-	float distance = tEnter + stepLength * dither;
+	// ⚠️ EVERY STEP IS JITTERED INSIDE ITSELF, NOT JUST THE RAY'S START (b1007).
+	//
+	// The march used to offset the whole ray once, `tEnter + stepLength * dither`, which is a
+	// RIGID TRANSLATION of the sample sequence: every sample moved by the same absolute
+	// amount, and that amount is a fraction of the FIRST step. The steps then grow, so at a
+	// grazing angle the first is small and the last is an order of magnitude bigger - which
+	// means the samples that carry the banding moved barely at all between frames, and a
+	// temporal filter had nothing there to average. The shells stayed.
+	//
+	// Now each step takes its sample from a position inside itself, so every offset is a
+	// fraction of THAT step. See CLOUD_STEP_STRIDE in lib/cloudDither.glsl.
+	//
+	// NOTE: WITH VOLUMETRIC_CLOUD_DITHER OFF the stride is still applied but `dither` no
+	// longer changes per frame, so the pattern is static - no flicker, which is what the
+	// option promises. The two paths share this code on purpose.
+	float distance = tEnter;
 
 	for (int i = 0; i < steps; i++) {
-		vec3 samplePos = cameraWorldPos + worldDir * distance;
+		// NOTE: THE STEP IS RECOMPUTED FROM THE DISTANCE, which is what makes it grow, and the
+		// last one is clipped to the layer's exit so the march does not sample past the
+		// ceiling. It is declared here rather than outside the loop because the sample's own
+		// weight and the sample's own jitter both need it.
+		float stepLength = max(minStep, distance * stepGrowth);
+
+		if (distance + stepLength > tExit) {
+			stepLength = tExit - distance;
+
+			if (stepLength <= 0.0) {
+				break;
+			}
+		}
+
+		float phase = fract(dither + float(i) * CLOUD_STEP_STRIDE);
+		vec3 samplePos = cameraWorldPos + worldDir * (distance + stepLength * phase);
 
 		float density = CloudDensity(samplePos);
 
@@ -1049,18 +1076,6 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 			// Nothing behind this can be seen, so there is nothing left to pay
 			// for.
 			if (transmittance < 0.01) {
-				break;
-			}
-		}
-
-		// NOTE: THE STEP IS RECOMPUTED FROM THE NEW DISTANCE, which is what makes
-		// it grow. The last step is clipped to the layer's exit so that the march
-		// does not sample past the ceiling.
-		stepLength = max(minStep, distance * stepGrowth);
-
-		if (distance + stepLength > tExit) {
-			stepLength = tExit - distance;
-			if (stepLength <= 0.0) {
 				break;
 			}
 		}

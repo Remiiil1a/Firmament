@@ -4,9 +4,10 @@
 // Steadfast; see NOTICE.md for the licence this is distributed under.
 
 // WHY THIS IS A FILE OF ITS OWN (batch 857). The march needs one number per pixel
-// per frame, and that number has to be the same for the view march and for the
-// light march inside it - otherwise the two disagree about where the sample is and
-// the cloud's shading is offset from its shape. One function, called twice.
+// per frame, and every step of that ray derives its own offset from it. It used to
+// be called twice - by the march and by the cloud shadow - so that the two agreed
+// about where the sample was; b877 deleted the shadow and the second call went with
+// it, which is why the numbers below now describe one caller.
 //
 // ⚠️ THE PROBLEM IT SOLVES IS NOT BANDING, IT IS ALIASING THAT NEVER SETTLES.
 //
@@ -74,6 +75,15 @@
 // the walk cover the interval rather than retracing a short cycle. Any irrational
 // would do; this one is copied so that the two packs' noise has the same character.
 const float CLOUD_DITHER_STEP = 0.6324555320336759;
+
+// How far the offset walks from one STEP of a ray to the next (b1007).
+//
+// NOTE: THIS IS A DIFFERENT JOB FROM CLOUD_DITHER_STEP ABOVE, which walks the same pixel
+// from frame to frame. This one walks down one ray, from one sample to the next, and the
+// value is the golden ratio rather than sqrt(0.4) because at sixteen steps the question is
+// stratification: `fract(x + i * 0.618...)` puts sixteen phases as far apart as sixteen
+// phases can be, where any other irrational leaves some pairs closer than they need to be.
+const float CLOUD_STEP_STRIDE = 0.6180339887498949;
 
 // The offset, in [0, 1), for this pixel on this frame.
 //
