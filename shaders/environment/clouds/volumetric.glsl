@@ -906,7 +906,6 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	// That is what makes the near part of the cloud finer than the far part.
 	float stepGrowth = VOLUMETRIC_CLOUD_STEP_GROWTH;
 	float minStep = VOLUMETRIC_CLOUD_MIN_STEP;
-	int raySteps = steps;
 
 	#if VOLUMETRIC_CLOUD_STYLE != 2
 		// NOTE: THE FANTASY STYLE KEEPS THE OLD POLICY, and that is deliberate
@@ -915,30 +914,6 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 		// detail near the camera - and its step count is a different option.
 		stepGrowth = 0.0;
 		minStep = (tExit - tEnter) / float(steps);
-	#endif
-
-	#if !defined(VOLUMETRIC_CLOUD_FIELD_OLD)
-		// ⚠️ THE FIELD PATH SPACES ITS SAMPLES EVENLY (C1), AND THIS IS WHAT FIXED THE
-		// BANDING - not the dither.
-		//
-		// What was here grew the step with distance: `max(minStep, distance * 0.06)`.
-		// At 16,000 blocks that is a 960-block step, which is the whole layer, so a
-		// grazing ray took sixteen samples across a span of ten thousand and the
-		// integral quantised into the parallel sheets the author reported. A blue-noise
-		// dither spreads that error; it cannot remove it, because the sheets are a
-		// BIAS in the estimator and the noise only reduces its variance.
-		//
-		// The reference does the other thing: a target spacing, a step count derived
-		// from the span, and a constant step along the ray (Vibroscat
-		// clouds_render.compute:90-92). Its targets are 0.4 km with 20 to 40 steps;
-		// here the spacing is CLOUD_FIELD_TARGET_STEP (a quarter of the layer) and the
-		// option that used to be the step count becomes the cap - which is what its
-		// comment already claimed it was.
-		float span = max(tExit - tEnter, 1.0);
-		raySteps = int(clamp(ceil(span / CLOUD_FIELD_TARGET_STEP),
-			float(CLOUD_FIELD_MIN_RAY_STEPS), float(steps)));
-		stepGrowth = 0.0;
-		minStep = span / float(raySteps);
 	#endif
 
 	// The dither, which is what stops the fixed step count from showing as bands.
@@ -952,17 +927,7 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	// than compared against a value. That is not a style choice: the loader only treats a
 	// name as a boolean option if some shader tests it with #ifdef or #ifndef, and a name
 	// it does not recognise is a row that never appears in the menu.
-	// ⚠️ THE FIELD PATH USES THE BLUE NOISE (C1), AND THAT IS THE POINT OF THE STBN.
-	//
-	// The ordered dither has 64 offsets in a regular 8x8 tile. At a grazing angle the
-	// step is long and the density along it changes slowly, so those 64 offsets leave a
-	// *regular* pattern - the layering that was reported after the field changed. The
-	// STBN's slices are blue: 16384 offsets whose low frequencies are suppressed, which
-	// is what turns the same aliasing into grain. The volume path keeps the ordered
-	// dither, because `FIELD_OLD` exists to reproduce batch 1001 exactly.
-	#if defined(VOLUMETRIC_CLOUD_DITHER) && !defined(VOLUMETRIC_CLOUD_FIELD_OLD)
-		float dither = CloudDitherBlue(gl_FragCoord.xy);
-	#elif defined(VOLUMETRIC_CLOUD_DITHER)
+	#ifdef VOLUMETRIC_CLOUD_DITHER
 		float dither = CloudDither(gl_FragCoord.xy, true);
 	#else
 		float dither = CloudDither(gl_FragCoord.xy, false);

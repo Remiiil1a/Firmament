@@ -207,13 +207,6 @@ bool CloudDimension() {
 // NOTE: Named CloudRemap rather than Remap because this file is on the include
 // chain of every lit program, and a short generic name is how two files end up
 // declaring the same function.
-// Vibroscat writes this as saturate, and it is in half of the code this
-// construction was ported from. Named clamp01 here so that a reader coming
-// from cloud_density.glsl does not go looking for a builtin that is not one.
-float clamp01(float value) {
-	return clamp(value, 0.0, 1.0);
-}
-
 float CloudRemap(float value, float low, float high) {
 	return clamp((value - low) / max(high - low, 1.0e-5), 0.0, 1.0);
 }
@@ -564,106 +557,8 @@ float CloudNoiseDensity(
 	return density;
 }
 
-// ---------------------------------------------------------------------------
-// The single-body field: a baked distribution, and a distortion field on it (C1).
-// ---------------------------------------------------------------------------
-//
-// ⚠️ THIS IS A DIFFERENT KIND OF FIELD, and the first two attempts at it were the old
-// field wearing new clothes. The author's words for that: "the whole thing is trying to
-// reach the old picture with the old parameters". What follows is not - it is
-// Vibroscat's construction (lib/cloud/density.glsl:36-86) with this pack's uniforms,
-// and the three things it does differently are the three things that were wrong.
-//
-// 1. COVERAGE IS A STRETCH, NOT A THRESHOLD. `(fetch - (1 - coverage)) / coverage`
-//    maps the whole distribution into [0,1] and lets coverage decide how much of it
-//    lands above zero. The old field's `remap(shape, edge, edge + ramp)` put a hard
-//    cut and a fixed-width ramp on it: every cloud edge came out the same width, and
-//    a threshold is a thing a distribution has to be re-solved against.
-//
-// 2. THE TOP FADE'S HEIGHT FOLLOWS THE LOCAL DENSITY. `1 - smoothstep(d*0.4,
-//    d*0.5 + 0.5, h)` means a dense patch reaches higher up the column than a thin one.
-//    THIS IS WHAT THE FIRST TWO ATTEMPTS MISSED AND WHY THE BANDS SURVIVED THEM: with
-//    a fixed height ramp every column of the sky has the same vertical profile, so a
-//    grazing ray integrates a constant for thousands of blocks and the deck smears
-//    into parallel stripes. Rescaling the erosion's lower bound could not fix that,
-//    because it only changed the value, not the fact that all columns agree.
-//
-// 3. THE EROSION IS SUBTRACTIVE AND READ IN ALTITUDE, not in height fraction:
-//    `(base - noise*strength*exposure) / (1 - ...)`, with the noise coordinate's third
-//    component the cloud's actual height in blocks, so the erosion cells do not stretch
-//    with the layer.
-const float CLOUD_FIELD_VORONOI_TILE = 666.7;  // blocks; one distortion cell is ~83
-const float CLOUD_FIELD_EROSION_STRENGTH = 0.6;
-const float CLOUD_FIELD_BOTTOM_RAMP = 0.20;
-
-// How far apart the march's samples may be, in blocks, along the ray.
-//
-// ⚠️ THIS IS THE OTHER HALF OF THE BANDING FIX, and it lives here because it is a
-// property of the field: a step longer than the field's own smallest feature cannot see
-// it. A quarter of the layer (250 at the shipped 1,000) keeps three or four samples
-// inside any cloud, which is where the difference between a cloud and a sheet is
-// decided. The march grows its step with distance; with this it stops.
-const float CLOUD_FIELD_TARGET_STEP = 250.0;
-
-// The fewest samples a ray through the layer may take, however short it is.
-const int CLOUD_FIELD_MIN_RAY_STEPS = 6;
-
-float CloudFieldDensity(
-	vec3 worldPos,
-	float coverage,
-	bool detailed,
-	float hardness,
-	float rainShift
-) {
-	float bottom = CloudLayerBottom();
-	float thickness = CloudLayerThickness();
-
-	float heightFraction = (worldPos.y - bottom) / thickness;
-	if (heightFraction <= 0.0 || heightFraction >= 1.0) {
-		return 0.0;
-	}
-
-	vec3 drifted = worldPos + CloudWorldOffset();
-
-	// Rain pushes coverage towards full, rather than shifting a threshold: with a
-	// stretch there is no threshold to shift.
-	float rainCoverage = clamp01(CLOUD_RAIN * rainShift);
-	float cov = mix(coverage, 1.0, rainCoverage);
-	float floorValue = 1.0 - cov;
-
-	float distribution = clamp01((CloudDistributionRead(drifted) - floorValue)
-		/ max(cov, 1.0e-5));
-
-	if (distribution < 0.001) {
-		return 0.0;
-	}
-
-	float bottomRamp = smoothstep(0.0, CLOUD_FIELD_BOTTOM_RAMP, heightFraction);
-	float topFade = 1.0 - smoothstep(distribution * 0.4,
-		distribution * 0.5 + 0.5, heightFraction);
-	float base = distribution * bottomRamp * topFade;
-
-	float density = base;
-
-	if (detailed) {
-		float exposure = smoothstep(0.0, 0.5, heightFraction) * 0.6 + 0.4;
-		float noise = CloudVoronoiRead(vec3(
-			drifted.xz / CLOUD_FIELD_VORONOI_TILE,
-			drifted.y / CLOUD_FIELD_VORONOI_TILE));
-		float threshold = clamp01(noise * CLOUD_FIELD_EROSION_STRENGTH * exposure);
-		density = clamp01((base - threshold) / max(1.0 - threshold, 1.0e-5));
-	}
-
-	if (hardness > 0.0) {
-		density = CloudRemap(density, 0.0, mix(1.0, 0.15, hardness));
-	}
-
-	return density;
-}
-
 // The realistic field at a world position.
 float CloudRealisticDensity(vec3 worldPos, bool detailed) {
-#ifdef VOLUMETRIC_CLOUD_FIELD_OLD
 	return CloudNoiseDensity(
 		worldPos,
 		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
@@ -675,14 +570,6 @@ float CloudRealisticDensity(vec3 worldPos, bool detailed) {
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE,
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST,
 		VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT);
-#else
-	return CloudFieldDensity(
-		worldPos,
-		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
-		detailed,
-		0.0,
-		VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT);
-#endif
 }
 
 // The same, for the shadow, at a fixed two octaves.
@@ -692,7 +579,6 @@ float CloudRealisticDensity(vec3 worldPos, bool detailed) {
 // resolve the finer octaves, and every surface program in the pack pays for this
 // include. Two reads is where the shape stops changing and the cost keeps going.
 float CloudRealisticDensityCoarse(vec3 worldPos) {
-#ifdef VOLUMETRIC_CLOUD_FIELD_OLD
 	return CloudNoiseDensity(
 		worldPos,
 		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
@@ -704,16 +590,6 @@ float CloudRealisticDensityCoarse(vec3 worldPos) {
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE,
 		VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST,
 		VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT);
-#else
-	// The shadow asks for the distribution alone: one read, no distortion, which is
-	// the same trade the volume's coarse path makes (the octave count drops to two).
-	return CloudFieldDensity(
-		worldPos,
-		VOLUMETRIC_CLOUD_REALISTIC_COVERAGE,
-		false,
-		0.0,
-		VOLUMETRIC_CLOUD_REALISTIC_RAIN_SHIFT);
-#endif
 }
 
 // The fantasy field at a world position.
@@ -723,7 +599,6 @@ float CloudRealisticDensityCoarse(vec3 worldPos) {
 // makes this one fantasy is the hard edge and the outline, which are applied by the
 // caller because they are properties of the picture rather than of the field.
 float CloudFantasyDensity(vec3 worldPos, bool detailed) {
-#ifdef VOLUMETRIC_CLOUD_FIELD_OLD
 	return CloudNoiseDensity(
 		worldPos,
 		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
@@ -735,20 +610,11 @@ float CloudFantasyDensity(vec3 worldPos, bool detailed) {
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE,
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST,
 		VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT);
-#else
-	return CloudFieldDensity(
-		worldPos,
-		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
-		detailed,
-		VOLUMETRIC_CLOUD_FANTASY_HARDNESS,
-		VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT);
-#endif
 }
 
 // The fantasy field at two octaves, for the shadow. Same reasoning as the realistic
 // one's: a shadow does not resolve the finer octaves.
 float CloudFantasyDensityCoarse(vec3 worldPos) {
-#ifdef VOLUMETRIC_CLOUD_FIELD_OLD
 	return CloudNoiseDensity(
 		worldPos,
 		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
@@ -760,14 +626,6 @@ float CloudFantasyDensityCoarse(vec3 worldPos) {
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE,
 		VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST,
 		VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT);
-#else
-	return CloudFieldDensity(
-		worldPos,
-		VOLUMETRIC_CLOUD_FANTASY_COVERAGE,
-		false,
-		VOLUMETRIC_CLOUD_FANTASY_HARDNESS,
-		VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT);
-#endif
 }
 
 // ---------------------------------------------------------------------------
