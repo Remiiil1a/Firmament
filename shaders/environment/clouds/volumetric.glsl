@@ -927,8 +927,13 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	// than compared against a value. That is not a style choice: the loader only treats a
 	// name as a boolean option if some shader tests it with #ifdef or #ifndef, and a name
 	// it does not recognise is a row that never appears in the menu.
+	//
+	// NOTE: THE OPTION NOW SELECTS THE BLUE-NOISE VOLUME (v1.1.0 step 1). Bayer8 is
+	// an 8x8 grid, so at this step count its alias is a lattice the eye can find, and
+	// a lattice is exactly what a low-frequency blue mask does not have. `CloudDither`
+	// and its irrational walk stay, unchanged, for the option being off.
 	#ifdef VOLUMETRIC_CLOUD_DITHER
-		float dither = CloudDither(gl_FragCoord.xy, true);
+		float dither = CloudDitherBlue(gl_FragCoord.xy);
 	#else
 		float dither = CloudDither(gl_FragCoord.xy, false);
 	#endif
