@@ -964,21 +964,30 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	float transmittance = 1.0;
 	vec3 scattered = vec3(0.0);
 
-	// ⚠️ EVERY STEP IS JITTERED INSIDE ITSELF, NOT JUST THE RAY'S START (b1007).
+	// ⚠️ ONE PHASE PER PIXEL PER FRAME, APPLIED AS A FRACTION OF EACH STEP (b1008).
 	//
 	// The march used to offset the whole ray once, `tEnter + stepLength * dither`, which is a
-	// RIGID TRANSLATION of the sample sequence: every sample moved by the same absolute
-	// amount, and that amount is a fraction of the FIRST step. The steps then grow, so at a
-	// grazing angle the first is small and the last is an order of magnitude bigger - which
-	// means the samples that carry the banding moved barely at all between frames, and a
-	// temporal filter had nothing there to average. The shells stayed.
+	// RIGID TRANSLATION: the far samples moved by the same absolute amount as the near one,
+	// which is a fraction of the FIRST step and a much smaller fraction of their own. They
+	// barely moved between frames and the shells survived a temporal filter.
 	//
-	// Now each step takes its sample from a position inside itself, so every offset is a
-	// fraction of THAT step. See CLOUD_STEP_STRIDE in lib/cloudDither.glsl.
+	// ⚠️ AND GIVING EVERY STEP ITS OWN PHASE (b1007) WAS WORSE, IN A WAY THE PICTURE SHOWED
+	// AND THE ARITHMETIC EXPLAINS. The gap between two consecutive samples is
+	// `s_i(1 - u_i) + s_(i+1) u_(i+1)`, so with INDEPENDENT phases it runs from zero to
+	// `s_i + s_(i+1)` - 2.06 steps measured on a 5 degree ray from the ground. At that angle a
+	// step is about 1080 blocks and the layer is 1000, so a two-step gap is a hole wider than
+	// the whole layer: those columns read no cloud at all while their neighbours did. The step
+	// sequence is a smooth function of the view angle, so the holes lined up in rows, and
+	// raising the step count could not help - the gap is measured in steps, not in blocks.
 	//
-	// NOTE: WITH VOLUMETRIC_CLOUD_DITHER OFF the stride is still applied but `dither` no
-	// longer changes per frame, so the pattern is static - no flicker, which is what the
-	// option promises. The two paths share this code on purpose.
+	// One phase keeps the reach and restores the spacing. `sample = d_i + s_i * u` gives a gap
+	// between `s_i` and `s_(i+1)`, which is 1.00 to 1.06 steps for this growth, while the
+	// offset is still proportional to the step - so every sample sweeps its own step over the
+	// frame cycle and the far ones move a thousand blocks. Measured by step_geometry.py.
+	//
+	// NOTE: WITH VOLUMETRIC_CLOUD_DITHER OFF `dither` no longer changes per frame, so the
+	// pattern is static - no flicker, which is what the option promises. Both paths share
+	// this code on purpose.
 	float distance = tEnter;
 
 	for (int i = 0; i < steps; i++) {
@@ -996,7 +1005,7 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 			}
 		}
 
-		float phase = fract(dither + float(i) * CLOUD_STEP_STRIDE);
+		float phase = dither;
 		vec3 samplePos = cameraWorldPos + worldDir * (distance + stepLength * phase);
 
 		float density = CloudDensity(samplePos);

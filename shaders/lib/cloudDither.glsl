@@ -76,14 +76,11 @@
 // would do; this one is copied so that the two packs' noise has the same character.
 const float CLOUD_DITHER_STEP = 0.6324555320336759;
 
-// How far the offset walks from one STEP of a ray to the next (b1007).
-//
-// NOTE: THIS IS A DIFFERENT JOB FROM CLOUD_DITHER_STEP ABOVE, which walks the same pixel
-// from frame to frame. This one walks down one ray, from one sample to the next, and the
-// value is the golden ratio rather than sqrt(0.4) because at sixteen steps the question is
-// stratification: `fract(x + i * 0.618...)` puts sixteen phases as far apart as sixteen
-// phases can be, where any other irrational leaves some pairs closer than they need to be.
-const float CLOUD_STEP_STRIDE = 0.6180339887498949;
+// NOTE: A PER-STEP STRIDE LIVED HERE FOR ONE BATCH (b1007) AND IS GONE (b1008). Walking the
+// phase from step to step looks like better stratification, and it is - but it also makes the
+// gap between two consecutive samples vary from zero to two steps, and two steps is wider
+// than the layer at a grazing angle. The march applies ONE phase to every step of a ray
+// instead; see the note beside `phase` in volumetric.glsl.
 
 // The offset, in [0, 1), for this pixel on this frame.
 //
