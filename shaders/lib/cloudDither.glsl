@@ -80,7 +80,7 @@ const float CLOUD_DITHER_STEP = 0.6324555320336759;
 // phase from step to step looks like better stratification, and it is - but it also makes the
 // gap between two consecutive samples vary from zero to two steps, and two steps is wider
 // than the layer at a grazing angle. The march applies ONE phase to every step of a ray
-// instead; see the note beside `phase` in volumetric.glsl.
+// instead; see the note beside `stepPhase` in volumetric.glsl.
 
 // The offset, in [0, 1), for this pixel on this frame.
 //

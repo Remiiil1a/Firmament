@@ -988,6 +988,16 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 	// NOTE: WITH VOLUMETRIC_CLOUD_DITHER OFF `dither` no longer changes per frame, so the
 	// pattern is static - no flicker, which is what the option promises. Both paths share
 	// this code on purpose.
+	//
+	// ⚠️ THE VARIABLE IS `stepPhase` AND NOT `phase`, AND THAT NAME IS THE WHOLE b1007/b1008 STORY.
+	// `phase` is the Henyey-Greenstein phase function, computed once for the ray above. A local
+	// of the same name inside this loop does not fail to compile - it SHADOWS the outer one, so
+	// `cloudLightDirect * phase * powder` quietly multiplied the direct light by a random number
+	// in [0,1) instead of by the phase function. The clouds were being lit by the dither.
+	//
+	// That is the rows of dashes the author photographed, and it is why they survived b1008:
+	// nothing about where the samples were placed was ever wrong, so every measurement of
+	// sample placement agreed with itself while the lighting was a random number.
 	float distance = tEnter;
 
 	for (int i = 0; i < steps; i++) {
@@ -1005,8 +1015,8 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 			}
 		}
 
-		float phase = dither;
-		vec3 samplePos = cameraWorldPos + worldDir * (distance + stepLength * phase);
+		float stepPhase = dither;
+		vec3 samplePos = cameraWorldPos + worldDir * (distance + stepLength * stepPhase);
 
 		float density = CloudDensity(samplePos);
 
