@@ -30,12 +30,10 @@
 // feature point - has exactly that shape. Using it to dilate Perlin gives a field
 // that is both connected and lobed, which is what a cumulus is.
 //
-// NOTE: THE FILE IS DECLARED IN shaders.properties, three times, for the three
-// stages the cloud is reachable from - `deferred` where the march runs, `gbuffers`
-// where the surface programs include the cloud shadow, and `composite` where the
-// screen-space shadow runs. Iris does not deduplicate custom textures, so the
-// megabyte is held three times; that is the cost of the shadow reading the same
-// field as the cloud it belongs to.
+// NOTE: THE FILE IS DECLARED IN shaders.properties ONCE, FOR `deferred` (b1010). It used to be
+// three times - `gbuffers` and `composite` were there for the screen-space cloud shadow, which
+// b877 deleted along with the programs that read this volume. `deferred.fsh` is the only root
+// program that reaches this file, checked by walking the include chain.
 #ifndef CLOUD_TEXTURE_INCLUDED
 #define CLOUD_TEXTURE_INCLUDED
 
