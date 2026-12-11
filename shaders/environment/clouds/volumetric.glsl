@@ -805,7 +805,7 @@ float NoiseCloudLightTransmittance(vec3 worldPos, vec3 lightWorld, int steps) {
 //
 // One march for both styles: they differ in the field (cloud_density.glsl) and in
 // what is done with the result, not in how the ray is walked.
-vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
+vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView, int stepsOverride) {
 	if (!CloudDimension()) {
 		return vec4(0.0);
 	}
@@ -888,6 +888,19 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 		int steps = VOLUMETRIC_CLOUD_FANTASY_STEPS;
 		int lightSteps = VOLUMETRIC_CLOUD_FANTASY_LIGHT_STEPS;
 	#endif
+
+	// NOTE: A CALLER MAY OVERRIDE THE VIEW COUNT, which is how the panorama gets its own
+	// (see CloudPanoramaSteps). 0 means "use the option", and that is what the screen passes,
+	// so the screen's march is untouched.
+	//
+	// ⚠️ THE LIGHT COUNT IS NOT OVERRIDDEN, AND THAT IS DELIBERATE. Its reach is not linear in
+	// its count: the light march starts at a tenth of the layer and grows by 1.8 a step, so six
+	// steps reach 413% of the layer while three reach 60%. Halving it would truncate the sun path,
+	// understate tau and leave a cloud that is brighter and flatter than the one overhead - which
+	// is exactly what a reflection must not do, because it is compared against the sky beside it.
+	if (stepsOverride > 0) {
+		steps = stepsOverride;
+	}
 
 	// ⚠️ THE STEP GROWS WITH DISTANCE, AND THE COUNT IS A CAP (batch 857).
 	//
@@ -1131,12 +1144,31 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
 
 #endif /* CLOUD_STYLE_NOISE */
 
+// The panorama's own view count: half the style's, floored so a low-tier preset cannot drive it
+// to something absurd. The panorama is read by rough water and glass reflections at 512x256, where
+// the samples the screen spends are invisible - it is the same march, asked for fewer samples.
+//
+// NOTE: THE STYLE TEST IS THE SAME ONE NoiseClouds MAKES, so the panorama halves whichever count
+// the selected style actually marches. NOTE: ONLY THE VIEW COUNT. See the note on the override.
+int CloudPanoramaSteps() {
+	#if VOLUMETRIC_CLOUD_STYLE == 2
+		int steps = VOLUMETRIC_CLOUD_REALISTIC_STEPS;
+	#else
+		int steps = VOLUMETRIC_CLOUD_FANTASY_STEPS;
+	#endif
+
+	// Four view samples still resolve the layer; below that the reflection stops having a
+	// silhouette at all.
+	return max(steps / 2, 4);
+}
+
 // The layer, in whichever style is selected.
 //
-// This is the only entry point the deferred pass calls.
-vec4 VolumetricClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView) {
+// This is the only entry point the deferred pass calls. The int is an override:
+// 0 keeps the style's own option, which is what the screen passes.
+vec4 VolumetricClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView, int stepsOverride) {
 	#if defined(CLOUD_STYLE_NOISE)
-		return NoiseClouds(worldDir, cameraWorldPos, lightView);
+		return NoiseClouds(worldDir, cameraWorldPos, lightView, stepsOverride);
 	#else
 		return BlockyClouds(worldDir, cameraWorldPos, lightView);
 	#endif

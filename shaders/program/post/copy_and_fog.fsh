@@ -533,7 +533,10 @@ void main() {
 		}
 
 		if (cloudInFront) {
-			vec4 cloud = VolumetricClouds(cloudRay, cameraPosition, shadowLightPosition);
+			// 0 keeps the style's own step count here: the screen march is
+			// unchanged, and only the panorama asks for its own.
+			vec4 cloud = VolumetricClouds(
+				cloudRay, cameraPosition, shadowLightPosition, 0);
 			scene = mix(scene, cloud.rgb, cloud.a);
 		}
 	#endif
@@ -712,8 +715,13 @@ void main() {
 				(vec2(cloudPanoramaTexel) + 0.5)
 					/ vec2(CLOUD_PANORAMA_WIDTH, CLOUD_PANORAMA_HEIGHT));
 
+			// The panorama is read by rough water and glass reflections at
+			// 512x256, so it marches at half the screen's VIEW count - see
+			// CloudPanoramaSteps. Only the view count: the light march's reach is
+			// exponential in its count and halving it would mis-shade the cloud.
 			gl_FragData[3] = VolumetricClouds(
-				cloudPanoramaRay, cameraPosition, shadowLightPosition);
+				cloudPanoramaRay, cameraPosition, shadowLightPosition,
+				CloudPanoramaSteps());
 		} else {
 			gl_FragData[3] = vec4(0.0);
 		}
