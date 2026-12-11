@@ -128,7 +128,7 @@ void main() {
 	// buffer holding last frame's value.
 	gl_FragData[0] = vec4(0.0);
 
-	#if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_MARCH_AVAILABLE) && defined(CLOUD_STYLE_NOISE)
+	#if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_MARCH_AVAILABLE)
 		if (CloudDimension()) {
 			// The scene's depth is full resolution and this pass is not, so one
 			// fragment stands for a square of scene texels rather than for one. The

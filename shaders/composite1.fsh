@@ -692,6 +692,47 @@ vec3 HistorySample(vec2 coord) {
 // CloudUpsample, below.
 uniform sampler2D colortex15;
 
+// The layer's geometry, for the one test the upsample cannot make: whether the layer is in
+// front of this pixel's surface. `/environment/clouds/cloud_shape.glsl` is self-contained -
+// options, the layer's heights, and CloudShellSpan - and declares no uniform at all, which is
+// why it can be included by a pass that has none of the march's machinery.
+#include "/environment/clouds/cloud_shape.glsl"
+
+// The world direction of this pixel's ray, turned out of view space with the INVERSE model
+// view. The deferred pass uses the transpose of the forward matrix, which is the same rotation
+// only while the matrix is orthonormal - and view bobbing makes it affine (PROGRESS 5.1).
+vec3 CloudPixelWorldDir(vec2 screenUv) {
+	vec4 viewPosH = gbufferProjectionInverse
+		* vec4(screenUv * 2.0 - 1.0, 1.0, 1.0);
+
+	return mat3(gbufferModelViewInverse) * normalize(viewPosH.xyz / viewPosH.w);
+}
+
+// Whether the layer stands between the eye and whatever this pixel holds.
+//
+// ⚠️ THIS IS THE TEST THE DEFERRED PASS USED TO MAKE (b1015 deleted it from there, and this
+// puts it back where the silhouette is). The upsample's depth weight cannot do this job: it
+// compares the depth of a tap against the depth of the centre pixel, so a terrain pixel and a
+// cloud texel whose centre is also terrain agree perfectly and the cloud is painted onto the
+// land - a one-to-three pixel rim along the near side of every ridge, trunk and chunk edge.
+bool CloudLayerInFront(vec3 worldDir, float sceneDistance) {
+	if (abs(worldDir.y) < 1.0e-4) {
+		return false;
+	}
+
+	vec3 shellOrigin = vec3(0.0, CLOUD_PLANET_RADIUS + cameraPosition.y, 0.0);
+	vec3 shellDir = vec3(length(worldDir.xz), worldDir.y, 0.0);
+
+	float enter = 0.0;
+	float exit = 0.0;
+
+	if (!CloudShellSpan(shellOrigin, shellDir, enter, exit)) {
+		return false;
+	}
+
+	return enter > 0.0 && enter < sceneDistance;
+}
+
 // How fast the upscale's depth weight gives up on a tap, per unit of scene depth.
 //
 // ⚠️ A TUNED NUMBER, NOT A DERIVED ONE. The two depths compared here are the
@@ -738,7 +779,11 @@ vec4 CloudUpsample(vec2 fragCoord, float sceneDepthHere) {
 	vec2 cloudScale = vec2(cloudSize) / vec2(viewWidth, viewHeight);
 	vec2 screenScale = 1.0 / cloudScale;
 
-	vec2 uv = (fragCoord + 0.5) * cloudScale - 0.5;
+	// NOTE: NO `+ 0.5` ON `fragCoord` (b1016). `gl_FragCoord` is already at a pixel's
+	// centre, so adding another half texel put every tap half a texel out: at full
+	// resolution the four-tap blend became a half-pixel-shifted 2x2 average instead of
+	// the passthrough it has to be.
+	vec2 uv = fragCoord * cloudScale - 0.5;
 	ivec2 corner = ivec2(floor(uv));
 	vec2 within = fract(uv);
 
@@ -813,9 +858,19 @@ void main() {
 	// strength, and the layer would look like noise rather than like cloud.
 	//
 	// Premultiplied, because CloudUpsample returns its taps in that form.
-	vec4 cloudLayer = CloudUpsample(
-		gl_FragCoord.xy, texelFetch(depthtex1, pixel, 0).r);
-	current = current * (1.0 - cloudLayer.a) + cloudLayer.rgb;
+	float sceneDepthHere = texelFetch(depthtex1, pixel, 0).r;
+	vec4 cloudLayer = CloudUpsample(gl_FragCoord.xy, sceneDepthHere);
+
+	// NOTE: THE EXACT TEST GATES THE COMPOSITE (b1016), and the upsample only supplies the
+	// smooth edge inside the region it admits. See CloudLayerInFront for why the weight
+	// cannot stand in for it.
+	vec3 cloudWorldDir = CloudPixelWorldDir(
+		gl_FragCoord.xy / vec2(viewWidth, viewHeight));
+
+	if (CloudLayerInFront(
+		cloudWorldDir, FogViewDistance(pixel, sceneDepthHere))) {
+		current = current * (1.0 - cloudLayer.a) + cloudLayer.rgb;
+	}
 
 	// Kept as it arrived, for the debug view below: the repair further down would
 	// otherwise hide exactly what that view exists to show - and since batch 664
