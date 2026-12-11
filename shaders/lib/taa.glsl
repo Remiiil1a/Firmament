@@ -120,7 +120,9 @@
 // going dark and bright as the camera moves. The mechanism is in the resolve:
 // `current` carries no reflection and `history` does, so the previous frame's
 // reflection enters the picture at exactly this weight. `stillness` then drops the
-// weight by up to 30% when the camera moves, so the reflection's share of the
+// weight when the camera moves - by up to 30% until batch 1018, and by up to 8%
+// since, because that batch put a pixel scale in the term (the note beside the
+// resolve in composite1.fsh has the arithmetic) - so the reflection's share of the
 // picture drops by that much and comes back when the camera stops.
 //
 // A short history shrinks that swing in proportion - at 0.125 the previous frame

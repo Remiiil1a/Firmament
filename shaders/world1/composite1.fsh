@@ -1732,12 +1732,30 @@ void main() {
 	// reduction where the picture is holding still and drops back to a short
 	// history where it is not.
 	//
-	// So TAA_STRENGTH is the weight for a pixel that did not move at all, and
-	// what multiplies it is not bounded below by 0.7. The mix() runs downward
-	// towards 0.7 as stillness falls, and stillness is exp(-|velocity|^2), so
-	// one pixel of motion already scores 0.37 - about a third of the option.
-	float stillness = exp(-dot(velocity, velocity));
-	float historyWeight = TAA_STRENGTH * mix(0.7, 1.0, stillness);
+	// ⚠️ BATCH 1018: THE TERM IS IN PIXELS PER FRAME, AND THE OLD NUMBERS MADE IT A
+	// FRAME-RATE SWITCH. `velocity` is pixels per frame, and exp(-|v|^2) is already
+	// 0.368 at ONE pixel - so a pixel of motion took the weight from 0.85 to 0.69
+	// and leaked 31% of each frame's sub-pixel jitter instead of 15%; at two pixels
+	// it hit the 0.7 floor and leaked 40%. Two pixels per frame is the same walking
+	// speed at 30 fps that one pixel is at 60, so the low frame rate paid the floor
+	// - and that is the author's report that the whole picture shimmers more, the
+	// lower the frame rate. Measured on an edge (taa_jitter_model_1018.py): 0.058 px
+	// of per-frame wobble standing still, 0.096 at 1 px/frame, 0.118 at 2, against a
+	// visibility threshold near 0.05.
+	//
+	// Both reference packs keep the blend factor constant in motion - Bliss 0.125,
+	// Vibroscat 0.10 - and spend their ghosting budget on the variance clamp rather
+	// than on the history weight. This is that shape: the weight barely moves, and
+	// the clamp above is what rejects history that does not belong.
+	//
+	// So the pixel scale is in the expression: 8 px/frame is where the weight starts
+	// to fall, which is past a walk and into a sprint, and the floor moved from 0.7
+	// to 0.92 - a leak of 15% -> at most 21.4% at full-blown motion, against 40%
+	// before. Revert: TAA_MOTION_SCALE 1.0 and 0.92 -> 0.7 restores b1017 exactly.
+	const float TAA_MOTION_SCALE = 8.0;
+	float stillness = exp(-dot(velocity, velocity)
+		/ (TAA_MOTION_SCALE * TAA_MOTION_SCALE));
+	float historyWeight = TAA_STRENGTH * mix(0.92, 1.0, stillness);
 
 	// The weight is checked before it is used, and this is the last place in
 	// this pass where a value that is not a number can still get in.
