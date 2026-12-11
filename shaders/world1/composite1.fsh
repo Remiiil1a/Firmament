@@ -142,6 +142,13 @@ uniform sampler2D depthtex0;
 // it.
 #ifdef DISTANT_HORIZONS
 	uniform sampler2D dhDepthTex0;
+
+	// The mod's own projection, for the one thing this pass needs from it: the
+	// distance to the terrain it drew. Iris registers dhProjectionInverse as a
+	// per-frame uniform for EVERY program (MatrixUniforms.addDHMatrix), and the two
+	// other programs that measure a DH distance - copy_and_fog and cloud_march -
+	// declare it the same way.
+	uniform mat4 dhProjectionInverse;
 #endif
 
 // The volumetric fog, which this pass composites into the frame in front of the
@@ -713,6 +720,58 @@ vec3 CloudPixelWorldDir(vec2 screenUv) {
 	return mat3(gbufferModelViewInverse) * normalize(viewPosH.xyz / viewPosH.w);
 }
 
+// Where the nearest surface at this pixel is, in blocks, and whether there is one.
+//
+// ⚠️ THIS IS NOT FogViewDistance, AND THE OVERLAP OF ONE LINE IS THE WHOLE OF
+// BATCH 1017. FogViewDistance is built for the UPSAMPLE's tap weights: both numbers a
+// weight subtracts are of its kind, and it ends in a ceiling so that difference can
+// never be Inf - Inf. That ceiling is right there and wrong here, twice:
+//
+//   THE SKY READS EXACTLY THE CEILING. FogViewDistance answers 1.0e4 for a pixel with
+//   no surface, because the far plane "is not a place with a distance" - and the gate
+//   then asked `enter < 1e4` of a ray that enters the layer 96,448 blocks away on the
+//   horizon. Every ray below 4.14 degrees of elevation failed it, so the layer was not
+//   composited there at all: a horizon-parallel hard edge, at a distance no fade
+//   option can move. Measured by _team_bfog/d3_gate_1017.py.
+//
+//   REAL GEOMETRY PAST TEN THOUSAND BLOCKS READS AS IF IT WERE AT TEN. Distant
+//   Horizons draws terrain out there and this file's note on dhDepthTex0 says the
+//   mod's depth is the only place it exists - so the gate compared the layer against
+//   the sky instead of against that terrain. That is b802's "clouds are always drawn
+//   on top of the distant terrain" arriving from the other side.
+//
+// So the honest number: uncapped, from whichever buffer holds the nearest surface, and
+// a separate answer for "nothing here" - because that is not a distance, and the two
+// cases are not the same question. Same arithmetic as the deferred pass had before
+// b1015 deleted it.
+bool CloudSceneDistance(ivec2 pixel, out float sceneDistance) {
+	sceneDistance = 1.0e30;
+
+	vec2 ndc = vec2(pixel) * 2.0 / vec2(viewWidth, viewHeight) - 1.0;
+
+	float depth = texelFetch(depthtex1, pixel, 0).r;
+	if (depth < 1.0) {
+		vec4 viewPosH = gbufferProjectionInverse
+			* vec4(ndc, depth * 2.0 - 1.0, 1.0);
+		sceneDistance = length(viewPosH.xyz / viewPosH.w);
+	}
+
+	// dhDepthTex0 is the one WITH translucents - the pair of depthtex0 rather than of
+	// depthtex1 - and this file already makes that choice for the End's sky. What is
+	// wanted here is the nearest thing at the pixel, whatever drew it.
+	#ifdef DISTANT_HORIZONS
+		float dhDepth = texelFetch(dhDepthTex0, pixel, 0).r;
+		if (dhDepth < 1.0) {
+			vec4 dhViewPosH = dhProjectionInverse
+				* vec4(ndc, dhDepth * 2.0 - 1.0, 1.0);
+			sceneDistance = min(
+				sceneDistance, length(dhViewPosH.xyz / dhViewPosH.w));
+		}
+	#endif
+
+	return sceneDistance < 1.0e30;
+}
+
 // Whether the layer stands between the eye and whatever this pixel holds.
 //
 // ⚠️ THIS IS THE TEST THE DEFERRED PASS USED TO MAKE (b1015 deleted it from there, and this
@@ -720,7 +779,11 @@ vec3 CloudPixelWorldDir(vec2 screenUv) {
 // compares the depth of a tap against the depth of the centre pixel, so a terrain pixel and a
 // cloud texel whose centre is also terrain agree perfectly and the cloud is painted onto the
 // land - a one-to-three pixel rim along the near side of every ridge, trunk and chunk edge.
-bool CloudLayerInFront(vec3 worldDir, float sceneDistance) {
+//
+// `sceneDistance` comes from CloudSceneDistance above and is only meaningful when
+// `sceneIsSky` is false: a pixel with no surface has no distance to compare against,
+// and comparing one anyway is what b1015's version of this function did (b1017).
+bool CloudLayerInFront(vec3 worldDir, float sceneDistance, bool sceneIsSky) {
 	if (abs(worldDir.y) < 1.0e-4) {
 		return false;
 	}
@@ -735,6 +798,25 @@ bool CloudLayerInFront(vec3 worldDir, float sceneDistance) {
 		return false;
 	}
 
+	// ⚠️ A PIXEL WITH NOTHING IN IT IS NOT COMPARED TO A DISTANCE AT ALL (b1017).
+	//
+	// This is the line b1015 deleted: the deferred pass had `bool cloudInFront =
+	// skyPixel;` and asked the shell only whether the ray met it. The distance test
+	// exists to answer "is the layer in front of this surface", and a pixel with no
+	// surface has no such question - the layer is in front of the far plane by
+	// construction. Asking it anyway is what put the one-ten-thousand cap into the
+	// picture, as a fixed elevation instead of a fade.
+	if (sceneIsSky) {
+		return true;
+	}
+
+	// NOTE: `enter > 0.0` IS KEPT AS IT WAS, and what it does when the camera is INSIDE
+	// the shell is worth writing down: CloudShellSpan answers a ZERO entry there, so the
+	// test refuses the composite and the layer disappears from the screen while the
+	// player is inside it. That is not this batch's regression - the deferred pass had
+	// the same `> 0.0` before b1015 - so it is recorded in PROGRESS.md section 7 rather
+	// than changed here, where it would ride along with a fix the author has to be able
+	// to attribute on its own.
 	return enter > 0.0 && enter < sceneDistance;
 }
 
@@ -872,8 +954,14 @@ void main() {
 	vec3 cloudWorldDir = CloudPixelWorldDir(
 		gl_FragCoord.xy / vec2(viewWidth, viewHeight));
 
-	if (CloudLayerInFront(
-		cloudWorldDir, FogViewDistance(pixel, sceneDepthHere))) {
+	// ⚠️ AND IT ASKS A DIFFERENT QUESTION THAN IT DID IN b1016 (b1017): the distance
+	// it compares against is now the honest one from CloudSceneDistance, and a pixel
+	// with no surface is admitted on the shell hit alone. FogViewDistance stays where
+	// it belongs - in the upsample's tap weights above.
+	float sceneDistanceHere = 0.0;
+	bool sceneIsSky = !CloudSceneDistance(pixel, sceneDistanceHere);
+
+	if (CloudLayerInFront(cloudWorldDir, sceneDistanceHere, sceneIsSky)) {
 		current = current * (1.0 - cloudLayer.a) + cloudLayer.rgb;
 	}
 
