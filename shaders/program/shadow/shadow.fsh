@@ -35,8 +35,8 @@ const int shadowcolor0Format = R16_SNORM;
 //
 // What the table exposes to this program is STAINED_GLASS and, under
 // COLORED_SHADOWS_PORTAL, NETHER_PORTAL. The option itself is a bare #define in
-// that file, which is what makes it a switch - the rule is written down at the
-// top of /lib/smaa.glsl.
+// that file, which is what makes it a switch - the rule is written down beside
+// the #ifdef in /environment/clouds/volumetric.glsl.
 #include "/environment/materialIDs.glsl"
 
 // The palette the flood fill's filter voxels are coloured from, and the option

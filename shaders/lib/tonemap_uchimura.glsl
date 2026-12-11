@@ -94,11 +94,10 @@ vec3 uchimura(vec3 x, float P, float a, float m, float l, float c, float b) {
 
 // The same curve with this pack's own constants, and the only caller of
 // uchimura() in this file - uchimura() is not referenced anywhere else in the
-// pack. UchimuraTonemap itself is called from exactly two places: DisplayValue
-// in composite4.fsh, whose argument is clamped to [0.0, 1.0e18] before this
-// sees it, and postprocessing.fsh, which does not clamp and relies on colortex0
-// being an unsigned format so that its texels cannot be negative. The curve
-// needs a non-negative input: its toe is a pow().
+// pack. UchimuraTonemap itself is called from exactly one place:
+// postprocessing.fsh, which does not clamp and relies on colortex0 being an
+// unsigned format so that its texels cannot be negative. The curve needs a
+// non-negative input: its toe is a pow().
 //
 // At these values the pieces simplify more than the general form suggests.
 // With a = 1.0 two of the named constants collapse: L0 comes out at 0.0, so

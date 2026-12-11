@@ -60,11 +60,10 @@ const int colortex12Format = RGBA16F;
 
 #include "/lib/bloom.glsl"
 
-// colortex12 takes RENDERTARGETS rather than DRAWBUFFERS for the reason spelled
-// out at length in composite4.fsh: DRAWBUFFERS cannot name a buffer above nine,
-// and this is where its declaration lives because this is the first pass that
-// writes it. composite8 declares colortex13 and composite9 declares colortex14
-// in the same way.
+// colortex12 takes RENDERTARGETS rather than DRAWBUFFERS: DRAWBUFFERS cannot
+// name a buffer above nine, and this is where its declaration lives because
+// this is the first pass that writes it. composite8 declares colortex13 and
+// composite9 declares colortex14 in the same way.
 /* RENDERTARGETS: 12 */
 
 layout(location = 0) out vec4 bloomTight;

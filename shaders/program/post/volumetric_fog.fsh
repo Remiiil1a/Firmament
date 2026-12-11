@@ -295,7 +295,7 @@ const bool colortex1Clear = false;
 
 // colortex1 can be named by DRAWBUFFERS, which reaches as far as nine - so this
 // pass keeps the older directive and matches the rest of the pack, unlike the
-// SMAA and bloom passes which have to reach past it.
+// bloom passes which have to reach past it.
 /* DRAWBUFFERS:1 */
 
 layout(location = 0) out vec4 fogScatter;

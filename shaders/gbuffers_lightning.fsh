@@ -41,7 +41,7 @@
 // WHY ADDITIVE, AND WHERE. `blend.gbuffers_lightning=ONE ONE` in shaders.properties makes this an
 // additive write into colortex0 - the opaque scene - so the bolt adds light instead of replacing
 // pixels. Being part of the opaque stage means the translucents blend over it afterwards (water and
-// glass darken the bolt correctly), and that it reaches TAA, SMAA and the bloom chain downstream:
+// glass darken the bolt correctly), and that it reaches TAA and the bloom chain downstream:
 // the bloom is rebuilt from colortex0, so the glow blooms with no wiring of its own.
 //
 // THE LOOK. The vertex alpha is the tube's own mask (about 0.3 in vanilla), so it is used as a

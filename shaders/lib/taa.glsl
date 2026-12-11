@@ -72,18 +72,19 @@
 // its dither. Removing the pass means keeping that write, and a mistake there
 // breaks something else entirely.
 //
-// **Anti-aliasing does not need it.** SMAA is the supported answer and is on the
-// effect menu; what is lost by leaving this off is the temporal averaging of the
-// dither, so the effects that dither - the godrays, and the sky's own dither -
-// keep their noise. See the recorded note at BATCH_LOG.md 163.
+// **Anti-aliasing does need it.** It is the pack's only anti-aliasing: the
+// jitter is what turns an edge into a gradient over frames, so with this off
+// nothing smooths an edge, and what is lost is the temporal averaging of the
+// dither - the godrays and the sky's own dither keep their noise. See the
+// recorded note at BATCH_LOG.md 163.
 //
 // The two numbers are frozen. TAA_ON was 1 before a second mode existed at all,
 // and Iris keeps the value an option was set to, so renumbering it would silently
 // change what an existing configuration means.
 //
 // On by default since the v1.0.0 presets: the factory default is the Medium
-// tier, which is defined as this pack's own defaults with SMAA off and this on.
-// See the FIRMAMENT_* profiles in shaders.properties.
+// tier, which is defined as this pack's own defaults with this on.
+// See the profiles in shaders.properties.
 #define TAA
 
 // How much of the accumulated history each frame keeps, for a pixel that did not

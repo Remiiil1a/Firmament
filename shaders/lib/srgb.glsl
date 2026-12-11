@@ -24,8 +24,8 @@
 // The input is a value in 0 to 1, not a byte: SrgbToLinear(1.0) is 1.0 and
 // SrgbToLinear(0.0) is 0.0. Nothing here clamps, and a negative input to pow()
 // is undefined in GLSL, so a caller with a value that could be negative has to
-// clamp it first - see the note in DisplayValue in composite4.fsh for what that
-// cost before it was clamped.
+// clamp it first - see BATCH_LOG.md 139 for what that cost before it was
+// clamped.
 //
 // The vec4 overloads convert rgb and pass alpha through untouched, which is what
 // lets them be used on a colour straight out of a texture fetch.
