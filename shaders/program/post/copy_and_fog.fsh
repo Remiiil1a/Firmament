@@ -161,7 +161,8 @@ uniform vec2 windowToNdc;
 
 // Where the camera is in the world. The cloud layer is a place rather than a
 // direction - it sits at a height, and the camera has to be located against it -
-// and this is the pass that draws it.
+// and this pass still marches it for the reflection panorama at the bottom of
+// main(). The screen layer moved to /program/post/cloud_march.fsh in batch 1015.
 uniform vec3 cameraPosition;
 
 // The direction of the light that casts shadows, straight from the shader mod
@@ -181,8 +182,10 @@ uniform vec3 shadowLightPosition;
 #endif
 
 // VolumetricClouds(...), the pack's own cloud layer. See
-// /environment/clouds/volumetric.glsl for what it is, why it is drawn here rather
-// than with the sky, and what it costs.
+// /environment/clouds/volumetric.glsl for what it is, why it is a march of its own
+// rather than part of the sky, and what it costs. Since batch 1015 this file asks
+// it one question - the reflection panorama below; the screen layer is marched by
+// /program/post/cloud_march.fsh.
 //
 // Included here rather than with the includes above, because the layer reads the
 // camera's position, the camera's matrix and the light direction, and those are
@@ -247,8 +250,11 @@ vec3 ApplyFog(
 	// Project back to view space from the fragment coordinates
 	vec3 viewPos = ViewPosFromDepth(inverseProjection, fragCoord.z);
 
-	// Into world axes through the matrix the geometry was drawn with, for the
-	// reason given where the cloud layer's ray is turned the same way, below.
+	// Into world axes through the matrix the geometry was drawn with rather than
+	// through its inverse: the two agree except for the inverse's own error while
+	// the view is bobbing, and that error is enough to make a position built this
+	// way visibly shift. The cloud march in /program/post/cloud_march.fsh turns its
+	// ray the same way, for the same reason.
 	mat3 viewRotation = mat3(gbufferModelView);
 	vec3 cameraRelativePos = vec3(
 		dot(viewPos, viewRotation * vec3(1.0, 0.0, 0.0)),
@@ -345,11 +351,10 @@ void main() {
 
 	if (unwrittenPixel) {
 		// The far plane through the inverse projection is a direction rather than
-		// a point, and it is turned into the world's axes the same way the cloud
-		// layer's ray and the fog's own position are, for the reason given at
-		// those two places: the matrix the geometry was drawn with is not quite
-		// the inverse of the one the camera is described by while the view is
-		// bobbing.
+		// a point, and it is turned into the world's axes the same way the fog's own
+		// position above is, for the reason given there: the matrix the geometry was
+		// drawn with is not quite the inverse of the one the camera is described by
+		// while the view is bobbing.
 		vec3 viewPosAtFar = ViewPosFromDepth(gbufferProjectionInverse, 1.0);
 		mat3 viewRotation = mat3(gbufferModelView);
 		vec3 worldDir = normalize(vec3(
@@ -389,157 +394,20 @@ void main() {
 
 	vec3 scene = background;
 
-	#if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_MARCH_AVAILABLE)
-		// The cloud layer belongs to the sky and to nothing else, and a pixel the
-		// depth buffer says has nothing in front of it is exactly a sky pixel.
-		//
-		// This is the only place it can be drawn: it needs a direction and a
-		// camera position rather than a surface, and it needs the depth buffer to
-		// be finished, so that it can both be occluded by the terrain and shadow
-		// the terrain - the surface programs do the second half of that from
-		// BlockyCloudTransmittance.
-		bool skyPixel = depth >= 1.0;
-
-		// Distant terrain's depth, read once for the two tests below that need it.
-		//
-		// 1.0 is the far plane, which is what this holds when the mod is not
-		// drawing anything at the pixel - and also what it holds everywhere when
-		// the mod is not installed, since the branch that reads it is compiled
-		// out and the initialiser is all that is left.
-		float dhDepth = 1.0;
-
-		#ifdef DISTANT_HORIZONS
-			// Distant terrain is drawn into this buffer but writes its depth to a
-			// texture of its own, so the test above does not see it: without this
-			// the layer would be drawn over terrain that is in front of it.
-			dhDepth = texelFetch(dhDepthTex0, ivec2(gl_FragCoord), 0).r;
-			skyPixel = skyPixel && dhDepth >= 1.0;
-		#endif
-
-		// The ray, turned from view space into world axes the same way the
-		// surface programs turn their positions: by dotting it against the
-		// world's axes taken from the matrix the geometry was drawn with,
-		// rather than through that matrix's inverse. The two agree except for
-		// the inverse's own error while the view is bobbing, and that error is
-		// enough to make a cloud layer visibly shift - subtly in the sky, and
-		// plainly in the hard-edged shadow it casts on the ground.
-		vec3 cloudViewRay = normalize(
-			ViewPosFromDepth(gbufferProjectionInverse, 1.0));
-		mat3 viewRotation = mat3(gbufferModelView);
-		vec3 cloudRay = vec3(
-			dot(cloudViewRay, viewRotation * vec3(1.0, 0.0, 0.0)),
-			dot(cloudViewRay, viewRotation * vec3(0.0, 1.0, 0.0)),
-			dot(cloudViewRay, viewRotation * vec3(0.0, 0.0, 1.0)));
-
-		// Whether the layer is in front of whatever this pixel holds, which is
-		// not the same question as whether this pixel is sky.
-		//
-		// Flown above the clouds, every pixel the layer covers has terrain behind
-		// it and there is no sky left to draw the layer on, which is why the
-		// clouds used to disappear up there. The layer is measured against the
-		// scene instead: how far along this ray it sits, against how far away the
-		// scene at this pixel is. Both directions are the same expression - a ray
-		// going up and a ray going down reach the layer at a positive distance,
-		// because the sign of the height difference and the sign of the ray's
-		// vertical component are the same.
-		bool cloudInFront = skyPixel;
-
-		if (!cloudInFront && abs(cloudRay.y) > 1.0e-4) {
-			// ⚠️ THE LAYER'S DISTANCE IS MEASURED THE WAY THE LAYER IS DRAWN
-			// (batch 855). This used to be `(CloudLayerBottom() - cameraPosition.y)
-			// / cloudRay.y`, which is where the ray crosses a horizontal PLANE -
-			// and the noise styles no longer draw a plane, they draw a shell. The
-			// two agree to within a percent above five degrees of elevation and
-			// disagree by a quarter at one degree, which is exactly the band where
-			// the layer is faintest and the occlusion test decides whether it is
-			// drawn at all.
-			//
-			// NOTE: The blocky style still draws a slab, and for it the shell's
-			// entry is the same number to within the curvature over twelve blocks -
-			// which is nothing. So one expression serves both, and it is the one
-			// the march itself uses.
-			float layerDistance = 0.0;
-			float layerExit = 0.0;
-
-			vec3 shellOrigin = vec3(
-				0.0, CLOUD_PLANET_RADIUS + cameraPosition.y, 0.0);
-			vec3 shellDir = vec3(length(cloudRay.xz), cloudRay.y, 0.0);
-
-			if (!CloudShellSpan(shellOrigin, shellDir, layerDistance, layerExit)) {
-				layerDistance = -1.0;
-			}
-
-			// BATCH 802: THE SCENE'S DISTANCE IS MEASURED AGAINST WHICHEVER DEPTH
-			// BUFFER ACTUALLY HOLDS THE SCENE HERE.
-			//
-			// This read depthtex1 alone, and distant terrain is not in it: the mod
-			// keeps its depth in dhDepthTex0, so at every pixel it covers this
-			// compared the layer against the far plane. The far plane is further
-			// than the layer, so the layer was judged to be in front and drawn
-			// over the distant terrain - which is the author's report that the
-			// clouds are always drawn on top of it.
-			//
-			// The two buffers are not interchangeable and neither is a fallback
-			// for the other: each holds the nearest surface of the geometry its
-			// own renderer drew, and a pixel can have either, both or neither.
-			// What is wanted is the nearest of the two, so both are measured and
-			// the smaller distance wins. A pixel with nothing in either is the far
-			// plane in both, and the skyPixel test above has already taken it.
-			//
-			// dhDepthTex0 rather than dhDepthTex1, although the buffer it is paired
-			// with here is depthtex1 and that one is the opaque-only pair. The
-			// reason is where this pass sits rather than what the two textures
-			// mean: this is the DEFERRED stage, which runs after the mod's opaque
-			// pass and before its translucent one (dh_water.fsh defines
-			// AFTER_DEFERRED), so at this moment dhDepthTex0 holds only the mod's
-			// OPAQUE geometry and the two are the same picture. Either name would
-			// read correctly today; this one is chosen because it is the pair that
-			// stays correct if this test is ever moved later in the frame, where
-			// the translucent half would be in the buffer and the opaque one would
-			// not.
-			//
-			// The distant one is measured through its own projection, because the
-			// mod's near and far planes are not the game's - the same reason
-			// ViewPosFromDepth takes the matrix as an argument rather than
-			// assuming one.
-			//
-			// Each buffer is only measured where it holds something, and the
-			// starting value is "nothing in front" rather than a distance read
-			// from the far plane. That is not tidiness: the far plane is where
-			// the inverse projection's w collapses, so asking it for a position
-			// is a division by zero - and this branch is now reached at exactly
-			// the pixels where the game's own buffer holds the far plane and the
-			// mod's holds terrain, which is the case that used to be impossible
-			// here. A distance that is not a number would fail the comparison
-			// below and take the layer out of the picture instead of putting it
-			// behind the terrain, which is a different bug with the same cause.
-			float sceneDistance = 1.0e30;
-
-			if (depth < 1.0) {
-				sceneDistance = length(
-					ViewPosFromDepth(gbufferProjectionInverse, depth));
-			}
-
-			#ifdef DISTANT_HORIZONS
-				if (dhDepth < 1.0) {
-					sceneDistance = min(
-						sceneDistance,
-						length(ViewPosFromDepth(dhProjectionInverse, dhDepth)));
-				}
-			#endif
-
-			cloudInFront = layerDistance > 0.0
-				&& layerDistance < sceneDistance;
-		}
-
-		if (cloudInFront) {
-			// 0 keeps the style's own step count here: the screen march is
-			// unchanged, and only the panorama asks for its own.
-			vec4 cloud = VolumetricClouds(
-				cloudRay, cameraPosition, shadowLightPosition, 0);
-			scene = mix(scene, cloud.rgb, cloud.a);
-		}
-	#endif
+	// ⚠️ THE CLOUD LAYER IS NO LONGER DRAWN HERE (batch 1015).
+	//
+	// It was, per screen pixel, in the block that stood at this point - a ray, the
+	// shell's entry, the comparison against the scene's distance, and the
+	// VolumetricClouds(...) call mixed over `scene`. All of it moved to
+	// /program/post/cloud_march.fsh, which the deferred1 program includes, because
+	// the layer now marches at a fraction of the frame's size and a pass cannot
+	// change its own viewport: the scaled march had to become a program of its own.
+	// /composite1.fsh is the other half - it upsamples that buffer and composites it
+	// ahead of the temporal resolve, which is where this block used to put the layer.
+	//
+	// The reflection panorama at the bottom of main() stays here on purpose: it
+	// marches its own rays into a fixed-size tile rather than into a scaled one, and
+	// it is the only march this file still runs.
 
 	#ifdef DEFERRED_DEBUG
 		// Left half, what the surface programs left in colortex0; right half, what

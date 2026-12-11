@@ -16,26 +16,28 @@
 
 // Added 2026-12-11 by Remiiil1a for Firmament - the cloud march as a pass of its own.
 //
-// WHY THIS FILE EXISTS (batch 1014). The cloud layer is drawn inside the deferred
-// pass today, per screen pixel, and the plan is to march it at a scale the player
-// picks instead: half the pixels is a quarter of the work, a third is a ninth. A
-// pass cannot change its own viewport, so the scaled march has to be a program of
+// WHY THIS FILE EXISTS (batch 1014). The cloud layer used to be drawn inside the
+// deferred pass, per screen pixel; it is now marched at a scale the player picks
+// instead: half the pixels is a quarter of the work, a third is a ninth. A pass
+// cannot change its own viewport, so the scaled march had to become a program of
 // its own - deferred1, which Iris runs after deferred and before composite.
 //
-// ⚠️ NOTHING READS THIS BUFFER YET, AND THE PICTURE IS UNCHANGED. deferred still
-// marches and composites the layer exactly as it did; this program writes
-// colortex15 and there is no consumer until the next batch adds the depth-aware
-// upsample to composite. That is deliberate: it is what lets that batch's picture
-// difference be attributed to the upsample rather than to the march moving.
+// ⚠️ composite1 READS THIS BUFFER (batch 1015). deferred1 marches the layer here,
+// at the option's scale, and the first thing composite1 does is upsample it -
+// depth-aware, so that the terrain behind a cloud edge does not bleed into the
+// layer - and composite it over the scene ahead of the temporal resolve. The
+// screen march that used to live in /program/post/copy_and_fog.fsh is gone with
+// this batch; that file now runs the reflection panorama and nothing else.
 //
 // IT WRITES EVERY TEXEL. colortex15Clear is false, so a pixel this program does
 // not write holds last frame's value rather than black - every path below ends in
 // a write, and the zero at the top of main() is the answer for all of them.
 //
-// The output is VolumetricClouds() unchanged and premultiplied: rgb is already
-// multiplied by the coverage in a, which is the form the composite's
-// `scene * (1 - a) + rgb` will want. See the return note in
-// /environment/clouds/volumetric.glsl.
+// ⚠️ THE OUTPUT IS VolumetricClouds() UNCHANGED, AND IT IS NOT PREMULTIPLIED.
+// It is the cloud's OWN colour over the coverage in `a`: volumetric.glsl divides
+// `scattered` by `1 - transmittance` before returning, see the return note there.
+// The premultiplication is the consumer's, once per upscale tap, in composite1's
+// CloudUpsample - writing `rgb * a` here as well would darken the layer twice.
 
 // RGBA16F: the scattering colour is HDR and the coverage needs an alpha, and
 // RGBA8 would clip the middle of a cloud. The name has to be declared above the
@@ -128,75 +130,108 @@ void main() {
 
 	#if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_MARCH_AVAILABLE) && defined(CLOUD_STYLE_NOISE)
 		if (CloudDimension()) {
-			// The scene's depth is full resolution and this pass is not, so the
-			// texel is the one this fragment's centre lands on - point-sampled,
-			// for the reason the volumetric fog's note gives: a bilinear read at
-			// an edge averages two surfaces and invents a distance that belongs
-			// to neither.
+			// The scene's depth is full resolution and this pass is not, so one
+			// fragment stands for a square of scene texels rather than for one. The
+			// occlusion test below reads all of the square's corners.
 			ivec2 sceneSize = ivec2(textureSize(depthtex1, 0));
-			ivec2 sceneTexel = clamp(
-				ivec2(screenUv * vec2(sceneSize)), ivec2(0), sceneSize - 1);
-			float sceneDepth = texelFetch(depthtex1, sceneTexel, 0).r;
-
-			// The layer belongs to the sky: a pixel nothing has drawn in is the
-			// sky, and distant terrain keeps its depth in a buffer of its own.
-			bool cloudInFront = sceneDepth >= 1.0;
-
-			#ifdef DISTANT_HORIZONS
-				float distantDepth = texelFetch(dhDepthTex0, sceneTexel, 0).r;
-				cloudInFront = cloudInFront && distantDepth >= 1.0;
-			#endif
+			ivec2 sceneMax = sceneSize - 1;
+			vec2 scenePerTexel = vec2(sceneSize)
+				/ vec2(textureSize(colortex15, 0));
+			ivec2 footprint = ivec2(gl_FragCoord.xy);
 
 			vec3 worldDir = CloudMarchWorldDir(screenUv);
 
-			// Whether the layer is in front of whatever this pixel holds, which
-			// is not the same question as whether the pixel is sky: flown above
-			// the deck, every pixel it covers has terrain behind it. Measured the
-			// way the deferred pass measures it - the shell's entry against the
-			// scene's distance along the same ray.
-			if (!cloudInFront && abs(worldDir.y) > 1.0e-4) {
-				float layerDistance = 0.0;
-				float layerExit = 0.0;
+			float layerDistance = 0.0;
+			float layerExit = 0.0;
 
-				vec3 shellOrigin = vec3(
-					0.0, CLOUD_PLANET_RADIUS + cameraPosition.y, 0.0);
-				vec3 shellDir = vec3(
-					length(worldDir.xz), worldDir.y, 0.0);
+			vec3 shellOrigin = vec3(
+				0.0, CLOUD_PLANET_RADIUS + cameraPosition.y, 0.0);
+			vec3 shellDir = vec3(
+				length(worldDir.xz), worldDir.y, 0.0);
 
-				if (!CloudShellSpan(
-					shellOrigin, shellDir, layerDistance, layerExit)) {
-					layerDistance = -1.0;
-				}
+			// A ray that misses the shell has no cloud on it at all, and
+			// VolumetricClouds(...) returns a zero for it - so it is answered here,
+			// for free, rather than by a march that would find nothing.
+			if (CloudShellSpan(
+				shellOrigin, shellDir, layerDistance, layerExit)) {
+				// The entry clamped to the camera: CloudShellSpan returns a NEGATIVE
+				// entry when the ray starts inside the shell, which is the case with
+				// the eye above the layer's floor - and then the cloud begins at the
+				// camera and is in front of everything the ray reaches.
+				float layerEntry = max(layerDistance, 0.0);
 
-				// 1.0e30 rather than the far plane: a distance read from the far
-				// plane is the inverse projection's w collapsing, and this branch
-				// is reached at pixels where one buffer holds the far plane and
-				// the other holds terrain. See the deferred pass.
-				float sceneDistance = 1.0e30;
+				// ⚠️ THE OCCLUSION TEST IS CONSERVATIVE, AND THAT IS WHAT THE
+				// UPSCALE NEEDS (batch 1015).
+				//
+				// One sample decided this until now: the scene depth under this
+				// fragment's centre, against the layer's entry distance. At half
+				// resolution that turns every terrain silhouette into a hard 2x2 block
+				// of cloud-or-no-cloud decided by one pixel, and no upsample can repair
+				// it: on the side that lost its cloud there is no neighbour left to
+				// interpolate from.
+				//
+				// So the four full-resolution texels at the corners of this texel's
+				// footprint are measured instead, and the cloud is skipped only when
+				// EVERY one of them is nearer than the layer's entry. A texel that
+				// straddles a silhouette therefore marches, even though part of what it
+				// covers is terrain, and the pixels that are really terrain are cut at
+				// full resolution by composite1's CloudUpsample - which is why that
+				// filter weighs a tap by the scene depth at the tap against the scene
+				// depth at the pixel being written.
+				bool everyCornerNearer = true;
 
-				if (sceneDepth < 1.0) {
-					sceneDistance = length(CloudMarchViewPos(
-						gbufferProjectionInverse, screenUv, sceneDepth));
-				}
+				for (int i = 0; i < 2; i++) {
+					for (int j = 0; j < 2; j++) {
+						// The corner texels in the SCENE's grid: the footprint's own
+						// corners, scaled by how many scene texels one cloud texel
+						// covers, and clamped at the frame's edge.
+						ivec2 cornerTexel = clamp(ivec2(
+							(vec2(footprint) + vec2(float(i), float(j)))
+								* scenePerTexel),
+							ivec2(0), sceneMax);
+						vec2 cornerUv = (vec2(cornerTexel) + 0.5)
+							/ vec2(sceneSize);
 
-				#ifdef DISTANT_HORIZONS
-					if (distantDepth < 1.0) {
-						sceneDistance = min(
-							sceneDistance,
-							length(CloudMarchViewPos(
-								dhProjectionInverse, screenUv,
-								distantDepth)));
+						// The corner's distance STARTS at "nothing in front", not at
+						// the far plane: a distance read from the far plane is the
+						// inverse projection's w collapsing, and this is reached at
+						// pixels where one depth buffer holds the far plane and the other
+						// holds terrain. A corner that holds nothing - the sky - keeps
+						// this value, and is therefore never nearer than the layer.
+						float cornerDistance = 1.0e30;
+						float cornerDepth = texelFetch(
+							depthtex1, cornerTexel, 0).r;
+
+						if (cornerDepth < 1.0) {
+							cornerDistance = length(CloudMarchViewPos(
+								gbufferProjectionInverse, cornerUv,
+								cornerDepth));
+						}
+
+						#ifdef DISTANT_HORIZONS
+							float distantDepth = texelFetch(
+								dhDepthTex0, cornerTexel, 0).r;
+
+							if (distantDepth < 1.0) {
+								cornerDistance = min(
+									cornerDistance,
+									length(CloudMarchViewPos(
+										dhProjectionInverse, cornerUv,
+										distantDepth)));
+							}
+						#endif
+
+						if (!(cornerDistance < layerEntry)) {
+							everyCornerNearer = false;
+						}
 					}
-				#endif
+				}
 
-				cloudInFront = layerDistance > 0.0
-					&& layerDistance < sceneDistance;
-			}
-
-			if (cloudInFront) {
-				// 0 keeps the style's own step count, as the deferred pass does.
-				gl_FragData[0] = VolumetricClouds(
-					worldDir, cameraPosition, shadowLightPosition, 0);
+				if (!everyCornerNearer) {
+					// 0 keeps the style's own step count, as the deferred pass does.
+					gl_FragData[0] = VolumetricClouds(
+						worldDir, cameraPosition, shadowLightPosition, 0);
+				}
 			}
 		}
 	#endif

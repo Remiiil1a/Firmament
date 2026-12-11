@@ -181,10 +181,11 @@
 
 // How much of the screen the cloud march covers.
 //
-// NOTE: THE PASS'S RESOLUTION, NOT THE PICTURE'S (batch 1014). 0 is full, 1 is
-// half in each axis and 2 is a third: the pass in /program/post/cloud_march.fsh
-// runs at that scale and writes colortex15, which nothing reads yet - so today
-// the option changes the cost of that pass and not what is on the screen.
+// NOTE: THE PASS'S RESOLUTION (batch 1014, wired up in 1015). 0 is full, 1 is half
+// in each axis and 2 is a third: the pass in /program/post/cloud_march.fsh runs at
+// that scale and writes colortex15, and composite1 upsamples it back to the frame
+// with a depth-weighted filter. Half is a quarter of the march's pixels, a third is
+// a ninth, and the price is a softer cloud edge.
 //
 // ⚠️ IT IS A LOAD-TIME DIRECTIVE. `size.buffer.colortex15` in shaders.properties
 // is read when the pack loads, so changing this reloads the pack - the same

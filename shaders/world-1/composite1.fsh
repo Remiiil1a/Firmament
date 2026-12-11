@@ -134,7 +134,7 @@ uniform sampler2D depthtex0;
 // far plane at every pixel it covers, and any test that asks either of them
 // "is anything here" answers no. Two places in this pack ask that question and
 // both were wrong because of it: the End's sky overwrite in main(), and the
-// cloud layer's occlusion test in /program/post/copy_and_fog.fsh.
+// cloud layer's occlusion test in /program/post/cloud_march.fsh.
 //
 // dhDepthTex0 is the one WITH translucents, which is the pair of depthtex0
 // rather than of depthtex1 - the same choice the cloud layer makes, and for the
@@ -691,16 +691,145 @@ vec3 HistorySample(vec2 coord) {
 	return color / total;
 }
 
+// The cloud layer, marched by deferred1 into a buffer smaller than the frame
+// (batch 1015). The scale is VOLUMETRIC_CLOUD_RESOLUTION's, applied as
+// `size.buffer.colortex15` in shaders.properties; what this pass does with it is
+// CloudUpsample, below.
+uniform sampler2D colortex15;
+
+// How fast the upscale's depth weight gives up on a tap, per unit of scene depth.
+//
+// ⚠️ A TUNED NUMBER, NOT A DERIVED ONE. The two depths compared here are the
+// window-space ones the pack reads everywhere, not distances in blocks, so the
+// unit is the depth buffer's own squashed one and the value cannot be argued out
+// of anything in this file. Moving it UP sharpens the cloud's edge - fewer taps
+// from the far side of a silhouette survive - and starts cutting the layer along
+// the geometry it crosses; moving it DOWN softens the edge back towards the plain
+// bilinear upscale this pass had before the depth test. 0.5 is where the design
+// started, and it is the number to move first if terrain colour shows along a
+// cloud edge.
+const float CLOUD_UPSAMPLE_DEPTH_FALLOFF = 0.005;
+
+// colortex15 at the frame's size, blended with the four texels this pixel lands
+// between, and weighted so that a tap standing on different geometry does not get
+// a vote.
+//
+// ⚠️ THE TWO TEXTURES ARE AT DIFFERENT SIZES, so there are two coordinate
+// spaces in here and they must not be mixed up:
+//
+//   the cloud  this pixel's position in the cloud buffer's own texel grid is
+//              fragCoord * textureSize(colortex15) / vec2(viewWidth, viewHeight),
+//              with the half-texel offset of a texel CENTRE added - which is the
+//              `+ 0.5` before the scale and the `- 0.5` after it;
+//   the scene  full resolution, so a cloud tap is looked up at the fraction of the
+//              frame its cell covers rather than at its index.
+//
+// The depth weight is what stops the bleed. Bilinear alone averages four clouds
+// regardless of what is behind them, so at every depth discontinuity - a hilltop
+// against the sky, a trunk, the edge of a chunk - it smears cloud over geometry it
+// does not belong to and pulls terrain colour into the cloud's edge. A tap whose
+// scene depth is far from this pixel's loses its weight, and what is left is
+// renormalised, so the answer is still a blend of the neighbours that actually
+// stand on this pixel's surface.
+//
+// ⚠️ THE TAPS ARE PREMULTIPLIED HERE, and that is not decoration.
+// volumetric.glsl returns the cloud's OWN colour with the coverage in `a` - it
+// divides `scattered` by `1 - transmittance` before returning - so four taps mean
+// nothing until each is turned into `rgb * a`. The composite in main() then reads
+// the returned rgb as already multiplied, which is why it is a plain
+// `scene * (1.0 - a) + rgb`.
+vec4 CloudUpsample(vec2 fragCoord, float sceneDepthHere) {
+	ivec2 cloudSize = textureSize(colortex15, 0);
+	vec2 cloudScale = vec2(cloudSize) / vec2(viewWidth, viewHeight);
+	vec2 screenScale = 1.0 / cloudScale;
+
+	vec2 uv = (fragCoord + 0.5) * cloudScale - 0.5;
+	ivec2 corner = ivec2(floor(uv));
+	vec2 within = fract(uv);
+
+	ivec2 sceneMax = ivec2(textureSize(depthtex1, 0)) - 1;
+
+	vec4 weighted = vec4(0.0);
+	vec4 bilinear = vec4(0.0);
+	float weightSum = 0.0;
+
+	for (int i = 0; i < 2; i++) {
+		for (int j = 0; j < 2; j++) {
+			ivec2 tap = corner + ivec2(i, j);
+			vec4 cloudTap = texelFetch(
+				colortex15, clamp(tap, ivec2(0), cloudSize - 1), 0);
+			cloudTap = vec4(cloudTap.rgb * cloudTap.a, cloudTap.a);
+
+			float tapWeight = (i == 0 ? 1.0 - within.x : within.x)
+				* (j == 0 ? 1.0 - within.y : within.y);
+			ivec2 tapPixel = clamp(
+				ivec2((vec2(tap) + 0.5) * screenScale),
+				ivec2(0), sceneMax);
+			float tapDepth = texelFetch(depthtex1, tapPixel, 0).r;
+
+			// NOTE: THE WEIGHT IS A DIFFERENCE OF DISTANCES IN BLOCKS, not of the raw
+			// depth buffer values, and that is the whole reason it can cut. The buffer is
+			// non-linear: the sky reads 1.0 and a hilltop five hundred blocks nearer reads
+			// about 0.9995, so a weight taken on those two numbers is 0.9998 - no cut at
+			// all, which is what this line did before it was measured. FogViewDistance is
+			// the pass's own lineariser and it ceilings at 10,000 blocks, so the sky
+			// saturates while real geometry does not.
+			float depthWeight = exp(-abs(
+				FogViewDistance(tapPixel, tapDepth)
+				- FogViewDistance(ivec2(fragCoord), sceneDepthHere))
+				* CLOUD_UPSAMPLE_DEPTH_FALLOFF);
+
+			weighted += cloudTap * (tapWeight * depthWeight);
+			bilinear += cloudTap * tapWeight;
+			weightSum += tapWeight * depthWeight;
+		}
+	}
+
+	// Every tap was rejected - geometry thinner than one cloud texel on all four
+	// sides: a fence, a chain, the rim of a pane. Dividing by the sum would be a
+	// division by nearly zero, and the depth has nothing to say in that case, so the
+	// plain bilinear blend is the answer. It is also the continuous one: it is what
+	// the weighted sums converge to as the weights go to zero together.
+	if (weightSum < 1.0e-5) {
+		return bilinear;
+	}
+
+	return weighted / weightSum;
+}
+
 void main() {
 	ivec2 pixel = ivec2(gl_FragCoord.xy);
 	vec2 screenCoord = gl_FragCoord.xy * windowToScreen;
 
 	vec3 current = texelFetch(colortex0, pixel, 0).rgb;
 
+	// ⚠️ THE CLOUD LAYER IS COMPOSITED HERE, AND THE PASS IS NOT A CHOICE
+	// (batch 1015); the filter itself is CloudUpsample above.
+	//
+	// It cannot go in composite. Iris requires every draw buffer of a pass to be the
+	// same size, and composite writes the volumetric fog, which is quarter-size
+	// (`size.buffer.colortex1=0.25 0.25`). The scene is the frame's size, so putting
+	// the layer over it needs a pass whose targets are all that size - this one:
+	// DRAWBUFFERS:03 are both full resolution.
+	//
+	// It has to be here, at the top, rather than after the resolve: the march is
+	// dithered, and the resolve below is what averages that dither away. Composited
+	// after the resolve, every dithered sample would reach the screen at full
+	// strength, and the layer would look like noise rather than like cloud.
+	//
+	// Premultiplied, because CloudUpsample returns its taps in that form.
+	vec4 cloudLayer = CloudUpsample(
+		gl_FragCoord.xy, texelFetch(depthtex1, pixel, 0).r);
+	current = current * (1.0 - cloudLayer.a) + cloudLayer.rgb;
+
 	// Kept as it arrived, for the debug view below: the repair further down would
 	// otherwise hide exactly what that view exists to show - and since batch 664
 	// the environment reflection is added to `current` after this line, so the
 	// left half of that view is the frame with no reflection in it either.
+	//
+	// It does carry the cloud layer composited above, and that is the right answer
+	// for this view: the layer is part of the scene this pass is handed, not a
+	// repair this pass makes to it (batch 1015).
 	vec3 currentRaw = current;
 
 	// Whether what the geometry wrote here is a colour at all.
