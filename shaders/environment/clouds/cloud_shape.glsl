@@ -179,6 +179,22 @@
 // `distance * growth` is already 10 blocks there.
 #define VOLUMETRIC_CLOUD_MIN_STEP 4.0 // [1.0 2.0 3.0 4.0 6.0 8.0 12.0 16.0]
 
+// How much of the screen the cloud march covers.
+//
+// NOTE: THE PASS'S RESOLUTION, NOT THE PICTURE'S (batch 1014). 0 is full, 1 is
+// half in each axis and 2 is a third: the pass in /program/post/cloud_march.fsh
+// runs at that scale and writes colortex15, which nothing reads yet - so today
+// the option changes the cost of that pass and not what is on the screen.
+//
+// ⚠️ IT IS A LOAD-TIME DIRECTIVE. `size.buffer.colortex15` in shaders.properties
+// is read when the pack loads, so changing this reloads the pack - the same
+// behaviour VOLUMETRIC_FOG_FULL_RES has, for the same reason: a buffer's size is
+// not something the loader re-reads between frames.
+//
+// NOTE: NUMBERS, NOT WORDS (the rule from batch 851), because shaders.properties
+// tests the value with `#if`. 0 = full, 1 = half, 2 = a third.
+#define VOLUMETRIC_CLOUD_RESOLUTION 1 // [0 1 2]
+
 // Whether the march's first sample is offset per frame as well as per pixel.
 //
 // NOTE: THIS IS THE SWITCH THAT DECIDES WHETHER THE NOISE SETTLES (batch 857).
