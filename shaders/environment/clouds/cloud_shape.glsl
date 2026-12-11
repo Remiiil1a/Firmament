@@ -111,7 +111,7 @@
 // can have it - the march will alias there, which is the trade the option makes.
 #define VOLUMETRIC_CLOUD_REALISTIC_HEIGHT 800 // [200 250 300 400 500 600 700 800 900 1000 1200 1400 1800 2000 2400 2800 3000]
 #define VOLUMETRIC_CLOUD_REALISTIC_THICKNESS 1000 // [80 100 120 150 200 250 300 400 500 600 800 1000 1500 2000 3000]
-#define VOLUMETRIC_CLOUD_REALISTIC_COVERAGE 0.4 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.72 0.74 0.76 0.78 0.8 0.82 0.84 0.86 0.88 0.9 0.92 0.94 0.96 0.98 1.0]
+#define VOLUMETRIC_CLOUD_REALISTIC_COVERAGE 0.3 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.72 0.74 0.76 0.78 0.8 0.82 0.84 0.86 0.88 0.9 0.92 0.94 0.96 0.98 1.0]
 
 // How far a full rain pushes this style's cloud threshold down, in the octave sum's units.
 // Larger means the deck thickens more when it rains; 0.0 turns the weather off entirely.
@@ -222,23 +222,25 @@
 //             reads at different angles share no translation symmetry, so the sum
 //             has no period there. Set it to 0 and the measured repeat goes back up.
 //
-// ⚠️ THE COST IS ONE VOLUME READ PER OCTAVE PER SAMPLE. At the shipped march that is
-// about 56 reads per pixel at 3 octaves, and 128 at the option's maximum of 8. The
-// light march pays for 2 octaves only. Raise this and watch the frame time.
-#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVES 3 // [1 2 3 4 5 6 7 8]
+// ⚠️ THE COST IS ONE VOLUME READ PER OCTAVE PER SAMPLE, so at the shipped sixteen-step
+// march the octave reads alone are sixteen more per pixel per octave: 48 at 3, 80 at the
+// default of 5, and 128 at the option's maximum of 8. The light march pays for 2 octaves
+// only. Raise this and watch the frame time.
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVES 5 // [1 2 3 4 5 6 7 8]
 // ⚠️ SCALE AND FADE WERE THE INSTRUMENT'S VALUES (2.35 / 0.85) WHEN THE READ WAS PORTED
-// IN b885; the author then re-tuned them in game to 2.6 / 0.65, which is where they are
-// now. The READ is still the instrument's and cannot be slid; these two can, and the four
-// acceptance criteria are the instrument's own construction, so moving them moves the pack
-// away from what the criteria measure. 2.35 was NOT in the value list and was added to it -
-// a default that its own list does not offer is the failure the profile audit catches.
-#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE 2.6 // [2.0 2.2 2.35 2.4 2.6 2.8 3.0 3.2 3.4]
+// IN b885; the author re-tuned the fade to 0.65 and the scale to 2.6, and in b1013 set the
+// scale back to 2.35 with five octaves - which is the pair they are shipped at now. The READ
+// is still the instrument's and cannot be slid; these two can, and the four acceptance
+// criteria are the instrument's own construction, so moving them moves the pack away from
+// what the criteria measure. 2.35 was NOT in the value list and was added to it - a default
+// that its own list does not offer is the failure the profile audit catches.
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_SCALE 2.35 // [2.0 2.2 2.35 2.4 2.6 2.8 3.0 3.2 3.4]
 #define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_FADE 0.65 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
 #define VOLUMETRIC_CLOUD_REALISTIC_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
 
 // How solid the cloud is, as a multiplier on how much light one block of it takes
 // away. Higher is more opaque and less see-through.
-#define VOLUMETRIC_CLOUD_REALISTIC_DENSITY 12.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
+#define VOLUMETRIC_CLOUD_REALISTIC_DENSITY 20.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
 
 // How far out the layer stays at full strength, in blocks.
 //
@@ -276,11 +278,11 @@
 // pictures, not because the mechanism differs.
 #define VOLUMETRIC_CLOUD_FANTASY_RAIN_SHIFT 0.20 // [0.0 0.02 0.04 0.06 0.08 0.10 0.12 0.15 0.20 0.25]
 
-// NOTE: TWO BASE OCTAVES, NOT THREE, and the detail layer defaults to OFF. That is
+// NOTE: ONE BASE OCTAVE, NOT FIVE, and the detail layer defaults to OFF. That is
 // the difference between the two styles stated as numbers: a realistic cloud is
-// built from enough noise to have its own weather, and a fantasy one is built from
-// as little as will hold a silhouette together, because the silhouette is the
-// point. Turning DETAIL up gives it the same raggedness the realistic style has,
+// built from enough noise to have its own weather - five octaves since b1013 - and a
+// fantasy one is built from as little as will hold a silhouette together, because the
+// silhouette is the point. Turning DETAIL up gives it the same raggedness the realistic style has,
 // which is available but is not what the style is for.
 
 #define VOLUMETRIC_CLOUD_FANTASY_STEPS 16 // [4 6 8 10 12 14 16 18 20 24 28 32 40 48 56 64]
@@ -291,8 +293,8 @@
 // The same four numbers as the realistic style's, and they mean the same thing - see
 // the note there. Only the defaults differ: a fantasy cloud is built from fewer
 // octaves because its silhouette is drawn rather than grown.
-#define VOLUMETRIC_CLOUD_FANTASY_OCTAVES 2 // [1 2 3 4 5 6 7 8]
-#define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE 2.8 // [2.0 2.2 2.4 2.6 2.8 3.0 3.2 3.4]
+#define VOLUMETRIC_CLOUD_FANTASY_OCTAVES 1 // [1 2 3 4 5 6 7 8]
+#define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE 2.2 // [2.0 2.2 2.4 2.6 2.8 3.0 3.2 3.4]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE 0.65 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
 #define VOLUMETRIC_CLOUD_FANTASY_DENSITY 20.0 // [0.01 0.02 0.04 0.08 0.12 0.16 0.2 0.3 0.4 0.6 0.8 1.0 1.2 1.4 1.7 2.0 2.4 2.8 3.2 3.6 4.0 4.5 5.0 6.0 7.0 8.0 10.0 12.0 14.0 17.0 20.0 25.0 30.0 35.0 40.0 50.0 60.0 70.0 80.0 90.0 100.0]
