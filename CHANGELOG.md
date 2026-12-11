@@ -16,6 +16,17 @@ report problems in this project, not in Steadfast's.
 
 ---
 
+## v1.1.0 - unreleased
+
+### Removed
+
+* **SMAA.** The anti-aliasing pass is gone: its three programs and the copy of
+  each in both dimension folders, `lib/smaa.glsl`, the four options that drove
+  it (`SMAA`, `SMAA_THRESHOLD`, `SMAA_SEARCH_DISTANCE`, `SMAA_DEBUG`) and the
+  two textures it sampled. It shipped switched off, so no default
+  configuration changes; turning the temporal resolve off no longer leaves any
+  anti-aliasing behind.
+
 ## v1.0.10 - 2026-12-07
 
 The clouds go from one blocky style to three, the last two generated from noise; rain

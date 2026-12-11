@@ -560,6 +560,14 @@ files in full.
   sampled in the surface's own world position rather than in a coordinate a distant
   gate barely varies across.
 
+**Removed in v1.1.0**
+
+* SMAA is gone: its three programs and the copy of each in both dimension
+  folders, `lib/smaa.glsl`, the four options that drove it (`SMAA`,
+  `SMAA_THRESHOLD`, `SMAA_SEARCH_DISTANCE`, `SMAA_DEBUG`) and the two textures
+  it sampled under `img/`. It shipped switched off, so no default configuration
+  changes; with the temporal resolve off there is no anti-aliasing now.
+
 ## 5. Files
 
 | File | What it is |
