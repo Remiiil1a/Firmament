@@ -215,6 +215,37 @@
 // what the loader requires before it will show the row at all.
 #define VOLUMETRIC_CLOUD_DITHER
 
+// Whether the cloud layer keeps a temporal history of its own.
+//
+// ⚠️ THIS IS THE CLOUD'S OWN ACCUMULATION, NOT THE SCENE'S (batch 1020).
+// composite1 resolves the frame temporally anyway; what this adds is a second,
+// private history for the layer, in colortex11, written and read by composite1
+// alone. The two are decoupled on purpose, and the reason is a test that cannot
+// see this content.
+//
+// WHY THEY HAVE TO BE. The scene resolve clamps its history against the 3x3
+// neighbourhood of the current frame (TAA_CLAMP). b1015 moved the cloud's dither
+// from one pixel to 2-3 pixel blocks, and the layer is marched at half or a third
+// of the screen, so at a third ONE CLOUD TEXEL IS 3x3 SCREEN PIXELS: the resolve's
+// whole window is one cloud sample, the deviation is zero, the clamp collapses to
+// that sample and the layer's history is cut away every frame. Measured in b1017
+// as clamp/noise 5.15 -> 3.31. Both reference packs keep the cloud out of the
+// scene clamp; this is the same separation, on a buffer this pass can fill itself.
+//
+// ON, composite1 accumulates the layer at CLOUD_HISTORY_STRENGTH with no variance
+// clamp at all, because the clamp is the one thing that provably does not work
+// here. The price is the trail: wind is not in the reprojection, so a moving edge
+// is dragged for about those five frames, which is why the strength is short. OFF,
+// the layer is composited from the current frame exactly as b1017 did - noisier,
+// and no trail. The buffer is written either way: a target nothing writes holds
+// driver memory, and that is what the accumulation would read back if the option
+// came on.
+//
+// ⚠️ A BOOLEAN, so `#define NAME` is on and `//#define NAME` is off: the same
+// form as VOLUMETRIC_CLOUD_DITHER above, and the reader in composite1.fsh tests it
+// with #ifdef, which is what the loader needs before it shows the row.
+#define CLOUD_HISTORY
+
 // How large the cloud masses are. This is a multiplier on the noise's frequency,
 // so larger is bigger clouds and fewer of them.
 #define VOLUMETRIC_CLOUD_REALISTIC_SCALE 1.0 // [0.25 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.4 1.7 2.0 2.4 3.0 4.0]

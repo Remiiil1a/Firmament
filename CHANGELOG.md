@@ -18,6 +18,16 @@ report problems in this project, not in Steadfast's.
 
 ## v1.1.0 - unreleased
 
+### Added
+
+* **The cloud layer keeps a temporal history of its own** (`Cloud history`, on by default).
+  It accumulates in a full-screen buffer at 80% per frame with no variance clamp, which is
+  what the scene resolve cannot do for it: at half and a third of the screen one marched
+  texel covers 2x2 or 3x3 pixels, so the resolve's 3x3 neighbourhood sits inside a single
+  sample, its deviation is zero, and the history was being cut away every frame. The
+  layer's noise is now averaged by a history that is its own. Costs one screen-sized
+  RGBA16F buffer.
+
 ### Removed
 
 * **SMAA.** The anti-aliasing pass is gone: its three programs and the copy of

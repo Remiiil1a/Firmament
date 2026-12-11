@@ -364,6 +364,8 @@ option.VOLUMETRIC_CLOUD_RESOLUTION.comment = Draws the cloud march at full, half
 value.VOLUMETRIC_CLOUD_RESOLUTION.0 = Full
 value.VOLUMETRIC_CLOUD_RESOLUTION.1 = Half
 value.VOLUMETRIC_CLOUD_RESOLUTION.2 = One third
+option.CLOUD_HISTORY = Cloud history
+option.CLOUD_HISTORY.comment = The cloud layer's own accumulation: about five frames in a buffer of its own, where the anti-aliasing cannot clamp it away. On is clean, and a moving edge trails those frames; off uses the current frame alone - noisier, no trail.
 
 screen.CLOUD_REALISTIC_SETTINGS = Realistic clouds
 option.VOLUMETRIC_CLOUD_REALISTIC_HEIGHT = Layer height
@@ -819,7 +821,7 @@ value.SURFACE_COLORS.NONE = None (whiteworld)
 value.SURFACE_COLORS.VERTEX_COLOR = Vertex color (foliage)
 value.SURFACE_COLORS.WORLD_POSITION = World position
 value.SURFACE_COLORS.WORLD_NORMAL = World normal
-option.PBR_DEBUG = Material debug view [build 1019]
+option.PBR_DEBUG = Material debug view [build 1020]
 option.PBR_DEBUG.comment = Draws the resource pack's material data instead of the picture. Flat grey or white means the pack supplies nothing; black in tangent normal means a texel outside the sprite.
 value.PBR_DEBUG.PBR_DEBUG_NONE = Off
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = Height channel

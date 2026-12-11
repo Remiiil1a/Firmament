@@ -70,6 +70,24 @@ const int R11F_G11F_B10F = 0;
 const int RGBA16F = 0;
 const int colortex3Format = RGBA16F;
 
+// The cloud layer's own temporal history (batch 1020), in the same two
+// declarations colortex3 gets above and for the same reasons: Iris reads the clear
+// flag out of the GLSL sources, so it is declared here as well as in
+// shaders.properties, and the format is spelled out because it has to be a float
+// target - what the accumulation keeps is the cloud march's premultiplied HDR
+// colour, and an 8-bit target would clip a bright cloud and quantise the 0.2
+// sample this pass mixes in into banding.
+//
+// ⚠️ IT IS colortex11 BECAUSE THAT IS THE ONE THAT IS FREE, and batch 1018 is
+// why that is worth saying. b1018 wrote this history to colortex16 and the pack
+// would not load: Iris 1.8.x has MAX_COLOR_BUFFERS = 16, and RenderTargets.java
+// 345-351 throws while the pipeline is being built for any index >= 16. colortex0
+// to 15 were all spoken for then, so the design went back on the shelf. Batch 1019
+// deleted the anti-aliasing's SMAA chain and left colortex10 and colortex11 with no
+// reference anywhere in the pack; this takes 11 and leaves 10 empty.
+const bool colortex11Clear = false;
+const int colortex11Format = RGBA16F;
+
 // BATCH 762: THE MIPMAP FLAG HAS TO BE DECLARED HERE, NOT WHERE THE BUFFER IS
 // WRITTEN, AND THAT IS WHY BATCH 760 DID NOTHING.
 //
@@ -531,7 +549,8 @@ uniform float blindness;
 // this directive from the raw source text, so having one in each branch of an
 // #if would leave it unclear which one applies. The list names the buffers in
 // the order their gl_FragData outputs are written: index 0 is the colour,
-// index 1 the history. Both are written whether anti-aliasing is on or off.
+// index 1 the history, index 2 the cloud layer's own history (batch 1020).
+// All three are written whether anti-aliasing is on or off.
 // colortex3 used to be skipped when it was off, because nothing read the
 // buffer in that case - which stopped being true when the environment
 // reflection moved into a pass of its own (batch 267): that pass read this one
@@ -539,7 +558,20 @@ uniform float blindness;
 // pass and it traces colortex4 now, so colortex3 is this pass's own history
 // again; it is still written unconditionally, because the write is what keeps
 // the buffer flow through the pipeline the same on both settings.
-/* DRAWBUFFERS:03 */
+//
+// ⚠️ THE FORM CHANGED IN BATCH 1020, AND THE THIRD TARGET IS WHY. DRAWBUFFERS
+// is read one character per attached buffer, so it reaches as far as nine and no
+// further: /program/post/volumetric_fog.fsh keeps it because colortex1 is inside
+// that reach, and /program/post/cloud_march.fsh had to change form for colortex15
+// for the same reason. A two-character argument is two buffers rather than an
+// ordinal - "DRAWBUFFERS:11" is buffer 1 twice, not buffer eleven - so the cloud
+// history cannot be named that way at all, whatever the characters are.
+// RENDERTARGETS is the directive that does reach it, and it takes a comma
+// separated list of the attachment indices the GLSL writes to, in gl_FragData
+// order: the same form /program/world/lit.fsh uses for its five. So the list
+// below is colortex0, colortex3 and colortex11, in that order, and all three are
+// written on every path.
+/* RENDERTARGETS: 0,3,11 */
 
 // The resolved image of the previous frame, at the given screen position,
 // fetched with a Catmull-Rom filter rather than with the bilinear one that a
@@ -699,6 +731,12 @@ vec3 HistorySample(vec2 coord) {
 // CloudUpsample, below.
 uniform sampler2D colortex15;
 
+// The cloud layer's own history (batch 1020): last frame's premultiplied colour in
+// rgb and its coverage in a, written to gl_FragData[2] by this pass. Iris swaps the
+// main and alt sides of a buffer when the pass ends, so a composite that reads what
+// it writes is reading the previous frame - which is exactly the accumulation.
+uniform sampler2D colortex11;
+
 // The layer's geometry, for the one test the upsample cannot make: whether the layer is in
 // front of this pixel's surface. `/environment/clouds/cloud_shape.glsl` is self-contained -
 // options, the layer's heights, and CloudShellSpan - and declares no uniform at all, which is
@@ -778,7 +816,18 @@ bool CloudSceneDistance(ivec2 pixel, out float sceneDistance) {
 // `sceneDistance` comes from CloudSceneDistance above and is only meaningful when
 // `sceneIsSky` is false: a pixel with no surface has no distance to compare against,
 // and comparing one anyway is what b1015's version of this function did (b1017).
-bool CloudLayerInFront(vec3 worldDir, float sceneDistance, bool sceneIsSky) {
+//
+// `layerEntry` is how far along the ray the layer is first entered, in blocks, and
+// it is handed back because this function has already computed it: CloudShellSpan
+// answers it, and batch 1020's cloud history needs the world point of the cloud it
+// is trying to accumulate. It is 0.0 for every answer except a true one - a ray
+// that misses the shell, or a layer behind the surface, leaves it at zero, and the
+// caller must not read it in those cases. The DECISION is unchanged; only the
+// number it was made with comes back with it.
+bool CloudLayerInFront(vec3 worldDir, float sceneDistance, bool sceneIsSky,
+	out float layerEntry) {
+	layerEntry = 0.0;
+
 	if (abs(worldDir.y) < 1.0e-4) {
 		return false;
 	}
@@ -792,6 +841,11 @@ bool CloudLayerInFront(vec3 worldDir, float sceneDistance, bool sceneIsSky) {
 	if (!CloudShellSpan(shellOrigin, shellDir, enter, exit)) {
 		return false;
 	}
+
+	// The span has hit, so this is the layer's entry whatever the two tests below
+	// decide - the sky path returns true from here, and the history wants the entry
+	// for those pixels too.
+	layerEntry = enter;
 
 	// ⚠️ A PIXEL WITH NOTHING IN IT IS NOT COMPARED TO A DISTANCE AT ALL (b1017).
 	//
@@ -919,6 +973,141 @@ vec4 CloudUpsample(vec2 fragCoord, float sceneDepthHere) {
 	return weighted / weightSum;
 }
 
+// How much of the cloud's accumulated history each frame keeps.
+//
+// 0.80 is a five-frame history: 1 / (1 - 0.80) = 5. Vibroscat runs 24 frames and
+// Bliss 0.875 (eight), and both are longer, because a dither that is several pixels
+// wide needs more frames averaged than a one-pixel one. This pack takes the shorter
+// history on purpose: the reprojection here is camera-only, so wind that drifts the
+// layer is not tracked, and the longer the history the further a moving edge is
+// dragged behind its cloud. Five frames is where the deck stops looking dithered
+// without the layer visibly trailing - raise it if the deck is still noisy, lower it
+// if the trail shows.
+//
+// It is a constant rather than an option: it is a reconstruction parameter, not a
+// preference. Move this line, not the menu.
+const float CLOUD_HISTORY_STRENGTH = 0.80;
+
+// Whether one tap of the cloud's history may contribute to the filtered sample.
+//
+// ⚠️ THIS IS NOT HistoryTapUsable, AND THE DIFFERENCE IS WHY IT EXISTS.
+// HistoryTapUsable's alpha test is colortex3's written-marker: this pass writes
+// exactly 0.0 or 1.0 there, so an alpha that is neither was never written by this
+// pass - which is what makes the first frame after a world load safe even though the
+// frame counter is not (see the long note on it).
+//
+// colortex11's alpha is a cloud's REAL COVERAGE: 0 is the march's "nothing here"
+// and anything up to 1 is a partial cloud. It cannot carry that marker, so the
+// content test has to be a range test instead:
+//
+//   * exactly 0 is no cloud at that texel, and no cloud is no history to keep;
+//   * a coverage outside 0..1 cannot have been written by this pass. `clear = false`
+//     only turns off the PER-FRAME clear: Iris still clears every buffer it creates,
+//     once, when the pipeline is built (RenderTargets' fullClearRequired, which the
+//     clear pass honours whatever the buffer's own flag says). So the first frame
+//     reads zeros, and a zero coverage is rejected by the test above. What is left
+//     is the pipeline being reused: the title screen runs this dimension, so a world
+//     entered from it starts from that run's last frame, which is a legal-looking
+//     cloud and is NOT caught here. Nothing bounds that but the reprojection tests
+//     above and the 0.8 per frame decay - which is why it is a one-off fade and not a
+//     blot: no clamp feeds itself here, so the value can only shrink;
+//   * a colour that is not a number fails dot(v, v) < 1.0e18 - a NaN fails every
+//     comparison - so the conjunction rejects it. colortex11 is RGBA16F and does
+//     encode one, so the colour is tested rather than assumed.
+bool CloudHistoryTapUsable(vec4 tap) {
+	return tap.a > 0.0 && tap.a <= 1.0
+		&& (dot(tap.rgb, tap.rgb) < 1.0e18);
+}
+
+// The cloud layer's history at the given screen position, filtered with the same
+// Catmull-Rom as HistorySample above: the same tension, the same five taps, and the
+// same normalisation by the sum of the taps that survived.
+//
+// What differs is the data and the availability test. The data is the whole vec4,
+// not the colour alone: colortex11 holds premultiplied colour in rgb and coverage in
+// a (CloudUpsample's own convention), so rgb and a are filtered by the same kernel
+// and the answer stays premultiplied - `current * (1 - a) + rgb` in main() then
+// means there what it meant before. The kernel's weights are therefore the taps'
+// weights by themselves, NOT multiplied by the tap's coverage the way
+// HistorySample's are (there that factor is the written-marker, not a colour).
+// Weighting the colour by its coverage and normalising it separately would give the
+// same premultiplied answer in exact arithmetic, but only one sum cannot drift once
+// the negative lobes make both overshoot.
+//
+// Coverage 0 is refused rather than given a zero weight on purpose: a negative lobe
+// times a tap that was never cloud would subtract from a cloud that is. "No cloud
+// here" is not a sample, it is the absence of one.
+//
+// The all-unusable answer is a sentinel, vec4(0.0, 0.0, 0.0, -1.0), not black. A
+// black cloud is a value this filter can legitimately produce, and the caller has to
+// fall back to the current frame when nothing was usable - alpha is real coverage and
+// can never be negative, so -1 is outside the range and `cloudHistory.a > 0.0`
+// rejects it without a second flag being carried around. The same answer is returned
+// when the kept weights sum to something that is not positive, which the negative
+// lobes allow and HistorySample answers with black for the same reason.
+vec4 CloudHistorySample(vec2 coord) {
+	vec2 size = vec2(viewWidth, viewHeight);
+	vec2 position = coord * size;
+
+	// The texel the coordinate sits in, and the offset within it.
+	vec2 center = floor(position - 0.5) + 0.5;
+	vec2 f = position - center;
+	vec2 f2 = f * f;
+	vec2 f3 = f2 * f;
+
+	// The tension: 0.65 is Mellow's value, between the 0.5 of a Catmull-Rom
+	// spline and the 1.0 of a linear one.
+	float c = 0.65;
+	vec2 w0 = -c * f3 + 2.0 * c * f2 - c * f;
+	vec2 w1 = (2.0 - c) * f3 - (3.0 - c) * f2 + 1.0;
+	vec2 w2 = -(2.0 - c) * f3 + (3.0 - 2.0 * c) * f2 + c * f;
+	vec2 w3 = c * f3 - c * f2;
+
+	vec2 w12 = w1 + w2;
+	vec2 invSize = 1.0 / size;
+
+	// Clamped, because the taps reach a texel or two past the coordinate and the
+	// history is not to be read from outside itself.
+	vec2 middle = clamp((center + w2 / w12) * invSize, 0.0, 1.0);
+	vec2 low = clamp((center - 1.0) * invSize, 0.0, 1.0);
+	vec2 high = clamp((center + 2.0) * invSize, 0.0, 1.0);
+
+	// Only the taps that pass the test contribute, and the weights of the ones that
+	// did not are left out of the total as well - which is the normalisation
+	// HistorySample uses. The five are checked in the same order and fetched at the
+	// same coordinates as there.
+	vec4 color = vec4(0.0);
+	float total = 0.0;
+	float weight;
+	vec4 tap4;
+
+	tap4 = texture(colortex11, vec2(middle.x, middle.y));
+	weight = w12.x * w12.y;
+	if (CloudHistoryTapUsable(tap4)) { color += tap4 * weight; total += weight; }
+
+	tap4 = texture(colortex11, vec2(middle.x, low.y));
+	weight = w12.x * w0.y;
+	if (CloudHistoryTapUsable(tap4)) { color += tap4 * weight; total += weight; }
+
+	tap4 = texture(colortex11, vec2(low.x, middle.y));
+	weight = w0.x * w12.y;
+	if (CloudHistoryTapUsable(tap4)) { color += tap4 * weight; total += weight; }
+
+	tap4 = texture(colortex11, vec2(high.x, middle.y));
+	weight = w3.x * w12.y;
+	if (CloudHistoryTapUsable(tap4)) { color += tap4 * weight; total += weight; }
+
+	tap4 = texture(colortex11, vec2(middle.x, high.y));
+	weight = w12.x * w3.y;
+	if (CloudHistoryTapUsable(tap4)) { color += tap4 * weight; total += weight; }
+
+	if (total < 1.0e-4) {
+		return vec4(0.0, 0.0, 0.0, -1.0);
+	}
+
+	return color / total;
+}
+
 void main() {
 	ivec2 pixel = ivec2(gl_FragCoord.xy);
 	vec2 screenCoord = gl_FragCoord.xy * windowToScreen;
@@ -956,8 +1145,96 @@ void main() {
 	float sceneDistanceHere = 0.0;
 	bool sceneIsSky = !CloudSceneDistance(pixel, sceneDistanceHere);
 
-	if (CloudLayerInFront(cloudWorldDir, sceneDistanceHere, sceneIsSky)) {
-		current = current * (1.0 - cloudLayer.a) + cloudLayer.rgb;
+	// ⚠️ THE LAYER GETS ITS OWN TEMPORAL HISTORY HERE (batch 1020), and this
+	// block is the whole of the decoupling. It sits in front of the scene resolve -
+	// that is not a choice, see the note above - which puts it in front of the
+	// resolve's variance clamp as well, and the clamp is what it has to get away
+	// from.
+	//
+	// The clamp is built for a dither that moves one pixel per frame: it takes the
+	// 3x3 neighbourhood of the current frame and cuts the history to the mean plus
+	// or minus TAA_CLAMP deviations. b1015 changed the cloud's dither from 1 px to
+	// 2-3 px blocks, and the layer is marched at half or a third of the screen, so
+	// at a third ONE CLOUD TEXEL IS 3x3 SCREEN PIXELS - the resolve's whole window
+	// is one cloud sample, the deviation is zero, and the clamp holds the history
+	// at that sample's value no matter what the accumulation had. Measured in b1017
+	// as clamp/noise 5.15 -> 3.31: the layer's history was being cut away by a test
+	// that has nothing to say about it. Both reference packs keep the cloud out of
+	// the scene clamp; this is the same answer, on a buffer of the layer's own.
+	//
+	// ⚠️ THERE IS NO CLAMP ON THIS HISTORY, and that is the deliberate
+	// difference from the scene's. The clamp exists to throw away history that
+	// disagrees, and what it would be asked to judge here is the block-constant
+	// dither it cannot see. The price is the trail recorded against
+	// CLOUD_HISTORY_STRENGTH: a moving edge is dragged for about five frames.
+	//
+	// ⚠️ THE ONE APPROXIMATION: THE CLOUD'S DISTANCE IS THE LAYER'S ENTRY.
+	// The march samples the cloud somewhere along the ray, not at its entry, and the
+	// point that goes into the history has to be one the camera can reproject - so
+	// this uses the entry, which CloudLayerInFront has already computed (that is why
+	// it hands it back now). The error is zero at the near edge of a cloud and grows
+	// with the ray's depth inside the layer; the alternative is marching a second
+	// time here, which is the cost this pass cannot pay.
+	//
+	// NOTE: the distance is floored at one block, and that is not cosmetic. A camera
+	// inside the shell gets an entry of exactly zero from CloudShellSpan, and the sky
+	// branch of CloudLayerInFront returns before the `enter > 0.0` test - so those
+	// pixels would hand ReprojectWorldPosition a point at the camera, where the
+	// projection's w is about zero. offScreen would catch the result, so it would be
+	// safe and would throw away every history sample in exactly the place the layer is
+	// around the player. A floor of one block keeps them.
+	float cloudLayerEntry = 0.0;
+	bool cloudInFront = CloudLayerInFront(
+		cloudWorldDir, sceneDistanceHere, sceneIsSky, cloudLayerEntry);
+
+	// The b1017 path, and what the two branches below start from: with
+	// CLOUD_HISTORY off this is what is composited, the same expression the pass
+	// used before b1018.
+	vec4 cloudAccumulated = cloudLayer;
+
+	#ifdef CLOUD_HISTORY
+		if (cloudInFront) {
+			vec3 cloudWorldPos = cameraPosition
+				+ cloudWorldDir * max(cloudLayerEntry, 1.0);
+
+			Reprojection cloudReprojection =
+				ReprojectWorldPosition(cloudWorldPos, screenCoord);
+
+			// The same two reprojection tests the scene's history gets, plus the
+			// frame counter because this buffer has no written-marker (see
+			// CloudHistoryTapUsable). The camera-only part is the approximation above:
+			// wind that moves the cloud between frames is not in here at all.
+			bool cloudHistoryUsable = !cloudReprojection.offScreen
+				&& !cloudReprojection.behindCamera && frameCounter >= 2;
+
+			vec4 cloudHistory = cloudHistoryUsable
+				? CloudHistorySample(cloudReprojection.previousCoord)
+				: vec4(0.0);
+
+			// ⚠️ NO VARIANCE CLAMP HERE, and this is the one place where the
+			// cloud is treated differently from the scene on purpose. The test is only
+			// "is what came back a colour": the sentinel CloudHistorySample returns
+			// when no tap was usable carries alpha -1, and the same rejection covers
+			// a history that failed the reprojection or the frame counter.
+			if (dot(cloudHistory, cloudHistory) < 1.0e18
+				&& cloudHistory.a > 0.0) {
+				cloudAccumulated = mix(
+					cloudHistory, cloudLayer, 1.0 - CLOUD_HISTORY_STRENGTH);
+
+				// ⚠️ AND THE COVERAGE IS CLAMPED AFTER THE MIX, which is b1018's
+				// review finding rather than its author's first draft. The Catmull-Rom
+				// taps carry negative lobes, so the filtered coverage can overshoot
+				// past 1 - and `current * (1 - a)` below would then take a NEGATIVE
+				// amount of the scene away, while the `a <= 1` in
+				// CloudHistoryTapUsable would refuse the whole frame's history next
+				// time round. A cloud that brightens and then freezes.
+				cloudAccumulated.a = clamp(cloudAccumulated.a, 0.0, 1.0);
+			}
+		}
+	#endif
+
+	if (cloudInFront) {
+		current = current * (1.0 - cloudAccumulated.a) + cloudAccumulated.rgb;
 	}
 
 	// Kept as it arrived, for the debug view below: the repair further down would
@@ -1246,6 +1523,13 @@ void main() {
 		gl_FragData[1] = vec4(
 			max(current, vec3(1.0e-7)),
 			currentUsable ? 1.0 : 0.0);
+
+		// The third target is written here too, and that is a review finding on
+		// b1018 rather than tidiness: a RENDERTARGETS entry that a path never writes
+		// holds whatever was in the buffer, so this view, which returns early frame
+		// after frame, would leave the cloud's history frozen for as long as it was
+		// open, and the accumulation would resume from stale content when it closed.
+		gl_FragData[2] = cloudInFront ? cloudAccumulated : vec4(0.0);
 
 		return;
 		#endif
@@ -2097,4 +2381,12 @@ void main() {
 	gl_FragData[1] = vec4(
 		max(resolved, vec3(1.0e-7)),
 		currentUsable ? 1.0 : 0.0);
+
+	// The cloud's own history (batch 1020), alongside the two above. Written on
+	// every path, including with CLOUD_HISTORY off, where `cloudAccumulated` is just
+	// `cloudLayer`: a declared target that nothing writes holds whatever was in the
+	// buffer, and the moment the option came back on that is what the accumulation
+	// would start from. Off, this is a dead store; on, it is the next frame's
+	// history.
+	gl_FragData[2] = cloudInFront ? cloudAccumulated : vec4(0.0);
 }

@@ -364,6 +364,8 @@ option.VOLUMETRIC_CLOUD_RESOLUTION.comment = 体积云按全、半、三分之�
 value.VOLUMETRIC_CLOUD_RESOLUTION.0 = 全
 value.VOLUMETRIC_CLOUD_RESOLUTION.1 = 半
 value.VOLUMETRIC_CLOUD_RESOLUTION.2 = 三分之一
+option.CLOUD_HISTORY = 云的历史
+option.CLOUD_HISTORY.comment = 云层自己的时域累积：约五帧历史，存在独立缓冲里，抗锯齿的方差夹取碰不到它。开：画面更干净，风推动云时边缘会拖几帧残影；关：只用当前帧，更噪但不会拖影。
 
 screen.CLOUD_REALISTIC_SETTINGS = 写实云
 option.VOLUMETRIC_CLOUD_REALISTIC_HEIGHT = 云层高度
@@ -819,7 +821,7 @@ value.SURFACE_COLORS.NONE = 关闭（纯白世界）
 value.SURFACE_COLORS.VERTEX_COLOR = 顶点色（保留植被颜色）
 value.SURFACE_COLORS.WORLD_POSITION = 世界位置
 value.SURFACE_COLORS.WORLD_NORMAL = 世界正常
-option.PBR_DEBUG = 材质调试视图 [build 1019]
+option.PBR_DEBUG = 材质调试视图 [build 1020]
 option.PBR_DEBUG.comment = 用材质通道的可视化替换画面；均匀的灰或白说明资源包对该方块没有这项数据。
 value.PBR_DEBUG.PBR_DEBUG_NONE = 关闭
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = 高度通道
