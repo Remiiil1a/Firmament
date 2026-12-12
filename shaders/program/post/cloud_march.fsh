@@ -52,7 +52,7 @@ const bool colortex15Clear = false;
 
 // colortex15 is the one target. RENDERTARGETS rather than DRAWBUFFERS, because
 // DRAWBUFFERS is one character per attached buffer and cannot name a buffer above
-// nine: "DRAWBUFFERS:15" is buffers 1 and 5 - the fog and the sky-light copy -
+// nine: a DRAWBUFFERS 15 would be buffers 1 and 5 - the fog and sky-light copy -
 // and writing those from here would change the picture. The limit is the same
 // one spelled out above the DRAWBUFFERS in /program/post/volumetric_fog.fsh.
 /* RENDERTARGETS: 15 */

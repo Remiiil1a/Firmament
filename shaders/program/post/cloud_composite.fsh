@@ -76,9 +76,10 @@ const bool colortex11Clear = false;
 //
 // RENDERTARGETS rather than DRAWBUFFERS, for the same reason
 // /program/post/cloud_march.fsh uses it for colortex15: DRAWBUFFERS is one character
-// per attached buffer, so it cannot name a buffer above nine - "DRAWBUFFERS:11" is
-// buffer 1 twice, not buffer eleven - and colortex11 is exactly such an index.
-// RENDERTARGETS is the directive that reaches it, and it takes a comma separated
+// per attached buffer, so it cannot name a buffer above nine - a DRAWBUFFERS 11
+// would be buffer 1 twice, not buffer eleven - and colortex11 is exactly such an
+// index. The RENDERTARGETS line below is the one that reaches it, and it takes a
+// comma separated
 // list of the attachment indices in gl_FragData order, the same form
 // /program/world/lit.fsh uses for its five.
 /* RENDERTARGETS: 0,11 */
@@ -557,7 +558,7 @@ void main() {
 	// same size, and composite writes the volumetric fog, which is quarter-size
 	// (`size.buffer.colortex1=0.25 0.25`). The scene is the frame's size, so putting
 	// the layer over it needs a pass whose targets are all that size - this one:
-	// RENDERTARGETS:0,11 are both full resolution.
+	// its two targets (0 and 11, see the directive above) are both full resolution.
 	//
 	// It has to come before composite1's resolve, which is the only consumer of the
 	// dither: the march is dithered, and that resolve is what averages it away.
