@@ -31,6 +31,12 @@ report problems in this project, not in Steadfast's.
 
 ### Fixed
 
+* **Clouds are drawn before the translucent pass again, so glass, ice and water dim
+  them instead of being painted over.** They had been composited in `composite1`, which
+  runs after the translucent geometry - the resolution work earlier in 1.1.0 crossed that
+  boundary - so a cloud in front of a window was drawn on top of the window. A new
+  `deferred2` pass composites them after the cloud march and before the translucents.
+
 * **Clouds, and anything else brighter than its neighbours, reached the screen
   dimmed by the temporal resolve.** Its variance clamp bounded the history by the
   neighbourhood mean plus 1.25 deviations, and for a pixel that is its own

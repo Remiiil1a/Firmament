@@ -183,7 +183,7 @@
 //
 // NOTE: THE PASS'S RESOLUTION (batch 1014, wired up in 1015). 0 is full, 1 is half
 // in each axis and 2 is a third: the pass in /program/post/cloud_march.fsh runs at
-// that scale and writes colortex15, and composite1 upsamples it back to the frame
+// that scale and writes colortex15, and deferred2 upsamples it back to the frame
 // with a depth-weighted filter. Half is a quarter of the march's pixels, a third is
 // a ninth, and the price is a softer cloud edge.
 //
@@ -219,9 +219,9 @@
 //
 // ⚠️ THIS IS THE CLOUD'S OWN ACCUMULATION, NOT THE SCENE'S (batch 1020).
 // composite1 resolves the frame temporally anyway; what this adds is a second,
-// private history for the layer, in colortex11, written and read by composite1
-// alone. The two are decoupled on purpose, and the reason is a test that cannot
-// see this content.
+// private history for the layer, in colortex11, written and read by deferred2
+// alone (its body is /program/post/cloud_composite.fsh). The two are decoupled on
+// purpose, and the reason is a test that cannot see this content.
 //
 // WHY THEY HAVE TO BE. The scene resolve clamps its history against the 3x3
 // neighbourhood of the current frame (TAA_CLAMP). b1015 moved the cloud's dither
@@ -232,7 +232,7 @@
 // as clamp/noise 5.15 -> 3.31. Both reference packs keep the cloud out of the
 // scene clamp; this is the same separation, on a buffer this pass can fill itself.
 //
-// ON, composite1 accumulates the layer at CLOUD_HISTORY_STRENGTH with no variance
+// ON, deferred2 accumulates the layer at CLOUD_HISTORY_STRENGTH with no variance
 // clamp at all, because the clamp is the one thing that provably does not work
 // here. The price is the trail: wind is not in the reprojection, so a moving edge
 // is dragged for about those five frames, which is why the strength is short. OFF,
@@ -242,8 +242,8 @@
 // came on.
 //
 // ⚠️ A BOOLEAN, so `#define NAME` is on and `//#define NAME` is off: the same
-// form as VOLUMETRIC_CLOUD_DITHER above, and the reader in composite1.fsh tests it
-// with #ifdef, which is what the loader needs before it shows the row.
+// form as VOLUMETRIC_CLOUD_DITHER above, and the reader in deferred2's program
+// tests it with #ifdef, which is what the loader needs before it shows the row.
 #define CLOUD_HISTORY
 
 // How large the cloud masses are. This is a multiplier on the noise's frequency,

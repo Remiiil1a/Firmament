@@ -22,10 +22,11 @@
 // cannot change its own viewport, so the scaled march had to become a program of
 // its own - deferred1, which Iris runs after deferred and before composite.
 //
-// ⚠️ composite1 READS THIS BUFFER (batch 1015). deferred1 marches the layer here,
-// at the option's scale, and the first thing composite1 does is upsample it -
-// depth-aware, so that the terrain behind a cloud edge does not bleed into the
-// layer - and composite it over the scene ahead of the temporal resolve. The
+// ⚠️ deferred2 READS THIS BUFFER (batch 1015; the reader moved in batch 1022).
+// deferred1 marches the layer here, at the option's scale, and the first thing
+// deferred2 does is upsample it - depth-aware, so that the terrain behind a cloud
+// edge does not bleed into the layer - and composite it over the scene ahead of
+// the temporal resolve. The
 // screen march that used to live in /program/post/copy_and_fog.fsh is gone with
 // this batch; that file now runs the reflection panorama and nothing else.
 //
@@ -36,7 +37,7 @@
 // ⚠️ THE OUTPUT IS VolumetricClouds() UNCHANGED, AND IT IS NOT PREMULTIPLIED.
 // It is the cloud's OWN colour over the coverage in `a`: volumetric.glsl divides
 // `scattered` by `1 - transmittance` before returning, see the return note there.
-// The premultiplication is the consumer's, once per upscale tap, in composite1's
+// The premultiplication is the consumer's, once per upscale tap, in deferred2's
 // CloudUpsample - writing `rgb * a` here as well would darken the layer twice.
 
 // RGBA16F: the scattering colour is HDR and the coverage needs an alpha, and
@@ -175,7 +176,7 @@ void main() {
 				// EVERY one of them is nearer than the layer's entry. A texel that
 				// straddles a silhouette therefore marches, even though part of what it
 				// covers is terrain, and the pixels that are really terrain are cut at
-				// full resolution by composite1's CloudUpsample - which is why that
+				// full resolution by deferred2's CloudUpsample - which is why that
 				// filter weighs a tap by the scene depth at the tap against the scene
 				// depth at the pixel being written.
 				bool everyCornerNearer = true;

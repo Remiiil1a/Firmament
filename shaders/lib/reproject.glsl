@@ -70,7 +70,7 @@
 // what is left of the split is `travelView` in motion_blur.glsl, which is the
 // rotation-only part.
 //
-// Two programs do that: composite1 (both of its modes - the previous-frame
+// Three programs do that now: composite1 (both of its modes - the previous-frame
 // matrices and previousCameraPosition are declared right above the include, and
 // viewWidth and viewHeight arrive through lib/taa.glsl, which composite1 includes
 // before this file), and environment/effects/motion_blur.glsl. That last one is
