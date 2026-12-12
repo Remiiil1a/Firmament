@@ -92,9 +92,10 @@ const int colortex5Format = R8;
 // its origin - /environment/clouds/cloud_panorama.glsl is where the mapping and the reasoning are.
 //
 // ⚠️ IT IS NOT CLEARED BETWEEN FRAMES, AND THAT IS THE WHOLE MECHANISM. The pass that reads it is
-// the translucent gbuffer, which runs BEFORE this one, so a reflection samples the previous frame's
-// panorama. A clear would leave every reflection looking into an empty buffer, which reads exactly
-// like "the option does nothing". The flag is declared here as well as in shaders.properties
+// the translucent gbuffer, which runs AFTER this one - the deferred array runs first, then the
+// translucent geometry - so a reflection samples THIS frame's panorama. A clear would still be wrong
+// for a different reason: it would leave every reflection looking into an empty buffer for the whole
+// frame, which reads exactly like "the option does nothing". The flag is declared here as well as in shaders.properties
 // because the two loaders read it from different places (see the note on colortex3Clear in
 // composite1.fsh).
 const int RGBA16F = 0;

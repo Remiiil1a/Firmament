@@ -1155,10 +1155,13 @@ void main() {
 	// 3x3 neighbourhood of the current frame and cuts the history to the mean plus
 	// or minus TAA_CLAMP deviations. b1015 changed the cloud's dither from 1 px to
 	// 2-3 px blocks, and the layer is marched at half or a third of the screen, so
-	// at a third ONE CLOUD TEXEL IS 3x3 SCREEN PIXELS - the resolve's whole window
-	// is one cloud sample, the deviation is zero, and the clamp holds the history
-	// at that sample's value no matter what the accumulation had. Measured in b1017
-	// as clamp/noise 5.15 -> 3.31: the layer's history was being cut away by a test
+	// at a third ONE CLOUD TEXEL IS 3x3 SCREEN PIXELS. The statistics read
+	// colortex0, where the cloud arrives through this pass's own composite - so of
+	// the nine samples exactly ONE carries the cloud and eight are whatever is
+	// behind it, and a bright cloud over a dark background is the 1-of-9 shape that
+	// b1021's note at the clamp is about. The band also narrows against the noise:
+	// measured in b1017 as clamp/noise 5.15 -> 3.31, the layer's history was being
+	// cut away by a test
 	// that has nothing to say about it. Both reference packs keep the cloud out of
 	// the scene clamp; this is the same answer, on a buffer of the layer's own.
 	//
@@ -1276,7 +1279,9 @@ void main() {
 	// about 1/(1-0.85) = 6.7 frames at the TAA_STRENGTH of the day. That is
 	// the author's trailing, lagging water reflection.
 	//
-	// BATCH 778: the default is 0.125 now, which is a 1.1-frame history, so the
+	// BATCH 778: the default was 0.125 then, a 1.1-frame history, and b1013 moved it
+	// to 0.85 - about 6.7 frames - which is what pushes the swing this note describes
+	// onto whatever rides in that history. The arrangement below is unchanged:
 	// trail this note describes is gone. The arrangement below is unchanged -
 	// the reflection is still composited after the resolve - and that is why the
 	// reflection does not trail. What the short history buys is the swing the
@@ -1891,6 +1896,35 @@ void main() {
 	// neighbourhood's brightest value is at or above its mean - so the lower end is
 	// never above the upper one, whatever the deviation does.
 	historyUpper = min(historyUpper, neighborhoodMaximum);
+
+	// ⚠️ BATCH 1021: THE BAND'S UPPER END MAY NOT EXCLUDE THIS PIXEL'S OWN VALUE.
+	//
+	// A pixel brighter than its own neighbourhood gets its history clipped to the
+	// statistical bound, and it does so every frame, which reads as a steady dimming
+	// and not as noise. The arithmetic is one bright sample in nine: a mean of d/9 and
+	// a deviation of 0.314d, so `mean + TAA_CLAMP * deviation` is 0.504d at the shipped
+	// 1.25. The band is cut to about half of whatever is standing there; what reaches
+	// the screen is higher than that, because the blend and the pull-back below both
+	// keep some of the fresh sample - roughly 0.55d at the shipped history weight.
+	// TAA_CLAMP 3.0 puts the same bound at 1.054d, past this pixel's own value, so the
+	// clipping stops - which is why raising it was the workaround.
+	//
+	// The upper end exists to reject a history BRIGHTER than this frame shows nearby.
+	// This pixel's own value is not that: it is this frame, and after the NaN repair
+	// above it is always finite. So reaching it loosens nothing about stale bright
+	// history - a bright history over a dark pixel is still cut by the bound above.
+	//
+	// NOTE: THIS IS A GUARANTEE NEITHER BLISS NOR THIS PACK HAD. Bliss's clamp is the
+	// same `moments -/+ 1.25 * standardDev` (composite5.fsh:375), so it clips a lone
+	// bright pixel in exactly the same way; it is only less visible there because its
+	// blend factor is 0.125, a 1.1-frame history. The centre sample is already in the
+	// statistics, so having it there does NOT buy this - what buys it is capping the
+	// upper end with the centre's value, which is the line below.
+	//
+	// AND IT IS THE UPPER END ONLY. The lower bound has the mirror bug (a lone dark
+	// pixel in a bright neighbourhood is lifted the same way) and does not get the
+	// same treatment here: it is a different symptom and it has not been reported.
+	historyUpper = max(historyUpper, current);
 
 	// BATCH 777: THE BAND IS WIDENED BY THE REFLECTION THAT IS ACTUALLY APPLIED.
 	//

@@ -23,10 +23,22 @@ report problems in this project, not in Steadfast's.
 * **The cloud layer keeps a temporal history of its own** (`Cloud history`, on by default).
   It accumulates in a full-screen buffer at 80% per frame with no variance clamp, which is
   what the scene resolve cannot do for it: at half and a third of the screen one marched
-  texel covers 2x2 or 3x3 pixels, so the resolve's 3x3 neighbourhood sits inside a single
-  sample, its deviation is zero, and the history was being cut away every frame. The
+  texel covers 2x2 or 3x3 pixels, so of the resolve's nine neighbourhood samples only one carries the
+  cloud - the other eight are whatever stands behind it - and the history was being
+  cut away every frame. The
   layer's noise is now averaged by a history that is its own. Costs one screen-sized
   RGBA16F buffer.
+
+### Fixed
+
+* **Clouds, and anything else brighter than its neighbours, reached the screen
+  dimmed by the temporal resolve.** Its variance clamp bounded the history by the
+  neighbourhood mean plus 1.25 deviations, and for a pixel that is its own
+  neighbourhood's brightest value - a lone cloud, a glint - that bound sits at about
+  half the pixel's brightness, so the sample was clipped every frame: a steady dimming
+  rather than noise. The upper bound now reaches the pixel's own value, which cannot
+  let a history brighter than the current frame through. Raising the clamp was the
+  workaround; it is no longer needed.
 
 ### Removed
 

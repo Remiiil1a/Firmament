@@ -853,9 +853,13 @@ vec4 TranslucentLighting(
 		// What a NaN here costs is worse than a wrong highlight: `fresnel` goes
 		// into `mix(fragmentColor.rgb, reflectedColor, fresnel)` below and into
 		// `srcAlpha *= 1.0 - fresnel`, so it reaches the water's colour AND its
-		// alpha. And water is drawn with AFTER_DEFERRED, so it is composited
-		// after composite1's temporal resolve - none of the NaN-repair guards in
-		// that pass ever see it. It reaches the tonemapper as black.
+		// alpha. And water is drawn with AFTER_DEFERRED, which puts it after the
+		// deferred array and BEFORE composite1 - `IrisRenderingPipeline.beginTranslucents`
+		// runs the deferred passes, then draws the translucent geometry, and the
+		// composite stage is after all of it. So composite1's NaN-repair guards DO see
+		// this colour, and the note here used to claim the opposite (b1021 corrected the
+		// timeline). A black survives to the tonemapper only because nothing in that pass
+		// treats a finite zero as a number that is not one.
 		//
 		// The exponent is a constant, so `pow` is the only way this can happen
 		// and one clamp is the whole of the fix.
