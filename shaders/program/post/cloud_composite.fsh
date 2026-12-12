@@ -293,14 +293,12 @@ bool CloudLayerInFront(vec3 worldDir, float sceneDistance, bool sceneIsSky,
 		return true;
 	}
 
-	// NOTE: `enter > 0.0` IS KEPT AS IT WAS, and what it does when the camera is INSIDE
-	// the shell is worth writing down: CloudShellSpan answers a ZERO entry there, so the
-	// test refuses the composite and the layer disappears from the screen while the
-	// player is inside it. That is not this batch's regression - the deferred pass had
-	// the same `> 0.0` before b1015 - so it is recorded in PROGRESS.md section 7 rather
-	// than changed here, where it would ride along with a fix the author has to be able
-	// to attribute on its own.
-	return enter > 0.0 && enter < sceneDistance;
+	// b1026: inside the shell CloudShellSpan answers a ZERO entry (the layer starts at
+	// the camera), so enter <= 0.0 means "already in the layer" and the composite is
+	// admitted instead of leaving the whole screen cloudless. Outside the shell every
+	// hit has a positive entry, so this branch changes nothing there. The <= also
+	// covers the negative-root wording two other consumers carry. PROGRESS 7.7.
+	return enter <= 0.0 || enter < sceneDistance;
 }
 
 // How fast the upscale's depth weight gives up on a tap, per unit of scene depth.

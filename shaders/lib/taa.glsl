@@ -43,7 +43,7 @@
 // history: the reflection is applied by composite1 before the resolve now, and
 // the resolve's history is the only one it has.)
 
-// What this pass does with the frames it is given. **Off by default.**
+// What this pass does with the frames it is given. **On by default since v1.0.0** (see below).
 //
 // ON is the anti-aliasing: the gbuffer programs render with a sub-pixel offset
 // that walks one step of a low-discrepancy sequence per frame, and the pass
@@ -55,7 +55,7 @@
 // reprojection, the clamp and the history blend. "Close to", because a pixel
 // the geometry left not-a-number still comes out black rather than as itself.
 //
-// **Why Off is still the default: a black blot.** Recorded here as the history
+// **Why it was off by default for so long: a black blot.** Recorded here as the history
 // of the decision, not as a diagnosis: it was reported, reproduced by the user,
 // and chased through many batches before the chain that carries it was found -
 // see BATCH_LOG.md 136 onwards, and the guards in composite1.fsh that came
@@ -78,7 +78,7 @@
 // dither - the godrays and the sky's own dither keep their noise. See the
 // recorded note at BATCH_LOG.md 163.
 //
-// The two numbers are frozen. TAA_ON was 1 before a second mode existed at all,
+// The two numbers are frozen. The mode value was 1 before a second mode existed at all,
 // and Iris keeps the value an option was set to, so renumbering it would silently
 // change what an existing configuration means.
 //
@@ -90,8 +90,9 @@
 // How much of the accumulated history each frame keeps, for a pixel that did not
 // move since the previous frame.
 //
-// BATCH 778: 0.125, AND THE COMPARISON THAT PUT IT HERE WAS ARITHMETICALLY
-// BACKWARDS.
+// BATCH 778: THE OLD 0.125, AND THE COMPARISON THAT PUT IT HERE WAS ARITHMETICALLY
+// BACKWARDS. (The value below is the later 0.85; this note keeps the 0.125 story
+// because the lesson is in the comparison, not in the number.)
 //
 // 767 set this to 0.9 on the argument that Bliss's history is 1.1 frames and this
 // pack's was 6.7, so a shorter history was the whole of why Bliss's reflection
@@ -112,11 +113,11 @@
 // never the reason the reflection was noisier. The reason was that the reflection
 // was not being averaged at all (batch 777).
 //
-// ⚠️ SO 0.125 HERE IS NOT BLISS'S 0.125. It is the value the author arrived at by
-// testing, and it is a 1.1-frame history - much shorter than Bliss's 8. It is
-// kept because it is what the picture wants, not because it matches Bliss.
+// ⚠️ SO THE OLD 0.125 HERE WAS NOT BLISS'S 0.125. It was the value the author arrived
+// at by testing, and it was a 1.1-frame history - much shorter than Bliss's 8.
+// The current 0.85 below is a 6.7-frame history, the same order as Bliss's 8.
 //
-// WHY IT IS SHORT, AND WHAT IT BUYS. Batch 777 made the reflection accumulate for
+// WHY IT WAS SHORT, AND WHAT IT BOUGHT. Batch 777 made the reflection accumulate for
 // the first time, and that exposed a swing the author reports as the reflection
 // going dark and bright as the camera moves. The mechanism is in the resolve:
 // `current` carries no reflection and `history` does, so the previous frame's
@@ -126,9 +127,10 @@
 // resolve in composite1.fsh has the arithmetic) - so the reflection's share of the
 // picture drops by that much and comes back when the camera stops.
 //
-// A short history shrinks that swing in proportion - at 0.125 the previous frame
-// contributes an eighth, so there is almost nothing left to swing against. It does
-// not remove the mechanism, it makes it small. The mechanism itself is the
+// A short history shrinks that swing in proportion - at the old 0.125 the previous
+// frame contributed an eighth. At the current 0.85 the swing is larger, which is
+// why the stillness term (now with a pixel scale, batch 1018) carries more of
+// the work. The mechanism itself is the
 // reflection being composited after the resolve, which is batch 758's arrangement
 // and is what keeps the reflection from trailing.
 //
