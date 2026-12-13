@@ -152,7 +152,7 @@
 // CLOUD_TARGET_STEP and volumetric.glsl. A ray
 // that leaves the layer early stops early, so the shallow angles cost less than
 // the cap rather than more.
-#define VOLUMETRIC_CLOUD_REALISTIC_STEPS 16 // [4 5 6 7 8 9 10 12 14 16 18 20 22 24 26 28 30 34 38 42 46 50]
+#define VOLUMETRIC_CLOUD_REALISTIC_STEPS 24 // [4 5 6 7 8 9 10 12 14 16 18 20 22 24 26 28 30 34 38 42 46 50]
 #define VOLUMETRIC_CLOUD_REALISTIC_LIGHT_STEPS 6 // [1 2 3 4 5 6 7 8 10 12]
 
 // How fast the view ray's step grows with distance from the camera.
@@ -277,7 +277,7 @@
 // march the octave reads alone are sixteen more per pixel per octave: 48 at 3, 80 at the
 // default of 5, and 128 at the option's maximum of 8. The light march pays for 2 octaves
 // only. Raise this and watch the frame time.
-#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVES 5 // [1 2 3 4 5 6 7 8]
+#define VOLUMETRIC_CLOUD_REALISTIC_OCTAVES 4 // [1 2 3 4 5 6 7 8]
 // ⚠️ SCALE AND FADE WERE THE INSTRUMENT'S VALUES (2.35 / 0.85) WHEN THE READ WAS PORTED
 // IN b885; the author re-tuned the fade to 0.65 and the scale to 2.6, and in b1013 set the
 // scale back to 2.35 with five octaves - which is the pair they are shipped at now. The READ
@@ -320,8 +320,8 @@
 // NOTE: THERE IS NO REFERENCE FOR THIS ONE, so these are chosen rather than
 // copied. The layer sits between the other two so that the menu reads sensibly,
 // and the numbers will be tuned against a picture rather than against a pack.
-#define VOLUMETRIC_CLOUD_FANTASY_HEIGHT 600 // [200 300 400 500 600 700 800 1000 1200 1500 1800 2000]
-#define VOLUMETRIC_CLOUD_FANTASY_THICKNESS 400 // [100 150 200 250 300 400 500 600 800 1000 1200 1500]
+#define VOLUMETRIC_CLOUD_FANTASY_HEIGHT 800 // [200 300 400 500 600 700 800 1000 1200 1500 1800 2000]
+#define VOLUMETRIC_CLOUD_FANTASY_THICKNESS 1000 // [100 150 200 250 300 400 500 600 800 1000 1200 1500]
 #define VOLUMETRIC_CLOUD_FANTASY_COVERAGE 0.2 // [0.0 0.1 0.2 0.3 0.4 0.5 0.55 0.6 0.65 0.7 0.75 0.8 0.85 0.9 0.95 1.0]
 
 // The fantasy style's rain increment - see the realistic one for what it is and how the
@@ -336,7 +336,7 @@
 // silhouette is the point. Turning DETAIL up gives it the same raggedness the realistic style has,
 // which is available but is not what the style is for.
 
-#define VOLUMETRIC_CLOUD_FANTASY_STEPS 16 // [4 6 8 10 12 14 16 18 20 24 28 32 40 48 56 64]
+#define VOLUMETRIC_CLOUD_FANTASY_STEPS 24 // [4 6 8 10 12 14 16 18 20 24 28 32 40 48 56 64]
 #define VOLUMETRIC_CLOUD_FANTASY_LIGHT_STEPS 4 // [1 2 3 4 5 6 7 8 10 12]
 
 #define VOLUMETRIC_CLOUD_FANTASY_SCALE 1.0 // [0.25 0.4 0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.4 1.7 2.0 2.4 3.0 4.0]
@@ -344,7 +344,7 @@
 // The same four numbers as the realistic style's, and they mean the same thing - see
 // the note there. Only the defaults differ: a fantasy cloud is built from fewer
 // octaves because its silhouette is drawn rather than grown.
-#define VOLUMETRIC_CLOUD_FANTASY_OCTAVES 1 // [1 2 3 4 5 6 7 8]
+#define VOLUMETRIC_CLOUD_FANTASY_OCTAVES 2 // [1 2 3 4 5 6 7 8]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_SCALE 2.2 // [2.0 2.2 2.4 2.6 2.8 3.0 3.2 3.4]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_FADE 0.65 // [0.0 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 1.0]
 #define VOLUMETRIC_CLOUD_FANTASY_OCTAVE_TWIST 0.61 // [0.0 0.26 0.44 0.61 0.79 1.05 1.31 1.57]
@@ -363,7 +363,7 @@
 // step, and the cloud is a shape with a drawn boundary rather than a body of gas.
 // It is a fraction of the realistic edge width rather than a width of its own, so
 // that the two styles' edges start from the same place.
-#define VOLUMETRIC_CLOUD_FANTASY_HARDNESS 0.8 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
+#define VOLUMETRIC_CLOUD_FANTASY_HARDNESS 1.0 // [0.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1.0]
 
 // How strongly the cloud is outlined where it is thin.
 //
