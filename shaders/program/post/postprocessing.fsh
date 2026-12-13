@@ -33,6 +33,11 @@ const int colortex0Format = R11F_G11F_B10F;
 #include "/lib/tonemap_uchimura.glsl"
 #include "/lib/srgb.glsl"
 
+// CAS strength, declared here as well as in /lib/taa.glsl:175 - the two must
+// carry the same value and range. Only this line is duplicated; the rest of
+// taa.glsl (unguarded viewWidth/viewHeight) is not needed by this pass.
+#define TAA_CAS 0.0 // [0.0 0.1 0.25 0.4 0.6 0.8 1.0]
+
 // The dither the final write applies: see lib/dither.glsl for why it is here, why
 // it is not Bayer8, and why it has no frame term.
 #include "/lib/dither.glsl"
@@ -348,6 +353,59 @@ uniform vec3 godraysColor;
 // midpoint of each edge, 2 in the corners.
 #define VIGNETTE_START 0.35 // [0.0 0.1 0.2 0.3 0.35 0.4 0.5 0.6 0.75 0.9 1.0]
 #define VIGNETTE_END 1.6 // [0.8 1.0 1.2 1.4 1.6 1.8 2.0]
+
+// b1033: contrast-adaptive sharpening (CAS, AMD/Mellow form) on the final
+// image, applied to the tonemapped value before LinearToSrgb - the same
+// relative position as Mellow final.fsh:475. Neighbours replicate the
+// pre-tonemap chain (bloom, vignette) per tap; the centre tap reuses the
+// `tonemapped` main already computed. Motion-blurred neighbours are not
+// replicated: with MOTION_BLUR on, only the centre is sharpened against
+// unblurred neighbours, by design (see plan).
+vec3 CasTonemap(vec3 c) {
+	#if TONEMAP == TONEMAP_UNCHARTED2
+		return Uncharted2Tonemap(c);
+	#else
+		return UchimuraTonemap(c);
+	#endif
+}
+
+vec3 CasTap(ivec2 px, vec2 coord) {
+	vec3 c = texelFetch(colortex0, px, 0).rgb;
+	#ifdef BLOOM
+		c += (textureLod(colortex12, coord, 0.0).rgb * BLOOM_TIGHT_WEIGHT
+			+ textureLod(colortex13, coord, 0.0).rgb * BLOOM_WIDE_WEIGHT) * BLOOM_STRENGTH;
+	#endif
+	#ifdef VIGNETTE
+		vec2 vo = coord * 2.0 - 1.0;
+		c *= 1.0 - VIGNETTE_STRENGTH * smoothstep(VIGNETTE_START, VIGNETTE_END, dot(vo, vo));
+	#endif
+	return clamp(CasTonemap(c), 0.0, 1.0);
+}
+
+vec3 CasApply(vec3 centre, ivec2 px) {
+	vec3 a = CasTap(px + ivec2(-1, -1), (vec2(px + ivec2(-1, -1))) * windowToScreen);
+	vec3 b = CasTap(px + ivec2( 0, -1), (vec2(px + ivec2( 0, -1))) * windowToScreen);
+	vec3 c9 = CasTap(px + ivec2( 1, -1), (vec2(px + ivec2( 1, -1))) * windowToScreen);
+	vec3 d = CasTap(px + ivec2(-1,  0), (vec2(px + ivec2(-1,  0))) * windowToScreen);
+	vec3 f = CasTap(px + ivec2( 1,  0), (vec2(px + ivec2( 1,  0))) * windowToScreen);
+	vec3 g = CasTap(px + ivec2(-1,  1), (vec2(px + ivec2(-1,  1))) * windowToScreen);
+	vec3 h = CasTap(px + ivec2( 0,  1), (vec2(px + ivec2( 0,  1))) * windowToScreen);
+	vec3 i9 = CasTap(px + ivec2( 1,  1), (vec2(px + ivec2( 1,  1))) * windowToScreen);
+	vec3 e = clamp(centre, 0.0, 1.0);
+	vec3 mn = min(min(min(d, e), min(f, b)), h);
+	vec3 mn2 = min(min(min(mn, a), min(g, c9)), i9);
+	vec3 mnS = mn + mn2;
+	vec3 mx = max(max(max(d, e), max(f, b)), h);
+	vec3 mx2 = max(max(max(mx, a), max(g, c9)), i9);
+	vec3 mxS = mx + mx2;
+	vec3 amp = clamp(min(mnS, 2.0 - mxS) / mxS, 0.0, 1.0);
+	amp = inversesqrt(amp);
+	float peak = 8.0 - 3.0 * TAA_CAS;
+	vec3 w = -vec3(1.0) / (amp * peak);
+	vec3 rcpW = vec3(1.0) / (1.0 + 4.0 * w);
+	vec3 window = (b + d) + (f + h);
+	return clamp((window * w + e) * rcpW, 0.0, 1.0);
+}
 
 void main() {
 	// Determine the position of this fragment on the screen in screen
@@ -675,6 +733,10 @@ void main() {
 		#else
 			vec3 tonemapped = UchimuraTonemap(color);
 		#endif
+
+		if (TAA_CAS > 0.0) {
+			tonemapped = CasApply(tonemapped, ivec2(gl_FragCoord.xy));
+		}
 
 		finalColor = DitherSrgb8(LinearToSrgb(tonemapped));
 	#endif
