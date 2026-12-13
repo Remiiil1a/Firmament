@@ -902,32 +902,18 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView, int stepsOv
 		steps = stepsOverride;
 	}
 
-	// ⚠️ THE STEP GROWS WITH DISTANCE, AND THE COUNT IS A CAP (batch 857).
-	//
-	// The step used to be `segment / steps`, which makes it a function of how far
-	// the ray travels through the layer - so a ray near the horizon took steps of
-	// thousands of blocks while one looking straight up took steps of a hundred.
-	// The samples were therefore coarse exactly where the ray was long, which is
-	// where the eye is looking.
-	//
-	// Growing the step with distance puts the fine samples near the camera and the
-	// coarse ones far away, which is where the detail stops mattering. The count
-	// is now the most steps a ray may take rather than the number it is divided
-	// by, so a ray that leaves the layer early stops early.
-	//
-	// NOTE: THE DISTANCE IS MEASURED FROM THE CAMERA, not from the layer's entry.
-	// That is what makes the near part of the cloud finer than the far part.
-	float stepGrowth = VOLUMETRIC_CLOUD_STEP_GROWTH;
-	float minStep = VOLUMETRIC_CLOUD_MIN_STEP;
-
-	#if VOLUMETRIC_CLOUD_STYLE != 2
-		// NOTE: THE FANTASY STYLE KEEPS THE OLD POLICY, and that is deliberate
-		// rather than an oversight. Its layer is 400 blocks thick and its edge is
-		// a hard cut, so what it needs is even coverage of the segment rather than
-		// detail near the camera - and its step count is a different option.
-		stepGrowth = 0.0;
-		minStep = (tExit - tEnter) / float(steps);
-	#endif
+	// b1026: EQUAL STEPS OVER THE REMAINING SEGMENT (was: step = max(MIN_STEP,
+	// distance*STEP_GROWTH), count capped). The geometric form covered only the
+	// first ~64 blocks of a 16-step march from inside the layer, so a horizontal
+	// ray inside the deck sampled almost nothing - raising STEPS or lowering
+	// GROWTH could not help. The Sundial/Vibroscat form divides the whole
+	// remaining interval by the count, so an inside-camera ray re-derives fine
+	// steps from its short chord. The count now follows the STEPS option as a
+	// cap over ceil(len/target): short in-layer chords still spread over it,
+	// long chords are bounded by the cap the option has always meant.
+	float segmentLength = tExit - tEnter;
+	int stepCount = int(clamp(ceil(segmentLength / CLOUD_TARGET_STEP), 1.0, float(steps)));
+	float stepLengthEq = segmentLength / float(stepCount);
 
 	// The dither, which is what stops the fixed step count from showing as bands.
 	//
@@ -1014,11 +1000,7 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView, int stepsOv
 	float distance = tEnter;
 
 	for (int i = 0; i < steps; i++) {
-		// NOTE: THE STEP IS RECOMPUTED FROM THE DISTANCE, which is what makes it grow, and the
-		// last one is clipped to the layer's exit so the march does not sample past the
-		// ceiling. It is declared here rather than outside the loop because the sample's own
-		// weight and the sample's own jitter both need it.
-		float stepLength = max(minStep, distance * stepGrowth);
+		float stepLength = stepLengthEq;
 
 		if (distance + stepLength > tExit) {
 			stepLength = tExit - distance;
