@@ -266,9 +266,31 @@ uniform vec2 windowToNdc;
 // translation unit over, and it cost a batch to find.
 #define CLOUD_PANORAMA_READ
 
+#if !defined(DEPTHTEX_HAND_PAIR_DECLARED)
+	#define DEPTHTEX_HAND_PAIR_DECLARED
+	uniform sampler2D depthtex0;
+	uniform sampler2D depthtex2;
+#endif
+
 #if defined(TRANSLUCENT)
 	#include "/environment/lighting/translucent.glsl"
 #endif
+
+// The pair of depth buffers the hand test below compares, declared here
+// because the translucent include above reads them and a shader has to see a
+// declaration before the code that uses it. depthtex0 has the hand and the
+// translucents in it; depthtex2 has neither, so the hand is where the first
+// is the nearer - the same pair composite1's handInFront compares, and the
+// same test environment_reflection.glsl makes at the end of its trace. The
+// read itself is in TranslucentLighting, at the end of the water and pane
+// traces, so a hit that lands on the hand is treated as no hit and the
+// surface keeps its sky reflection.
+//
+// The declaration itself already stands above the translucent include
+// (b1034): the trace there reads the pair, so it has to be declared before
+// the include, not after it. The marker keeps it to one declaration per
+// program whichever file arrives first, the same reason gbufferModelView
+// Inverse carries one.
 
 // The environment reflections for materials, which need the sky model above and
 // bring it in themselves if this program did not already ask for it. Only
@@ -327,7 +349,10 @@ uniform vec2 windowToNdc;
 // the hand's reason: trace here, against the last finished frame.
 #if (defined(PBR_HAND_ITEMS) || (defined(AFTER_DEFERRED) && defined(PBR_ENTITIES))) \
 	&& defined(PBR_SSR)
-	uniform sampler2D depthtex2;
+	// depthtex2 is declared above, beside the TRANSLUCENT include, under
+	// DEPTHTEX_HAND_PAIR_DECLARED: the translucent trace reads it there, and a
+	// second declaration of one uniform in one program is an error. This
+	// bundle now asks only for colortex4.
 	uniform sampler2D colortex4;
 
 	// The one test a hit has to pass that the trace does not make itself: it

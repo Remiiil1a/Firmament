@@ -95,6 +95,16 @@ layout(location = 1) out vec2 out1;
 // second declaration.
 #define CLOUD_PANORAMA_READ
 
+// The hand test TranslucentLighting makes at the end of its traces lives in
+// translucent.glsl, behind !defined(EXTERNALLY_DEFINED_UNIFORMS): the pair of
+// depth buffers it compares is not this program's to name - its opaque depth
+// is the mod's own texture, with different meaning - so the test is compiled
+// out here and every hit stands, which is the answer the test gives where it
+// does not fire. The constant is declared beside the include because the
+// macro expansion names it, and a name has to exist for the expansion to
+// substitute.
+#define handFade 1.0
+
 #if defined(TRANSLUCENT)
 	#define opaqueDepth vxDepthTexOpaque
 	#define projectionMatrix vxProj

@@ -503,6 +503,31 @@ const int noiseTextureResolution = 64;
 uniform int frameCounter;
 #endif
 
+// S2: THE STBN VOLUME, DECLARED HERE FOR THE SAME REASON AS frameCounter
+// ABOVE. The STBN branch of PbrReflectionNoisePair below reads it, and the
+// path that reaches this file through lit.fsh does not pass through
+// lib/cloudDither.glsl, which is where the volume is otherwise declared.
+//
+// Two guards, because they answer two different questions. The marker is
+// the pack's one-declaration rule: `stbn` is declared by exactly one of
+// this file and cloudDither.glsl, whichever is included first, and the
+// marker is shared so the second one compiles nothing. The feature guard
+// is why this declaration does not exist when PBR_ROUGH_REFLECTION_STBN is
+// off: the #else branch of the pair never reads the volume, so a disk
+// build without the option carries no sampler this file asked for. The
+// cloud path is unaffected either way - it declares the volume itself
+// whenever this file has not.
+//
+// The guard is written `#if defined(...) && !defined(M)` rather than
+// `#ifndef` because _check_uniform_dups.ps1 only recognises the
+// `!defined` form (see the noise texture above).
+#if defined(PBR_ROUGH_REFLECTION_STBN)
+#if !defined(STBN_TEXTURE_DECLARED)
+#define STBN_TEXTURE_DECLARED
+uniform sampler3D stbn;
+#endif
+#endif
+
 // The pair of uniform numbers the draw needs.
 //
 // BATCH 777: TWO HASHES WITH DIFFERENT COEFFICIENTS, NOT ONE HASH AND A SHIFT.
@@ -582,6 +607,61 @@ uniform int frameCounter;
 // The stride is the golden ratio again, for the same reason it is used for the
 // frame: successive indices land far apart in the interval instead of adjacent.
 vec2 PbrReflectionNoisePair(float sampleIndex) {
+#if defined(PBR_ROUGH_REFLECTION_STBN)
+	// S2: THE SAME PAIR, DRAWN FROM THE STBN VOLUME INSTEAD.
+	//
+	// The math downstream is untouched - this function still returns the two
+	// uniform numbers PbrReflectionDirectionJittered samples the cone with -
+	// only the source changes. The volume is the cloud march's
+	// (lib/cloudDither.glsl, img/stbn_scalar_128x128x64.dat), so this branch
+	// adds nothing to the pack's texture budget and needs no new asset.
+	//
+	// The cell is the pixel's own, moved by a constant offset. Without the
+	// offset this read the same texel CloudDitherBlue reads, with the same
+	// slice arithmetic, and the two draws would be bit-for-bit the same
+	// number - the reflection's noise would track the cloud dither wherever
+	// both are on screen. The offset is constant rather than a hash of the
+	// pixel, because what has to break is the identity with the cloud's
+	// read, and a constant shift inside a torus does that while keeping the
+	// 128-pixel tiling intact.
+	//
+	// The slice is an odd permutation of the frame number rather than the
+	// frame number itself. `frameCounter & 63` cycles in lockstep with the
+	// TAA's own 8-frame jitter (`fmod(frameCounter, 8)`), so the draw would
+	// repeat on the resolve's own period and the spectrum would carry a peak
+	// at 1/8 frame^-1. Multiplying by 13 (odd, hence a permutation of Z/64)
+	// walks the slices in an order coprime to 8, so the two cycles stop
+	// agreeing. The slice is the same for every sample of a pixel - see the
+	// pair rule below.
+	//
+	// The pair is two reads of ONE slice: u1 at this pixel's cell, u2 at a
+	// different cell of the same slice. The second cell is this one moved by
+	// a fixed stride, so the two numbers come from unrelated texels of one
+	// blue-noise slice instead of from two slices of the same texel. The
+	// other way round - two components from two slices of one cell, which is
+	// what a per-component slice walk would give - puts both numbers on the
+	// same mother field at two rotations, and the pair then traces a curve
+	// rather than covering the square (the defect the b777 note above
+	// measured at 12.5% fill for the derived pair).
+	//
+	// Each extra sample of the cone is a different cell of the same slice,
+	// reached by an odd stride in x. Two draws of one pixel must be
+	// independent or averaging them buys nothing, and a stride of 17 cells
+	// per sample (odd, coprime to 128) puts successive draws in unrelated
+	// parts of the slice instead of neighbours. The stride is multiplied
+	// through the same `& 127` wrap as the offset, so every read stays
+	// inside the tile for any sampleIndex the callers pass.
+	int draw = int(sampleIndex + 0.5);
+
+	ivec2 cell = (ivec2(gl_FragCoord.xy) + ivec2(37, 91)) & 127;
+	int slice = (frameCounter * 13) & 63;
+
+	float u1 = texelFetch(stbn, ivec3(cell, slice), 0).r;
+	ivec2 cell2 = (cell + ivec2(53, 29) + ivec2(17 * draw, 0)) & 127;
+	float u2 = texelFetch(stbn, ivec3(cell2, slice), 0).r;
+
+	return vec2(u1, u2);
+#else
 	float frame = (float(frameCounter) + sampleIndex * 0.618034) * 0.618034;
 
 	// The texture coordinate, wrapped to the texture's own size. The frame term
@@ -604,6 +684,7 @@ vec2 PbrReflectionNoisePair(float sampleIndex) {
 			0.00583715 * gl_FragCoord.x
 			+ 0.06711056 * gl_FragCoord.y
 			+ frame)));
+#endif
 }
 // The mip level a reflection is sampled at, from how rough the surface is and
 	// how far the ray travelled.

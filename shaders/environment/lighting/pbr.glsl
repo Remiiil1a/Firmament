@@ -907,6 +907,25 @@ const float PBR_RAIN_WET_ROUGHNESS_FLOOR = 0.06;
 
 // #define PBR_ROUGH_REFLECTION
 
+// Whether the cone's noise is drawn from the spatiotemporal blue-noise volume
+// instead of the texture-plus-hash pair.
+//
+// OFF is the shipped pair (a 64x64 noise lookup and an analytic hash, b777/b782),
+// kept as the fallback. ON reads the same STBN volume the cloud march dithers
+// with (lib/cloudDither.glsl), with an offset cell and frame slice so the draw does
+// not track the cloud phase, and crosses frames through an odd slice permutation so
+// it does not lock onto the TAA 8-frame cycle. Only bites while
+// PBR_ROUGH_REFLECTION is on: with the cone off there is no draw to serve.
+//
+// ⚠️ THE COMMENT ABOVE MUST NOT TOUCH THE #define, for the same reason as the
+// one above it. The blank line is load-bearing.
+
+// #define PBR_ROUGH_REFLECTION_STBN
+#ifdef PBR_ROUGH_REFLECTION_STBN
+	// The test below is what makes Iris register this as a boolean option.
+	// The actual use is in reflections.glsl (PbrReflectionNoisePair).
+#endif
+
 // How many directions the reflection draws from its cone, per pixel.
 //
 // BATCH 783. The reflection used to draw ONE direction and trace it, so a rough
@@ -924,7 +943,7 @@ const float PBR_RAIN_WET_ROUGHNESS_FLOOR = 0.06;
 // The cost is linear and it is the trace that costs, not the draw: each sample
 // is a full ScreenSpaceRaytrace at PBR_SSR_STEPS steps. So this is the second
 // setting to lower if reflections are too expensive, after PBR_SSR_STEPS.
-#define PBR_SSR_SAMPLES 3 // [1 2 3 4]
+#define PBR_SSR_SAMPLES 1 // [1 2 3 4]
 
 // How much sky a surface has to see before it reflects any of it.
 //

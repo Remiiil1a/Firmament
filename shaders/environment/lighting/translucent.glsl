@@ -1349,6 +1349,40 @@ vec4 TranslucentLighting(
 				float hitPosMax = max(hitPosAbs.x, hitPosAbs.y);
 				float visibility = min(1.0, (1.0 - hitPosMax) / 0.10);
 
+				// The hand is not part of the world, so it is not part of what
+				// the world reflects - the same test environment_reflection.glsl
+				// makes for a material reflection (batch 663), and the same pair
+				// composite1's handInFront compares. depthtex0 has the hand in
+				// it, depthtex2 does not, so the hand is where the first is the
+				// nearer; a hit there is no hit, and visibility falls to zero so
+				// the surface keeps the sky it had before the trace. Both traces
+				// arrive here, and so does the distant-horizons retry above
+				// rewriting `hit` - which is why the test sits here, after it,
+				// rather than on either trace: one answer for every way of
+				// getting a hit, water's world march, a pane's screen ladder
+				// and the retry alike.
+				//
+				// Voxy is handed this file with no depthtex0/depthtex2 of its
+				// own: its opaque depth is a texture of the mod's own, with
+				// different meaning, so the test is compiled out there - every
+				// hit stands, which is the answer this test gives wherever it
+				// does not fire. lit_voxy.fsh declares the constant 1.0 beside
+				// the include for the macro expansion that names it.
+				#if !defined(EXTERNALLY_DEFINED_UNIFORMS)
+					// The texel is clamped because a hit a hair outside the
+					// buffer is not a place, and a fetch there has no defined
+					// result.
+					ivec2 hitTexel = clamp(
+						ivec2(hitPos * 2.0 / windowToNdc),
+						ivec2(0),
+						ivec2(textureSize(depthtex0, 0)) - 1);
+					float handFade = texelFetch(depthtex0, hitTexel, 0).r
+						< texelFetch(depthtex2, hitTexel, 0).r
+						? 0.0
+						: 1.0;
+					visibility *= handFade;
+				#endif
+
 				// The fade is wanted only when the player is looking down at the
 				// water rather than level with it or up at its underside, so
 				// the reflection is left alone to the edge of the screen for a
