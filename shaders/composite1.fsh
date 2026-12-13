@@ -749,8 +749,11 @@ void main() {
 		< texelFetch(depthtex2, pixel, 0).r;
 
 	if (reflectionDepth < 1.0 && !handInFront) {
+		// b1030 (Bliss specular.glsl:138-140): rebuild the trace origin at this frame's
+		// jittered sample position, so the line starts where the jittered geometry
+		// actually is. TaaJitter() is already in NDC (taaJitterX/viewWidth*TAA_JITTER).
 		vec3 reflectionNdc = vec3(
-			gl_FragCoord.xy * windowToNdc,
+			gl_FragCoord.xy * windowToNdc + TaaJitter(),
 			reflectionDepth * 2.0) - 1.0;
 		vec4 reflectionViewPosH =
 			gbufferProjectionInverse * vec4(reflectionNdc, 1.0);
