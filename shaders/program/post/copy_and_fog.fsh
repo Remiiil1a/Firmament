@@ -102,6 +102,13 @@ const int RGBA16F = 0;
 const int colortex9Format = RGBA16F;
 const bool colortex9Clear = false;
 
+// b1028: the writer also reads last frame's tile (Iris flips main/alt per pass:
+// this pass reads main = previous frame, writes alt = this frame, like the cloud
+// history in cloud_composite). Direction-indexed, so no reprojection is needed.
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS)
+uniform sampler2D colortex9;
+#endif
+
 // Water absorption configuration, has wide-reaching impacts across the
 // codebase.
 #include "/environment/water/absorption_settings.glsl"
@@ -570,10 +577,10 @@ void main() {
 	// and a fragment shader cannot leave one of its outputs undefined: outside the tile the value is
 	// a zero, and nothing ever reads that part of the buffer.
 	//
-	// The tile is filled from scratch every frame, so there is no accumulation here - a static
-	// camera sees a stable picture because the clouds are stable, not because anything is averaged.
-	// The march is dithered, so a still frame does carry a little grain; it is the TAA pass that
-	// resolves it, exactly as it does for the sky behind it.
+	// b1028: the tile now accumulates per texel (same direction, same texel every frame),
+	// Bliss-style: 94% history + 6% current, first two frames take the current frame whole.
+	// The dither grain is averaged away here instead of reaching the reflections; wind is
+	// not frozen - density still moves with time, only the sampling noise is held still.
 	#if defined(VOLUMETRIC_CLOUDS)
 		ivec2 cloudPanoramaTexel = ivec2(gl_FragCoord.xy) - CLOUD_PANORAMA_ORIGIN;
 
@@ -588,9 +595,14 @@ void main() {
 			// 512x256, so it marches at half the screen's VIEW count - see
 			// CloudPanoramaSteps. Only the view count: the light march's reach is
 			// exponential in its count and halving it would mis-shade the cloud.
-			gl_FragData[3] = VolumetricClouds(
+			vec4 panoNow = VolumetricClouds(
 				cloudPanoramaRay, cameraPosition, shadowLightPosition,
 				CloudPanoramaSteps());
+
+			vec4 panoPrev = texelFetch(
+				colortex9, CLOUD_PANORAMA_ORIGIN + cloudPanoramaTexel, 0);
+			float panoMix = frameCounter >= 2 ? 0.06 : 1.0;
+			gl_FragData[3] = mix(panoPrev, panoNow, panoMix);
 		} else {
 			gl_FragData[3] = vec4(0.0);
 		}

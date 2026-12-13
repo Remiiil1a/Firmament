@@ -1139,9 +1139,9 @@ int CloudPanoramaSteps() {
 		int steps = VOLUMETRIC_CLOUD_FANTASY_STEPS;
 	#endif
 
-	// Four view samples still resolve the layer; below that the reflection stops having a
-	// silhouette at all.
-	return max(steps / 2, 4);
+	// b1028: full count again (was halved). With the tile accumulating per texel the
+	// extra samples cost ~3-6% of cloud reads and the silhouette no longer aliases.
+	return steps;
 }
 
 // The layer, in whichever style is selected.
