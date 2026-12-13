@@ -170,9 +170,9 @@
 #define TAA_CLAMP 1.25 // [0.5 0.75 1.0 1.25 1.5 2.0 3.0]
 
 
-// How much to sharpen the resolved image, to counter the softening that
-// averaging frames together introduces.
-#define TAA_SHARPEN 0.0 // [0.0 0.1 0.25 0.4 0.6 0.8 1.0]
+// How much contrast-adaptive sharpening (CAS) to apply to the resolved image,
+// to counter the softening that averaging frames together introduces.
+#define TAA_CAS 0.0 // [0.0 0.1 0.25 0.4 0.6 0.8 1.0]
 
 // Show the picture this pass was handed on the left of the screen, and the
 // picture it produced on the right.

@@ -1119,6 +1119,13 @@ void main() {
 	vec3 neighborhoodSquareSum = vec3(0.0);
 	float neighborhoodCount = 0.0;
 
+	// b1031: CAS soft min/max and 4-neighbour sum, gathered in this same loop
+	// (no extra fetches). Centre folds in after the loop with them.
+	vec3 casMin = vec3(0.0);
+	vec3 casMax = vec3(0.0);
+	vec3 casEdgeSum = vec3(0.0);
+	bool casSeeded = false;
+
 	// The brightest value the current frame shows in this pixel's own
 	// neighbourhood, which the clamp below uses to tighten its upper end.
 	vec3 neighborhoodMaximum = vec3(-1.0e18);
@@ -1153,6 +1160,11 @@ void main() {
 			neighborhoodSquareSum += neighbor * neighbor;
 			neighborhoodCount += 1.0;
 			neighborhoodMaximum = max(neighborhoodMaximum, neighbor);
+
+			if (!casSeeded) { casMin = neighbor; casMax = neighbor; casSeeded = true; }
+			casMin = min(casMin, neighbor);
+			casMax = max(casMax, neighbor);
+			if (abs(x) + abs(y) == 1) { casEdgeSum += neighbor; }
 		}
 	}
 
@@ -1180,7 +1192,13 @@ void main() {
 		neighborhoodSquareSum += currentRaw * currentRaw;
 		neighborhoodCount += 1.0;
 		neighborhoodMaximum = max(neighborhoodMaximum, currentRaw);
+
+		if (!casSeeded) { casMin = currentRaw; casMax = currentRaw; casSeeded = true; }
+		casMin = min(casMin, currentRaw);
+		casMax = max(casMax, currentRaw);
+		casEdgeSum += currentRaw;
 	}
+	else if (!casSeeded) { casMin = currentRaw; casMax = currentRaw; casEdgeSum = currentRaw * 4.0; }
 
 	// No usable neighbour at all would leave the maximum at its starting
 	// value, which is not a bound a colour can be clamped to. The loop cannot
@@ -1524,10 +1542,22 @@ void main() {
 		resolved = current;
 	}
 
-	// Averaging frames together softens the image, which is the price of the
-	// anti-aliasing; a little sharpening puts the edge definition back without
-	// reintroducing the aliasing. The reference is the neighbourhood mean.
-	resolved += TAA_SHARPEN * (resolved - neighborhoodMean);
+	// b1031: contrast-adaptive sharpening replaces the unsharp mask (form after
+	// AMD/Mellow cas.glsl). This runs on linear HDR `resolved`, so the [0,1]
+	// output clamp of the original is dropped; the soft limits are taken from
+	// the neighbourhood gathered above. TAA_CAS=0 still applies the kernel at
+	// its weakest setting, so the off state is one constant away.
+	{
+		vec3 casMinS = (casMin + resolved) * 0.5;
+		vec3 casMaxS = (casMax + resolved) * 0.5;
+		vec3 casAmp = clamp(min(casMinS, casMaxS) / max(casMaxS, 1.0e-6), 0.0, 1.0);
+		casAmp = inversesqrt(casAmp);
+		float casPeak = 8.0 - 3.0 * TAA_CAS;
+		vec3 casW = -vec3(1.0) / (casAmp * casPeak);
+		vec3 casRcp = vec3(1.0) / (1.0 + 4.0 * casW);
+		vec3 casResult = (casEdgeSum * casW + resolved) * casRcp;
+		if (dot(casResult, casResult) < 1.0e18) { resolved = casResult; }
+	}
 	#endif
 
 	#if END_SKY != END_SKY_OFF
