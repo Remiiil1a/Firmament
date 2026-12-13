@@ -18,8 +18,9 @@
 
 // Temporal anti-aliasing.
 //
-// TAA renders each frame with a small sub-pixel offset that cycles through a
-// fixed sequence, then averages consecutive frames together. Every frame
+// TAA renders each frame with a small sub-pixel offset from a fixed 8-frame
+// Halton(2,3) cycle (shaders.properties), then averages consecutive frames
+// together. Every frame
 // therefore samples the scene from a slightly different position inside each
 // pixel, and the average over several frames resolves detail that no single
 // frame can - which is far cheaper than rendering at a higher resolution.
@@ -141,8 +142,8 @@
 // The radius of the sub-pixel jitter, in pixels.
 //
 // The sample is placed at `taaJitterX / viewWidth * TAA_JITTER` and the same in
-// Y, and shaders.properties builds those from taaJitterX/Y, which each swing
-// across the full range -1 to 1. The pixel offset is therefore half this option
+// Y, and shaders.properties builds those from the fixed Halton cycle above.
+// The pixel offset is therefore half this option
 // times that range: 1.0 (the default) covers the whole pixel, and 0.5 puts the
 // sample between the pixel centre and its edge. Lower values trade smoothing
 // for less visible flicker, and 0 turns the jitter off entirely - the resolve
