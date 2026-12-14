@@ -99,6 +99,13 @@ uniform sampler2D colortex15;
 // exactly the accumulation.
 uniform sampler2D colortex11;
 
+// The depth the layer's coverage came from (batch 1037), written by the march that
+// produced colortex15: one distance in blocks along this pixel's ray, 0 where that
+// texel has no cloud. It exists because the history reprojects ONE world point, and
+// until this batch the point was the shell's entry - the layer's near side, 2 to 4
+// times nearer than the cloud the pixel shows. See the anchor's note in main().
+uniform sampler2D colortex10;
+
 // The depth the occlusion test compares the layer against. depthtex1 is the opaque
 // pass's depth, and it is the right buffer HERE for two reasons that agree: it is
 // what composite1 read before batch 1022 moved the composite out, and this pass runs
@@ -606,13 +613,30 @@ void main() {
 	// dither it cannot see. The price is the trail recorded against
 	// CLOUD_HISTORY_STRENGTH: a moving edge is dragged for about five frames.
 	//
-	// ⚠️ THE ONE APPROXIMATION: THE CLOUD'S DISTANCE IS THE LAYER'S ENTRY.
-	// The march samples the cloud somewhere along the ray, not at its entry, and the
-	// point that goes into the history has to be one the camera can reproject - so
-	// this uses the entry, which CloudLayerInFront has already computed (that is why
-	// it hands it back now). The error is zero at the near edge of a cloud and grows
-	// with the ray's depth inside the layer; the alternative is marching a second
-	// time here, which is the cost this pass cannot pay.
+	// ⚠️ THE ANCHOR IS THE DEPTH THE COVERAGE CAME FROM (batch 1037), NOT THE ENTRY.
+	//
+	// What this pass accumulates is a LINE INTEGRAL: the coverage is everything the
+	// ray absorbed between the layer's near side and its far side. The point that
+	// goes into the reprojection has to stand for that whole integral, and until this
+	// batch it was the shell's ENTRY - where the ray meets the layer, not where the
+	// cloud it sees actually is. Measured on the CPU (Firmament-Programs/volumetric_clouds/
+	// history_trail.py): the mass the coverage comes from sits 2.1 times past the
+	// entry at 650 blocks altitude, 3.9 times past it at 740, 3.1 times at 400. A
+	// reprojection that moves the sample by the entry's motion while the cloud moves
+	// by the mass's leaves a 2-to-4-fold error every frame, and 0.80 of that error
+	// survives the next frame - which is the trail the author reported: with the
+	// camera turning, 76% of the previous frame was still in the picture.
+	//
+	// The march now hands the depth back (colortex10, written by /program/post/
+	// cloud_march.fsh), so this uses the cloud instead of a proxy for it. Same
+	// model, same scene: the residual drops to 10% of the previous frame, and the
+	// picture lands closer to the converged truth than a frame with no history at
+	// all - which is what a correct reprojection is supposed to do.
+	//
+	// ⚠️ AND WHERE THERE IS NO DEPTH IT FALLS BACK TO THE ENTRY, which is why
+	// CloudLayerInFront still hands one back: a texel the march found no cloud in
+	// writes 0, and the blocky style has no noise march to write a depth at all.
+	// Those pixels keep exactly the behaviour they had before this batch.
 	//
 	// NOTE: the distance is floored at one block, and that is not cosmetic. A camera
 	// inside the shell gets an entry of exactly zero from CloudShellSpan, and the sky
@@ -632,8 +656,22 @@ void main() {
 
 	#ifdef CLOUD_HISTORY
 		if (cloudInFront) {
+			// The march's own depth for this pixel's cloud texel. Nearest texel
+			// rather than filtered: an anchor is a distance to reproject, and
+			// interpolating across a texel that has no cloud (0) would invent one
+			// halfway between a cloud and the sky.
+			ivec2 cloudSize = ivec2(textureSize(colortex10, 0));
+			ivec2 cloudTexel = clamp(
+				ivec2(gl_FragCoord.xy * vec2(cloudSize) / vec2(viewWidth, viewHeight)),
+				ivec2(0), cloudSize - 1);
+			float massDistance = texelFetch(colortex10, cloudTexel, 0).r;
+
+			float anchorDistance = massDistance > 0.0
+				? massDistance
+				: cloudLayerEntry;
+
 			vec3 cloudWorldPos = cameraPosition
-				+ cloudWorldDir * max(cloudLayerEntry, 1.0);
+				+ cloudWorldDir * max(anchorDistance, 1.0);
 
 			Reprojection cloudReprojection =
 				ReprojectWorldPosition(cloudWorldPos, screenCoord);

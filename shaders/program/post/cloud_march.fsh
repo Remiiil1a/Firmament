@@ -39,6 +39,14 @@
 // `scattered` by `1 - transmittance` before returning, see the return note there.
 // The premultiplication is the consumer's, once per upscale tap, in deferred2's
 // CloudUpsample - writing `rgb * a` here as well would darken the layer twice.
+//
+// ⚠️ AND SINCE BATCH 1037 THERE IS A SECOND TARGET, AND IT IS THE POINT OF THE BATCH.
+// The cloud's temporal history reprojects ONE world point per pixel, and it used to
+// take that point from the shell's entry - which is where the ray meets the LAYER,
+// not where the cloud it sees actually is. The march knows where it is: it hands
+// back the transmittance-weighted mean distance of what absorbed, and that is what
+// the second target carries. The history's own note in /program/post/cloud_composite.fsh
+// has the measurement; PLAN_b1037_cloud_anchor.md has the model.
 
 // RGBA16F: the scattering colour is HDR and the coverage needs an alpha, and
 // RGBA8 would clip the middle of a cloud. The name has to be declared above the
@@ -47,15 +55,24 @@
 const int RGBA16F = 0;
 const int colortex15Format = RGBA16F;
 
+// R16F: one distance in blocks, no sign needed and no alpha. Half float carries
+// about three decimal digits at the layer's own distances (a 0.5-block step at
+// 1,000 and 8 at 10,000), which is far finer than the reprojection's error was
+// when it used the entry instead.
+const int R16F = 0;
+const int colortex10Format = R16F;
+
 // Written every frame and on every path, so there is nothing to clear.
 const bool colortex15Clear = false;
+const bool colortex10Clear = false;
 
-// colortex15 is the one target. RENDERTARGETS rather than DRAWBUFFERS, because
-// DRAWBUFFERS is one character per attached buffer and cannot name a buffer above
-// nine: a DRAWBUFFERS 15 would be buffers 1 and 5 - the fog and sky-light copy -
-// and writing those from here would change the picture. The limit is the same
-// one spelled out above the DRAWBUFFERS in /program/post/volumetric_fog.fsh.
-/* RENDERTARGETS: 15 */
+// Two targets: the layer's colour and coverage, then the depth it came from.
+// RENDERTARGETS rather than DRAWBUFFERS, because DRAWBUFFERS is one character per
+// attached buffer and cannot name a buffer above nine: a DRAWBUFFERS 15 would be
+// buffers 1 and 5 - the fog and sky-light copy - and writing those from here would
+// change the picture. The limit is the same one spelled out above the DRAWBUFFERS
+// in /program/post/volumetric_fog.fsh.
+/* RENDERTARGETS: 15,10 */
 
 // The matrix the geometry was drawn with, and its inverse. A ray is built the way
 // the deferred pass builds its own - from the fragment's screen position - but
@@ -128,6 +145,11 @@ void main() {
 	// pixel the layer is behind. Written first so that no path can leave the
 	// buffer holding last frame's value.
 	gl_FragData[0] = vec4(0.0);
+
+	// Batch 1037: 0 means "no cloud depth here", and the reader falls back to the
+	// shell's entry for it - which is exactly what this pass's answer was before
+	// this batch, so a texel with no cloud keeps the old behaviour.
+	float massDistance = 0.0;
 
 	#if defined(VOLUMETRIC_CLOUDS) && defined(CLOUD_MARCH_AVAILABLE)
 		if (CloudDimension()) {
@@ -231,9 +253,12 @@ void main() {
 				if (!everyCornerNearer) {
 					// 0 keeps the style's own step count, as the deferred pass does.
 					gl_FragData[0] = VolumetricClouds(
-						worldDir, cameraPosition, shadowLightPosition, 0);
+						worldDir, cameraPosition, shadowLightPosition, 0,
+						massDistance);
 				}
 			}
 		}
 	#endif
+
+	gl_FragData[1] = vec4(massDistance);
 }

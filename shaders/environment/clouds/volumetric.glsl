@@ -805,7 +805,18 @@ float NoiseCloudLightTransmittance(vec3 worldPos, vec3 lightWorld, int steps) {
 //
 // One march for both styles: they differ in the field (cloud_density.glsl) and in
 // what is done with the result, not in how the ray is walked.
-vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView, int stepsOverride) {
+//
+// ⚠️ AND IT HANDS BACK WHERE THE CLOUD WAS (batch 1037). `massDistance` is the
+// transmittance-weighted mean distance of what absorbed - the depth the coverage
+// actually came from - in blocks along the ray, and it is 0 wherever nothing
+// absorbed. The temporal history needs it because it reprojects ONE world point,
+// and until this batch that point was the shell's entry: a proxy for the cloud
+// rather than the cloud, 2 to 4 times nearer than the mass it stands for. See
+// cloud_composite.fsh and PLAN_b1037_cloud_anchor.md.
+vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView,
+	int stepsOverride, out float massDistance) {
+	massDistance = 0.0;
+
 	if (!CloudDimension()) {
 		return vec4(0.0);
 	}
@@ -963,6 +974,14 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView, int stepsOv
 	float transmittance = 1.0;
 	vec3 scattered = vec3(0.0);
 
+	// Batch 1037: the mass depth, weighted by exactly what the coverage is made of -
+	// `absorbed * transmittance`, the same product that goes into `scattered` - and
+	// sampled at each step's MIDPOINT rather than at the dithered sample position.
+	// The midpoint is the part that matters: the dither moves every step within its
+	// own step every frame, and an anchor that follows it would jitter in screen
+	// space for no reason, which is the one thing a reprojection must not do.
+	float centroidWeighted = 0.0;
+
 	// ⚠️ ONE PHASE PER PIXEL PER FRAME, APPLIED AS A FRACTION OF EACH STEP (b1008).
 	//
 	// The march used to offset the whole ray once, `tEnter + stepLength * dither`, which is a
@@ -1085,6 +1104,9 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView, int stepsOv
 				* sampleFade;
 
 			scattered += lit * absorbed * transmittance;
+
+			centroidWeighted += (distance + stepLength * 0.5) * absorbed * transmittance;
+
 			transmittance *= 1.0 - absorbed;
 
 			// Nothing behind this can be seen, so there is nothing left to pay
@@ -1102,6 +1124,12 @@ vec4 NoiseClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView, int stepsOv
 	if (alpha <= 0.0) {
 		return vec4(0.0);
 	}
+
+	// The weighted mean, which telescopes to `centroidWeighted / alpha` because
+	// alpha IS the sum of those weights: `transmittance` starts at 1 and each step
+	// multiplies it by `1 - absorbed`, so `1 - transmittance` is the sum of
+	// `absorbed * transmittance` over the steps.
+	massDistance = centroidWeighted / max(alpha, 1.0e-4);
 
 	// NOTE: THE COLUMN-WIDE FADE IS GONE (batch 855), and so is the `cloudFade`
 	// multiplier that stood beside it.
@@ -1148,9 +1176,17 @@ int CloudPanoramaSteps() {
 //
 // This is the only entry point the deferred pass calls. The int is an override:
 // 0 keeps the style's own option, which is what the screen passes.
-vec4 VolumetricClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView, int stepsOverride) {
+//
+// `massDistance` is the depth the layer's coverage came from, or 0 where the style
+// marches no noise at all - the blocky style has no history to anchor, so its
+// answer is whatever the caller already uses for "no cloud depth".
+vec4 VolumetricClouds(vec3 worldDir, vec3 cameraWorldPos, vec3 lightView,
+	int stepsOverride, out float massDistance) {
+	massDistance = 0.0;
+
 	#if defined(CLOUD_STYLE_NOISE)
-		return NoiseClouds(worldDir, cameraWorldPos, lightView, stepsOverride);
+		return NoiseClouds(worldDir, cameraWorldPos, lightView, stepsOverride,
+			massDistance);
 	#else
 		return BlockyClouds(worldDir, cameraWorldPos, lightView);
 	#endif

@@ -595,9 +595,16 @@ void main() {
 			// 512x256, so it marches at half the screen's VIEW count - see
 			// CloudPanoramaSteps. Only the view count: the light march's reach is
 			// exponential in its count and halving it would mis-shade the cloud.
+			// The last argument is the cloud's mass depth (batch 1037), which only the
+			// screen layer's temporal history reads. The panorama has no reprojected
+			// history at all - its accumulation is the same-texel EMA below - so the
+			// answer is discarded here rather than carried somewhere it would not be
+			// used.
+			float panoMassDistance = 0.0;
+
 			vec4 panoNow = VolumetricClouds(
 				cloudPanoramaRay, cameraPosition, shadowLightPosition,
-				CloudPanoramaSteps());
+				CloudPanoramaSteps(), panoMassDistance);
 
 			vec4 panoPrev = texelFetch(
 				colortex9, CLOUD_PANORAMA_ORIGIN + cloudPanoramaTexel, 0);
