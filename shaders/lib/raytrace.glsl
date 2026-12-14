@@ -541,6 +541,9 @@ bool ScreenSpaceRaytrace(
 	vec3 viewPos,
 	vec3 reflectDirection,
 	vec2 windowToNdc,
+	// b1035: this frame's jitter in UV (TaaJitter()*0.5), added to sample
+	// positions so fetches land on the jittered depth. Zero keeps the old path.
+	vec2 screenJitterUv,
 	// Where in the first cell of the ladder to start, in [0, 1). See the note
 	// on the ladder below: without this the ladder is a fixed lattice in the
 	// screen, and a lattice plus a point sample is a moire.
@@ -720,7 +723,7 @@ bool ScreenSpaceRaytrace(
 		}
 
 		vec3 sampleNdc = sampleClip.xyz / sampleClip.w;
-		vec2 sampleScreen = sampleNdc.xy * 0.5 + 0.5;
+		vec2 sampleScreen = sampleNdc.xy * 0.5 + 0.5 + screenJitterUv;
 
 		if (sampleScreen.x < 0.0 || sampleScreen.x > 1.0
 			|| sampleScreen.y < 0.0 || sampleScreen.y > 1.0) {
@@ -972,6 +975,6 @@ bool ScreenSpaceRaytrace(
 
 	return ScreenSpaceRaytrace(
 		depthBuffer, gbufferProjection, gbufferProjectionInverse,
-		viewPos, reflectDirection, windowToNdc, dither,
+		viewPos, reflectDirection, windowToNdc, vec2(0.0), dither,
 		hitPos, hitViewPos, unusedExitReason);
 }

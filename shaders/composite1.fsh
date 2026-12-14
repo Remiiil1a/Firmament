@@ -749,11 +749,11 @@ void main() {
 		< texelFetch(depthtex2, pixel, 0).r;
 
 	if (reflectionDepth < 1.0 && !handInFront) {
-		// b1030 (Bliss specular.glsl:138-140): rebuild the trace origin at this frame's
-		// jittered sample position, so the line starts where the jittered geometry
-		// actually is. TaaJitter() is already in NDC (taaJitterX/viewWidth*TAA_JITTER).
+		// b1035 (Bliss rebuild half): geometry was offset by +TaaJitter() in clip
+		// space, so inverting this frame's jittered projection takes -TaaJitter().
+		// The march adds +jitter back at its sample points (see raytrace).
 		vec3 reflectionNdc = vec3(
-			gl_FragCoord.xy * windowToNdc + TaaJitter(),
+			gl_FragCoord.xy * windowToNdc - TaaJitter(),
 			reflectionDepth * 2.0) - 1.0;
 		vec4 reflectionViewPosH =
 			gbufferProjectionInverse * vec4(reflectionNdc, 1.0);
@@ -972,6 +972,14 @@ void main() {
 	#endif
 
 	vec3 resolved;
+
+	// b1035: pre-reflection snapshot for the history write. The history must not
+	// carry the reflection: the clamp band is built from the reflection-free
+	// neighbourhood, so a reflective history is out-of-band every frame and the
+	// pull-back replaces it with the reflection-free mean - the reflection then
+	// never accumulates (see the note at the write below). Same rule the fog
+	// already follows (shown vs history, below).
+	vec3 resolvedNoRefl;
 
 	#ifndef TAA
 		// The pass runs even with anti-aliasing switched off, so that the buffer
@@ -1356,16 +1364,12 @@ void main() {
 	//
 	// A pixel with no reflection has both at zero and keeps exactly the bounds it
 	// had.
-	vec3 reflectionDelta = environmentReflection;
 
 	// The history as it arrived, kept so that the pull-back below can measure how
 	// far the clamp had to move it. Nothing else reads it.
 	vec3 historyUnclamped = history;
 
-	history = clamp(
-		history,
-		historyLower - abs(reflectionDelta),
-		historyUpper + abs(reflectionDelta));
+	history = clamp(history, historyLower, historyUpper);
 
 	// BATCH 781: A SAMPLE THE CLAMP HAD TO MOVE IS REPLACED BY THE NEIGHBOURHOOD
 	// MEAN, NOT MERELY MOVED TO THE EDGE OF THE BAND.
@@ -1632,6 +1636,8 @@ void main() {
 	// fraction of the surface's own light that it represents, rather than being
 	// added on top - because that is a property of the compositing, not of when it
 	// happens.
+	resolvedNoRefl = resolved;
+
 	#if defined(PBR_SSR)
 		#if PBR_ENERGY_CONSERVATION
 			resolved = resolved * (vec3(1.0) - reflectionWeight)
@@ -1814,6 +1820,6 @@ void main() {
 	// current frame: the same thing the resolve produces when it has nothing to
 	// accumulate onto.
 	gl_FragData[1] = vec4(
-		max(resolved, vec3(1.0e-7)),
+		max(resolvedNoRefl, vec3(1.0e-7)),
 		currentUsable ? 1.0 : 0.0);
 }

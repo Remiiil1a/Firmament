@@ -458,9 +458,11 @@ vec3 EnvironmentReflection(
 				// repeat on a short cycle and the history averages the lattice away
 				// instead of reinforcing it. That is what it is for, and it only works
 				// because the reflection is in the history - which it is.
+				// b1035: same 8-frame period as the Halton jitter table (was a golden-
+				// ratio walk that never repeats, so the ladder never settled).
 				float traceDither = fract(
 					Bayer8(gl_FragCoord.xy) * 1.32
-					+ float(frameCounter) * 0.618034);
+					+ float(frameCounter & 7) * 0.125);
 
 				// BATCH 764: THE RAY DIRECTION IS JITTERED OVER THE CONE, WHICH IS
 				// WHAT MAKES THE REFLECTION SPREAD RATHER THAN MERELY BLUR.
@@ -565,7 +567,7 @@ vec3 EnvironmentReflection(
 					// the same ladder and the samples differ only in where they
 					// start - which is a much weaker spread than the cone.
 					float sampleDither = fract(
-						traceDither + float(sampleIndex) * 0.618034);
+						traceDither + float(sampleIndex) * 0.125);
 
 					bool sampled = ScreenSpaceRaytrace(
 						depthtex1,
@@ -574,6 +576,7 @@ vec3 EnvironmentReflection(
 						viewPos,
 						mat3(gbufferModelView) * rayDirection,
 						windowToNdc,
+						TaaJitter() * 0.5,
 						sampleDither,
 						hitPos,
 						hitViewPos,
