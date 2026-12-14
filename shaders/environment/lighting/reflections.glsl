@@ -625,16 +625,21 @@ vec2 PbrReflectionNoisePair(float sampleIndex) {
 	// read, and a constant shift inside a torus does that while keeping the
 	// 128-pixel tiling intact.
 	//
-	// ⚠️ THE SLICE IS SPATIAL NOW (batch 1038), NOT A WALK OVER THE FRAME NUMBER.
-	// It was `(frameCounter * 13) & 63`, and the odd stride had one purpose: to walk
-	// the slices out of step with the TAA's 8-frame jitter, because the draw was
-	// meant to MOVE every frame and be averaged by the resolve. It is not averaged
-	// by anything - composite1 applies the reflection after the resolve and writes
-	// `resolvedNoRefl` to the history - so a slice that changes per frame does not
-	// sample the cone, it makes the cone's noise flicker. Derived from the pixel
-	// instead: neighbouring pixels read unrelated slices, and one pixel reads the
-	// same slice every frame. The slice is still the same for every sample of a
-	// pixel - see the pair rule below.
+	// The slice is an odd permutation of the frame number rather than the frame
+	// number itself. `frameCounter & 63` cycles in lockstep with the TAA's own
+	// 8-frame jitter (`fmod(frameCounter, 8)`), so the draw would repeat on the
+	// resolve's own period and the spectrum would carry a peak at 1/8 frame^-1.
+	// Multiplying by 13 (odd, hence a permutation of Z/64) walks the slices in an
+	// order coprime to 8, so the two cycles stop agreeing. The slice is the same for
+	// every sample of a pixel - see the pair rule below.
+	//
+	// NOTE (batch 1039): this walk is only justified because the reflection now
+	// reaches the temporal resolve - composite1 composites it into `current`, before
+	// the resolve, and the history carries it. Batch 1038 froze this to a
+	// pixel-derived slice for a few hours, on the argument that nothing averaged the
+	// reflection; the author's A/B test then showed the flicker was the scene's
+	// jitter, not this phase, and 1039 restored it along with the accumulator that
+	// gives it a purpose.
 	//
 	// The pair is two reads of ONE slice: u1 at this pixel's cell, u2 at a
 	// different cell of the same slice. The second cell is this one moved by
@@ -656,7 +661,7 @@ vec2 PbrReflectionNoisePair(float sampleIndex) {
 	int draw = int(sampleIndex + 0.5);
 
 	ivec2 cell = (ivec2(gl_FragCoord.xy) + ivec2(37, 91)) & 127;
-	int slice = (cell.x * 7 + cell.y * 13) & 63;
+	int slice = (frameCounter * 13) & 63;
 
 	float u1 = texelFetch(stbn, ivec3(cell, slice), 0).r;
 	ivec2 cell2 = (cell + ivec2(53, 29) + ivec2(17 * draw, 0)) & 127;
@@ -664,16 +669,12 @@ vec2 PbrReflectionNoisePair(float sampleIndex) {
 
 	return vec2(u1, u2);
 #else
-	// b1038: no frame term, for the reason the STBN branch above gives - the
-	// reflection is not accumulated by anything, so a lookup that moved every frame
-	// would only make the cone's noise flicker. What is left is the per-sample
-	// golden-ratio stride, which is what keeps successive draws of one pixel
-	// independent of each other.
-	float frame = sampleIndex * 0.618034 * 0.618034;
+	float frame = (float(frameCounter) + sampleIndex * 0.618034) * 0.618034;
 
-	// The texture coordinate, wrapped to the texture's own size. The sample term
-	// moves the lookup between draws of one pixel; the rotation is what stops the
-	// 64-pixel repeat from being a repeat.
+	// The texture coordinate, wrapped to the texture's own size. The frame term
+	// is what makes the lookup move between frames - which is what the temporal
+	// resolve averages, and why it is back in batch 1039; the rotation is what
+	// stops the 64-pixel repeat from being a repeat.
 	vec2 noiseCoord = gl_FragCoord.xy
 		+ vec2(frame * 37.0, frame * 17.0)
 		+ vec2(

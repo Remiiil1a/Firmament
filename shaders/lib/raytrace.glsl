@@ -699,14 +699,14 @@ bool ScreenSpaceRaytrace(
 		// Offsetting each pixel differently turns a coherent band into
 		// per-pixel noise; the three packs that were compared for this all do it.
 		//
-		// ⚠️ THE OFFSET IS SPATIAL ONLY (batch 1038). It used to carry a frame term,
-		// on the argument that the temporal resolve would average it - and that
-		// resolve does not see this caller's answer: the PBR reflection is applied to
-		// the picture AFTER the resolve, and the history is written without it
-		// (composite1.fsh's `resolvedNoRefl`). A frame term therefore does not sample
-		// a moving lattice, it moves the reflection's hits between frames, which is
-		// the flicker at a reflection's edge. `dither` is the caller's value; both
-		// callers now hand in a spatial one.
+		// ⚠️ AND `dither` MAY CARRY A FRAME TERM ONLY IF SOMETHING AVERAGES IT.
+		// Batch 1038 made both callers hand in a spatial-only value, on the argument
+		// that the resolve never saw the reflection - true while composite1 applied
+		// the reflection after its resolve. Batch 1039 put the reflection back in
+		// front of the resolve and into the history, so the per-frame term has an
+		// accumulator again and both callers hand one in. If the reflection is ever
+		// taken back out of the history, this line's callers have to go back to
+		// spatial-only in the same batch, or the offset becomes pure flicker.
 		float u = (float(i) - dither) / float(SOLID_RAYMARCH_STEPS);
 		float sampleT = ScreenLadderParameter(
 			startClip, directionClip,

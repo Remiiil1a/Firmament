@@ -528,7 +528,7 @@ uniform float blindness;
 //
 // The write at the bottom of this file is
 //
-//     gl_FragData[1] = vec4(max(resolvedNoRefl, vec3(1.0e-7)), currentUsable ? 1.0 : 0.0);
+//     gl_FragData[1] = vec4(max(resolved, vec3(1.0e-7)), currentUsable ? 1.0 : 0.0);
 //
 // so the alpha this pack ever stores is EXACTLY 0.0 or EXACTLY 1.0 - never
 // anything else, on any frame. A texel whose alpha is neither was not written by
@@ -726,6 +726,12 @@ void main() {
 	// One-step rollback: `git -C Firmament revert <this commit>`.
 	vec3 environmentReflection = vec3(0.0);
 	vec3 reflectionWeight = vec3(0.0);
+
+	// How far the reflection legitimately moves this pixel away from the
+	// reflection-free signal, kept for the clamp's band further down (batch 1039).
+	// Zero until the reflection is composited, which is also the right answer for a
+	// pixel that does not reflect: its band is not widened at all.
+	vec3 reflectionContribution = vec3(0.0);
 
 	#if defined(PBR_SSR)
 	// The view position is rebuilt here rather than passed in: this pass has only
@@ -950,43 +956,53 @@ void main() {
 			currentUsable ? 1.0 : 0.0);
 		return;
 		#endif
-		// BATCH 758: THE REFLECTION IS NO LONGER APPLIED HERE.
+		// ⚠️ BATCH 1039: THE REFLECTION IS APPLIED HERE, TO `current`, SO THE RESOLVE
+		// AVERAGES IT. This is the batch that gives the reflection a temporal
+		// accumulator, and the reason is measured rather than argued: with the camera
+		// standing still the reflection still changes every frame, and with the
+		// anti-aliasing switched off it stops. The pack jitters the whole scene by
+		// half a pixel every frame and averages eight of those, and the reflection was
+		// the one thing added AFTER that average - so it was the one thing the jitter
+		// was never averaged out of.
 		//
-		// It used to be, and batches 664 and 674 are the history of that: 664 moved
-		// the reflection into this pass so that the history would average its
-		// dither, and 674 widened the neighbourhood clamp by |reflectionDelta| so
-		// that the clamp would not cut the reflected part back out again. Both were
-		// correct about what they were solving, and together they made the
-		// reflection live as long as the picture around it - about 1/(1-0.85) = 6.7
-		// frames at the default TAA_STRENGTH. That is the author's trailing and
-		// lagging water reflection.
+		// The history of this exact line, because it has moved three times:
+		//   * 664 put the reflection here so the resolve would average its dither;
+		//   * 674 widened the neighbourhood clamp so the clamp would not cut it back
+		//     out, and together they made the reflection live 1/(1-0.85) = 6.7 frames
+		//     - the author's lagging water reflection;
+		//   * 758 moved the reflection after the resolve, which stopped the trailing
+		//     because a reflection the history never carries cannot lag;
+		//   * 1035 wrote the pre-reflection frame to the history and removed the
+		//     clamp widening, which made "no accumulator" explicit rather than
+		//     accidental;
+		//   * 1038 froze the trace's frame phase. That removed one noise source and
+		//     not the symptom, because the scene the trace samples still moves.
 		//
-		// Neither reference pack does this. Sundial composites its reflection in
-		// Composite0 through Composite3 and runs TAA in Composite7 and Composite9;
-		// Bliss composites in composite1.fsh and runs TAA in composite5.fsh. In
-		// both, the reflection is an INPUT to the temporal resolve rather than part
-		// of its history, so it is never averaged across frames and cannot trail.
+		// So 758-1038 was a decision to trade convergence for trailing, and the
+		// trade was wrong: it compares a reflection averaged over eight jittered
+		// samples against a single sample that never stops moving. Bliss, Sundial and
+		// Vibroscat all accumulate their reflections; none of them ships a stable
+		// single-sample one.
 		//
-		// So the reflection is applied after the resolve now, below. What that
-		// costs is the dither averaging the move was made for, and the answer is
-		// not to keep the reflection in the history: it is to stop the trace from
-		// needing a temporal average at all. See the note on traceDither in
-		// environment_reflection.glsl, which is now a spatial dither.
-		//
-		// `reflectionWeight` and `environmentReflection` are unchanged in meaning -
-		// only the point at which they are applied has moved.
+		// ⚠️ WHAT MAKES IT WORK IS THE CLAMP BYPASS, NOT THIS LINE. The band is built
+		// from colortex0's neighbourhood, which carries no reflection, so a history
+		// that does carry one is out of band every frame and is pulled back to the
+		// reflection-free mean. See the bypass at the clamp below - without it this
+		// line changes nothing, which is exactly what 758 measured and why 1035 had to
+		// take the reflection back out again.
+		#if PBR_ENERGY_CONSERVATION
+			reflectionContribution = abs(environmentReflection
+				- current * reflectionWeight);
+			current = current * (vec3(1.0) - reflectionWeight)
+				+ environmentReflection;
+		#else
+			reflectionContribution = abs(environmentReflection);
+			current += environmentReflection;
+		#endif
 	}
 	#endif
 
 	vec3 resolved;
-
-	// b1035: pre-reflection snapshot for the history write. The history must not
-	// carry the reflection: the clamp band is built from the reflection-free
-	// neighbourhood, so a reflective history is out-of-band every frame and the
-	// pull-back replaces it with the reflection-free mean - the reflection then
-	// never accumulates (see the note at the write below). Same rule the fog
-	// already follows (shown vs history, below).
-	vec3 resolvedNoRefl;
 
 	#ifndef TAA
 		// The pass runs even with anti-aliasing switched off, so that the buffer
@@ -1344,14 +1360,40 @@ void main() {
 	// AND IT IS THE UPPER END ONLY. The lower bound has the mirror bug (a lone dark
 	// pixel in a bright neighbourhood is lifted the same way) and does not get the
 	// same treatment here: it is a different symptom and it has not been reported.
-	historyUpper = max(historyUpper, current);
+	// NOTE (batch 1039): THE LINE THAT BELONGS HERE HAS MOVED BELOW THE REFLECTION
+	// WIDENING, and the order matters. `current` now carries the reflection, so
+	// `max(upper, current)` already puts this frame's reflective value inside the
+	// band; done BEFORE the widening, the widening then added the reflection's whole
+	// contribution on top of it, and the upper end became `current + contribution` -
+	// a band that admits a history brighter than this frame, which is the one thing
+	// this end exists to reject. Done after, the two cannot stack.
 
-	// b1035: NO REFLECTION WIDENING ANY MORE. The history written at the bottom is
-	// now the pre-reflection snapshot (`resolvedNoRefl`), so the band built from
-	// the reflection-free neighbourhood and the history it judges are the same
-	// signal again - the batch-777 widening by |reflection| had been compensating
-	// for a reflective history that no longer exists, and keeping it would only
-	// have admitted stale bright samples the band exists to reject.
+	// ⚠️ BATCH 1039: THE BAND IS WIDENED BY THE REFLECTION'S OWN CONTRIBUTION, AND
+	// ONLY AT THE PIXELS THAT REFLECT.
+	//
+	// The band is built from colortex0's neighbourhood, and colortex0 carries no
+	// reflection: the reflection is composited into `current` in this pass, one
+	// frame at a time. So at a reflective pixel the history holds a value the band
+	// cannot predict, and without this line the reflection is pulled back towards
+	// the reflection-free mean every frame - which is what b1030 named and what
+	// b1035 answered by taking the reflection out of the history instead.
+	//
+	// The widening is by `reflectionContribution`, the distance between the
+	// reflection and the surface's own light that it replaced, computed where the
+	// composite happens. It is exactly as wide as the reflection can legitimately
+	// move the pixel and no wider, so a moving object, a shadow edge or a lighting
+	// change still exceeds it and is still rejected - which is the difference
+	// between this and batch 674's widening, that one being removed in 1035 for
+	// loosening the band everywhere rather than here.
+	historyLower = max(historyLower - reflectionContribution, vec3(0.0));
+	historyUpper += reflectionContribution;
+
+	// And then the batch-1021 cap, which is the other half of the same question: a
+	// lone bright pixel's own value is not a stale sample, so the band may not sit
+	// below it. Placed after the widening for the reason the note above the widening
+	// gives - and with the reflection absent (`reflectionContribution` is zero) this
+	// pair is exactly the batch-1038 order again, line for line.
+	historyUpper = max(historyUpper, current);
 
 	// The history as it arrived, kept so that the pull-back below can measure how
 	// far the clamp had to move it. Nothing else reads it.
@@ -1576,44 +1618,28 @@ void main() {
 		}
 	#endif
 
-	// ⚠️ THE REFLECTION IS NOT IN THE HISTORY (batch 1035), AND EVERYTHING AROUND THIS
-	// POINT TURNS ON THAT. These two notes said the opposite until batch 1038 - they
-	// still described the batch-664 arrangement, in which the reflection was written
-	// to the history and the resolve averaged it - and a reader who believed them
-	// would design the next fix on a premise the code has not had for three batches.
+	// THE REFLECTION IS IN `resolved` AND IN THE HISTORY AGAIN (batch 1039), and
+	// this note exists so the next reader does not undo it a fourth time.
 	//
-	// What is true now, in the order it happens:
-	//   * the reflection is computed above, from the surface's own depth;
-	//   * it is applied BELOW this point, after the resolve;
-	//   * `resolvedNoRefl` - the resolve's answer before it - is what reaches the
-	//     history buffer at the end of this pass;
-	//   * so nothing averages the reflection. Not the resolve (it has already run),
-	//     not the history (it does not carry it), and not the neighbourhood clamp
-	//     above (its statistics are read from colortex0, which carries no reflection
-	//     either - that mismatch is the structural problem batch 1035 removed by
-	//     taking the reflection out rather than by widening the band).
+	// The reflection was composited into `current` above, before the resolve, so
+	// `resolved` - and therefore the history written at the end of this pass - now
+	// carries it. That is what makes the eight jittered samples average instead of
+	// showing one after the other.
 	//
-	// 1035 chose that deliberately, and it bought the reflection's stability against
-	// a clamp that cannot judge a specular signal. What it costs is the other half,
-	// and batch 1038 is the bill: a signal with no accumulator is a single-sample
-	// picture, so any per-frame variation in how it is sampled is not a sample being
-	// averaged - it is the picture moving. `traceDither` in
-	// /environment/lighting/environment_reflection.glsl lost its frame term for that
-	// reason, and the note there is the other half of this one.
+	// The clamp bypass above is the other half, and the two only work together: a
+	// history that carries a reflection, judged by a band built from a buffer that
+	// does not, is out of band every frame and gets pulled back to the
+	// reflection-free mean. 674 widened the band for exactly this reason and 1035
+	// removed the reflection instead; 1039 does neither - it keeps the reflection
+	// out of the band's judgement at the pixels where the reflection contributes.
 	//
-	// The fog below is kept out of the history for a different reason and is not a
+	// What it costs is the trailing 758 was trying to remove: a reflection now lives
+	// as long as the picture around it. That is the trade Bliss, Sundial and
+	// Vibroscat all make, and the author asked for the accumulation over the trail.
+	//
+	// The fog below is still kept out of the history, and that is not a
 	// contradiction: it has a temporal stage of its own, so writing it here would
 	// average it twice.
-	resolvedNoRefl = resolved;
-
-	#if defined(PBR_SSR)
-		#if PBR_ENERGY_CONSERVATION
-			resolved = resolved * (vec3(1.0) - reflectionWeight)
-				+ environmentReflection;
-		#else
-			resolved += environmentReflection;
-		#endif
-	#endif
 
 	// What the screen shows, which is the resolved frame unless the debug view
 	// below is on. The history written underneath is the resolved frame either
@@ -1788,6 +1814,6 @@ void main() {
 	// current frame: the same thing the resolve produces when it has nothing to
 	// accumulate onto.
 	gl_FragData[1] = vec4(
-		max(resolvedNoRefl, vec3(1.0e-7)),
+		max(resolved, vec3(1.0e-7)),
 		currentUsable ? 1.0 : 0.0);
 }

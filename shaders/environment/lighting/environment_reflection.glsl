@@ -440,39 +440,27 @@ vec3 EnvironmentReflection(
 				// where one pixel ends and the next begins: the fragment's own
 				// surface is in the depth buffer too, and a sample that has not
 				// left the pixel the ray started from is still standing on it.
-				// Where in the first cell of the ladder this pixel starts. SPATIAL
-				// ONLY (batch 1038), and that is the whole of this batch.
+				// Where in the first cell of the ladder this pixel starts. It moves
+				// from frame to frame as well as from pixel to pixel, and after two
+				// batches of getting that backwards it is worth writing down why.
 				//
-				// The two paragraphs above used to require this to move from frame to
-				// frame as well, on the argument that the resolve would then average
-				// the lattice away. That argument has never been true: the reflection
-				// is applied to the picture AFTER the resolve (the trace runs earlier
-				// in the same pass, but what it returns is composited at its end), and
-				// since batch 1035 composite1 writes `resolvedNoRefl` to the history,
-				// so the reflection is not in the history either. Nothing downstream of
-				// this line averages anything about it.
+				// 1038 removed the frame term, on the argument that nothing averaged
+				// the reflection and a per-frame phase was therefore pure flicker.
+				// The measurement that followed says the argument was half right: with
+				// the anti-aliasing off the flicker stops and with the camera standing
+				// still it does not, so the picture is being moved by the SCENE's
+				// jitter, not by this phase - freezing the phase removed one sample of
+				// noise and left the symptom.
 				//
-				// So a per-frame phase here is not a sample being accumulated - it is
-				// the reflection's hit point moving every frame with no accumulator
-				// behind the move. Where it crosses a silhouette, the hit / miss /
-				// fill decision underneath moves with it, and the boundary of a
-				// reflection is exactly the place where a small move changes that
-				// decision. That is the flicker the author reports, and it is why it
-				// is at the boundary rather than in the middle of a reflection: in
-				// the middle, a sample that moves by a fraction of a ladder step
-				// lands on neighbouring texels of the same surface and returns the
-				// same colour.
-				//
-				// b1035 made the phase orderly instead of random - an eight-frame
-				// cycle matched to the Halton table - which changed how the flicker
-				// looked without removing it, because the fault was never in the
-				// phase's distribution. With the frame term gone the trace is a
-				// function of the pixel and the camera alone: the same ladder phase
-				// at the same pixel every frame, the spatial dither below still
-				// keeping neighbouring pixels off the same lattice point (which is
-				// what stops the ladder showing as bands), and an edge that moves
-				// when the camera moves and not between frames.
-				float traceDither = fract(Bayer8(gl_FragCoord.xy) * 1.32);
+				// 1039 puts the reflection back into the temporal history (composite1
+				// composites it into `current`, before its resolve). With an
+				// accumulator behind it, a phase that moves every frame is exactly
+				// what that accumulator needs: eight jittered samples averaged instead
+				// of one repeated. So the frame term is back, on the same eight-frame
+				// period as the Halton table the whole frame is jittered with.
+				float traceDither = fract(
+					Bayer8(gl_FragCoord.xy) * 1.32
+					+ float(frameCounter & 7) * 0.125);
 
 				// BATCH 764: THE RAY DIRECTION IS JITTERED OVER THE CONE, WHICH IS
 				// WHAT MAKES THE REFLECTION SPREAD RATHER THAN MERELY BLUR.
