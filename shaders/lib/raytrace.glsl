@@ -690,15 +690,23 @@ bool ScreenSpaceRaytrace(
 	float behindU = 0.0;
 
 	for (int i = 1; i <= SOLID_RAYMARCH_STEPS; i++) {
-		// The ladder, offset by a fraction of a cell that differs per pixel and
-		// per frame. This is not noise for its own sake: the ladder is a fixed
+		// The ladder, offset by a fraction of a cell that differs per pixel.
+		// This is not noise for its own sake: the ladder is a fixed
 		// lattice in the screen, each cell is a large step at the far end, and
 		// what the caller does with the answer is a single point sample of the
 		// colour buffer - so without an offset, neighbouring pixels land on the
 		// same lattice points and the reflection shows the lattice as bands.
 		// Offsetting each pixel differently turns a coherent band into
-		// per-pixel noise, which is what the temporal resolve downstream can
-		// average; the three packs that were compared for this all do it.
+		// per-pixel noise; the three packs that were compared for this all do it.
+		//
+		// ⚠️ THE OFFSET IS SPATIAL ONLY (batch 1038). It used to carry a frame term,
+		// on the argument that the temporal resolve would average it - and that
+		// resolve does not see this caller's answer: the PBR reflection is applied to
+		// the picture AFTER the resolve, and the history is written without it
+		// (composite1.fsh's `resolvedNoRefl`). A frame term therefore does not sample
+		// a moving lattice, it moves the reflection's hits between frames, which is
+		// the flicker at a reflection's edge. `dither` is the caller's value; both
+		// callers now hand in a spatial one.
 		float u = (float(i) - dither) / float(SOLID_RAYMARCH_STEPS);
 		float sampleT = ScreenLadderParameter(
 			startClip, directionClip,

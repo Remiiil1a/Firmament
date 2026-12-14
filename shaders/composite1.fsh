@@ -712,9 +712,16 @@ void main() {
 	// ray start, and a reflection applied after the resolve is a fresh noisy sample
 	// with nothing downstream to average it - which is exactly why 664 moved it.
 	// The answer is not to put it back: it is to stop the trace needing a temporal
-	// average. `traceDither` in environment_reflection.glsl is a spatial dither
-	// now, so one frame of it is already as smooth as the average used to be. See
-	// the note there.
+	// average.
+	//
+	// ⚠️ AND THAT ANSWER ONLY BECAME TRUE IN BATCH 1038. This paragraph has claimed
+	// "`traceDither` is a spatial dither now" since batch 758, and it was not: the
+	// expression carried `+ float(frameCounter & 7) * 0.125` until 1038 removed it,
+	// so the dither was still moving every frame with nothing to average the move.
+	// What 758 did was remove the clamp widening and the frame term from the OTHER
+	// half - the wrapper - and the phase came back in 1035 wearing an eight-frame
+	// cycle. Read that line before changing it: an offset that changes per frame is
+	// pure flicker here, and the note in lib/raytrace.glsl says why at the sample.
 	//
 	// One-step rollback: `git -C Firmament revert <this commit>`.
 	vec3 environmentReflection = vec3(0.0);
@@ -1569,53 +1576,34 @@ void main() {
 		}
 	#endif
 
-	// The environment reflection has already been applied, above, to `current`.
+	// ⚠️ THE REFLECTION IS NOT IN THE HISTORY (batch 1035), AND EVERYTHING AROUND THIS
+	// POINT TURNS ON THAT. These two notes said the opposite until batch 1038 - they
+	// still described the batch-664 arrangement, in which the reflection was written
+	// to the history and the resolve averaged it - and a reader who believed them
+	// would design the next fix on a premise the code has not had for three batches.
 	//
-	// Its effect on the history written below is the whole of batch 664, so it is
-	// spelled out here: `resolved` is the frame the next one accumulates onto, so
-	// this frame's reflection is in the history now. The neighbourhood clamp above
-	// is what decides how much of it survives there, and it is worth being exact
-	// about which way it cuts: eight of its nine values are read from colortex0 and
-	// carry no reflection, while the ninth is this pixel's own `current`, which
-	// does carry one. So the clamp's own upper end is at least this frame's
-	// reflective value - the reflection is not clamped away - while the mean and
-	// the lower end sit around the surface's reflection-free brightness, which is
-	// what rejects a stale reflection that no longer matches the frame. Before the
-	// move the reflection deliberately stayed out of this buffer; now it is
-	// deliberately in it, because being in it is what averages the dither. The
-	// trade that comes with that is recorded where the reflection is applied.
+	// What is true now, in the order it happens:
+	//   * the reflection is computed above, from the surface's own depth;
+	//   * it is applied BELOW this point, after the resolve;
+	//   * `resolvedNoRefl` - the resolve's answer before it - is what reaches the
+	//     history buffer at the end of this pass;
+	//   * so nothing averages the reflection. Not the resolve (it has already run),
+	//     not the history (it does not carry it), and not the neighbourhood clamp
+	//     above (its statistics are read from colortex0, which carries no reflection
+	//     either - that mismatch is the structural problem batch 1035 removed by
+	//     taking the reflection out rather than by widening the band).
 	//
-	// The fog below goes the other way and is still kept out of the history: its
-	// own temporal stage would otherwise be averaged twice. The two are not a
-	// contradiction - they are the difference between a sample that has no
-	// temporal stage of its own (the reflection) and one that does (the fog).
-
-	// BATCH 758: THE ENVIRONMENT REFLECTION IS APPLIED HERE, AFTER THE RESOLVE.
+	// 1035 chose that deliberately, and it bought the reflection's stability against
+	// a clamp that cannot judge a specular signal. What it costs is the other half,
+	// and batch 1038 is the bill: a signal with no accumulator is a single-sample
+	// picture, so any per-frame variation in how it is sampled is not a sample being
+	// averaged - it is the picture moving. `traceDither` in
+	// /environment/lighting/environment_reflection.glsl lost its frame term for that
+	// reason, and the note there is the other half of this one.
 	//
-	// BATCH 766: AND IT IS STILL IN THE HISTORY, WHICH IS WHAT 758 GOT WRONG.
-	//
-	// 758 moved the reflection from `current` to `resolved` and claimed that took it
-	// out of the temporal history. It did not: line 1537 writes `max(resolved, ...)`
-	// to the history, and `resolved` is what carries the reflection. So the
-	// reflection has been in the history from 664 until now, and 758 changed nothing
-	// about that - it only removed the two things that made being there work, the
-	// clamp widening and the frame term of the trace dither. The result was a
-	// reflection in the history whose noise the history could not average, which is
-	// the author's report: the SSR reflection shows clear noise.
-	//
-	// So the reflection stays here, and the two things that make it work are back.
-	// What that costs is the trailing 758 was trying to remove: a reflection lives
-	// about as long as the picture around it. At the TAA_STRENGTH of the day that
-	// was 6.7 frames; at the 0.125 default of batch 778 it is 1.1, so the trail is
-	// short. The author chose the long-history side of this trade in 766 - noise
-	// the history can average, over a reflection that never trails - and 778 moved
-	// to the other side because the long history made the reflection swing as the
-	// camera moved.
-	//
-	// The energy-conservation form is unchanged - the reflection replaces the
-	// fraction of the surface's own light that it represents, rather than being
-	// added on top - because that is a property of the compositing, not of when it
-	// happens.
+	// The fog below is kept out of the history for a different reason and is not a
+	// contradiction: it has a temporal stage of its own, so writing it here would
+	// average it twice.
 	resolvedNoRefl = resolved;
 
 	#if defined(PBR_SSR)
