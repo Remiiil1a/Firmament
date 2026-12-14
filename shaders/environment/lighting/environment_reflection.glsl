@@ -443,21 +443,12 @@ vec3 EnvironmentReflection(
 				// Where in the first cell of the ladder this pixel starts, and it has
 				// to move from frame to frame as well as from pixel to pixel.
 				//
-				// BATCH 766: THE FRAME TERM IS BACK, AND BATCH 758 WAS WRONG TO REMOVE
-				// IT. 758 removed it on the argument that the reflection is applied
-				// after the temporal resolve, so nothing averages a per-frame dither
-				// and a moving one would simply be noise. The premise was false:
-				// composite1.fsh:1537 writes `max(resolved, ...)` to the history, and
-				// `resolved` carries the reflection - so the reflection IS in the
-				// history, and has been all along. What 758 actually did was leave the
-				// reflection in the history while making the dither identical every
-				// frame, so the history had a noise it could not average. That is the
-				// author's report: the SSR reflection shows clear noise.
-				//
-				// The frame term walks by the golden ratio, so the sequence does not
-				// repeat on a short cycle and the history averages the lattice away
-				// instead of reinforcing it. That is what it is for, and it only works
-				// because the reflection is in the history - which it is.
+				// b1035 supersedes the two paragraphs above: the history no longer
+				// carries the reflection (composite1 writes the pre-reflection
+				// snapshot), so a per-frame dither term now only needs to settle
+				// within the resolve window - hence the same 8-frame period as
+				// the Halton table below. The golden-ratio walk never repeated,
+				// so the ladder phase never settled either.
 				// b1035: same 8-frame period as the Halton jitter table (was a golden-
 				// ratio walk that never repeats, so the ladder never settled).
 				float traceDither = fract(

@@ -842,7 +842,7 @@ bool ScreenSpaceRaytrace(
 						startAxis, endAxis, startOnAxis, directionOnAxis, midU);
 					vec4 midClip = startClip + directionClip * midT;
 					vec3 midNdc = midClip.xyz / midClip.w;
-					vec2 midScreen = midNdc.xy * 0.5 + 0.5;
+					vec2 midScreen = midNdc.xy * 0.5 + 0.5 + screenJitterUv;
 
 					vec4 midHomogeneous = gbufferProjectionInverse * vec4(
 						midNdc.xy,
@@ -864,7 +864,7 @@ bool ScreenSpaceRaytrace(
 				startAxis, endAxis, startOnAxis, directionOnAxis, hiU);
 			vec4 hitClip = startClip + directionClip * min(hitT, maxT);
 			vec3 hitNdc = hitClip.xyz / hitClip.w;
-			vec2 hitScreen = hitNdc.xy * 0.5 + 0.5;
+			vec2 hitScreen = hitNdc.xy * 0.5 + 0.5 + screenJitterUv;
 
 			// The surface's own position, which is what the caller's history
 			// and its edge fade are both about.
@@ -922,7 +922,7 @@ bool ScreenSpaceRaytrace(
 		// Clamped because a sample that landed a thousandth of a pixel outside
 		// would otherwise fetch the texture's edge, which is not a place.
 		vec2 behindScreen = clamp(
-			behindNdc.xy * 0.5 + 0.5,
+			behindNdc.xy * 0.5 + 0.5 + screenJitterUv,
 			vec2(0.0),
 			vec2(1.0));
 

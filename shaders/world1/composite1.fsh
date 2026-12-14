@@ -533,7 +533,7 @@ uniform float blindness;
 //
 // The write at the bottom of this file is
 //
-//     gl_FragData[1] = vec4(max(resolved, vec3(1.0e-7)), currentUsable ? 1.0 : 0.0);
+//     gl_FragData[1] = vec4(max(resolvedNoRefl, vec3(1.0e-7)), currentUsable ? 1.0 : 0.0);
 //
 // so the alpha this pack ever stores is EXACTLY 0.0 or EXACTLY 1.0 - never
 // anything else, on any frame. A texel whose alpha is neither was not written by
@@ -1344,31 +1344,12 @@ void main() {
 	// same treatment here: it is a different symptom and it has not been reported.
 	historyUpper = max(historyUpper, current);
 
-	// BATCH 777: THE BAND IS WIDENED BY THE REFLECTION THAT IS ACTUALLY APPLIED.
-	//
-	// The widening has been here since batch 674 and it has never done anything.
-	// It was built from `current - currentRaw`, and those two are the same value:
-	// `current` is read from colortex0 at the top of this function and is only
-	// ever reassigned when it is not usable at all, while `currentRaw` is a copy
-	// taken between the two. So the difference was exactly zero on every pixel of
-	// every frame, and the band was never widened by anything.
-	//
-	// What that cost is the whole of the author's noise report. The reflection is
-	// applied to `resolved` further down, and `resolved` is what is written to the
-	// history - so the history carries a reflection while the band is built from
-	// colortex0, which does not. The reflected part of the history therefore looks
-	// like a stale sample, is clamped back to the scene's brightness every frame,
-	// and is then re-added at full strength. The reflection never accumulated: it
-	// was a single-frame sample wearing a temporal filter's clothes.
-	//
-	// So the delta is built from the reflection itself. `environmentReflection` is
-	// already weighted by `reflectionWeight` (see the return in
-	// environment_reflection.glsl), so it is the amount this pixel's picture gains
-	// from the reflection, and that is exactly how far the band has to move to
-	// admit last frame's copy of it.
-	//
-	// A pixel with no reflection has both at zero and keeps exactly the bounds it
-	// had.
+	// b1035: NO REFLECTION WIDENING ANY MORE. The history written at the bottom is
+	// now the pre-reflection snapshot (`resolvedNoRefl`), so the band built from
+	// the reflection-free neighbourhood and the history it judges are the same
+	// signal again - the batch-777 widening by |reflection| had been compensating
+	// for a reflective history that no longer exists, and keeping it would only
+	// have admitted stale bright samples the band exists to reject.
 
 	// The history as it arrived, kept so that the pull-back below can measure how
 	// far the clamp had to move it. Nothing else reads it.
@@ -1432,10 +1413,9 @@ void main() {
 	// zero history scores zero, so a pixel that was black and stayed black keeps
 	// its zero instead of being lifted to the neighbourhood's brightness.
 	//
-	// The denominator is the MAGNITUDE of what the clamp produced, because the
-	// widened lower bound above is `historyLower - abs(reflectionDelta)` and that
-	// is negative wherever the reflection is non-zero - so unlike Bliss's, this
-	// pass's clamped history can be negative, and a signed denominator would flip
+	// The denominator is the MAGNITUDE of what the clamp produced: the lower bound
+	// is floored at zero (see historyLower above), but a history sample can still
+	// be negative after the Catmull-Rom taps, and a signed denominator would flip
 	// the ratio's sign and with it the direction of the pull.
 	vec3 historyMoved = abs(history - historyUnclamped)
 		/ max(abs(history), vec3(1.0e-7));
