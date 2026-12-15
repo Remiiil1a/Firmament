@@ -44,7 +44,11 @@
 // averaged, so a second test at the same number would reject a dim halo that
 // the first one deliberately kept.
 
-uniform sampler2D colortex12;
+// The tight level is the bottom-left half-resolution tile of colortex7, which
+// composite7 wrote under scale.composite7 = 0.5 0 0 (b1042a prep). The reads
+// below go through BloomSampleTight, which maps their local UVs into that tile
+// and clamps to its texel centres; this buffer is only ever addressed as a tile.
+uniform sampler2D colortex7;
 
 // Declared here rather than in composite10, which is the other pass that writes
 // colortex13: the format belongs to the buffer, not to the pass, and declaring
@@ -65,15 +69,18 @@ void main() {
 	vec2 quarterRes = vec2(viewWidth, viewHeight) * 0.25;
 
 	// The same trick as composite7's, one level down: this position lands
-	// between four of colortex12's texels, so each fetch averages a 2x2 block of
-	// that buffer, which is a 4x4 block of the frame.
+	// between four of the tight tile's texels, so each fetch averages a 2x2 block
+	// of that tile, which is a 4x4 block of the frame. The tile lives in
+	// colortex7's bottom-left quarter at half resolution; BloomSampleTight does
+	// the mapping and the clamp inside the tile (b1042a prep).
 	vec2 screenCoord = gl_FragCoord.xy / quarterRes;
 	vec2 reach = vec2(0.5) / quarterRes;
+	vec2 viewSize = vec2(viewWidth, viewHeight);
 
-	vec3 color = textureLod(colortex12, clamp(screenCoord + vec2(-reach.x, -reach.y), vec2(0.0), vec2(1.0)), 0.0).rgb;
-	color += textureLod(colortex12, clamp(screenCoord + vec2(reach.x, -reach.y), vec2(0.0), vec2(1.0)), 0.0).rgb;
-	color += textureLod(colortex12, clamp(screenCoord + vec2(-reach.x, reach.y), vec2(0.0), vec2(1.0)), 0.0).rgb;
-	color += textureLod(colortex12, clamp(screenCoord + vec2(reach.x, reach.y), vec2(0.0), vec2(1.0)), 0.0).rgb;
+	vec3 color = BloomSampleTight(colortex7, clamp(screenCoord + vec2(-reach.x, -reach.y), vec2(0.0), vec2(1.0)), viewSize);
+	color += BloomSampleTight(colortex7, clamp(screenCoord + vec2(reach.x, -reach.y), vec2(0.0), vec2(1.0)), viewSize);
+	color += BloomSampleTight(colortex7, clamp(screenCoord + vec2(-reach.x, reach.y), vec2(0.0), vec2(1.0)), viewSize);
+	color += BloomSampleTight(colortex7, clamp(screenCoord + vec2(reach.x, reach.y), vec2(0.0), vec2(1.0)), viewSize);
 	color *= 0.25;
 
 	bloomWide = vec4(color, 1.0);

@@ -46,20 +46,25 @@
 
 uniform sampler2D colortex0;
 
-// Both bloom levels are held in a floating-point format with an alpha channel,
-// which is what lets a value above white survive in them. In an eight-bit
-// buffer the bright pass would be pointless: the threshold only ever keeps
-// values above 1.0, and that is exactly what an eight-bit buffer cannot store.
-const int RGBA16F = 0;
-const int colortex12Format = RGBA16F;
+// Both bloom levels use a floating-point format with an alpha channel, which
+// lets values above white survive in them. An eight-bit normalized buffer
+// cannot hold those values: the reduction and threshold need a floating-point
+// level to preserve the bright end of the frame. This holds at every supported
+// threshold, including the default 0.0 where the threshold passes the frame
+// through unscaled.
+// The tight level is no longer a buffer of its own: its RGBA16F format is the
+// one colortex7 already declares in program/world/lit.fsh, and this pass borrows
+// the bottom-left tile of that buffer.
+// b1042a prep: bloom no longer uses colortex12 at all.
 
 #include "/lib/bloom.glsl"
 
-// colortex12 takes RENDERTARGETS rather than DRAWBUFFERS: DRAWBUFFERS cannot
-// name a buffer above nine, and this is where its declaration lives because
-// this is the first pass that writes it. composite8 declares colortex13 and
+// colortex7 takes RENDERTARGETS rather than DRAWBUFFERS: DRAWBUFFERS cannot
+// name a buffer above nine. The buffer is already declared and sized by
+// program/world/lit.fsh; this pass only writes its bottom-left tight tile,
+// scaled to half the frame in each axis. composite8 declares colortex13 and
 // composite9 declares colortex14 in the same way.
-/* RENDERTARGETS: 12 */
+/* RENDERTARGETS: 7 */
 
 layout(location = 0) out vec4 bloomTight;
 
@@ -89,5 +94,11 @@ void main() {
 	color += textureLod(colortex0, vec2(hi.x, hi.y), 0.0).rgb;
 	color *= 0.25;
 
+	// This pass is drawn into the bottom-left tight tile of colortex7 by
+	// scale.composite7 = 0.5 0 0 (b1042a prep). Iris keeps viewWidth and
+	// viewHeight at the full frame size (ViewportUniforms reads the main render
+	// target), so gl_FragCoord runs over the tile while halfRes above still
+	// spans the whole frame. No clamp is needed on the write: the viewport
+	// already ends at the integer tile size, and the next passes read there.
 	bloomTight = vec4(color * BloomContribution(color, BLOOM_THRESHOLD), 1.0);
 }

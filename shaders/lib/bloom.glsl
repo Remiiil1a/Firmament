@@ -50,9 +50,11 @@
 // frame alone, so it cannot smear or accumulate.
 //
 // Cost: four passes at half and quarter resolution, plus two fetches in
-// final.fsh. Each buffer is smaller than the frame by the square of its scale,
-// so the whole chain is roughly two full-resolution passes' worth of texture
-// bandwidth. Turning BLOOM off skips all four passes as well as the two
+// final.fsh. The tight level is a half-resolution tile inside colortex7 rather
+// than a buffer of its own (b1042a prep), so it is not a smaller allocation;
+// the pixels each pass touches are still those of a half- or quarter-resolution
+// image, and the whole chain is roughly two full-resolution passes' worth of
+// texture bandwidth. Turning BLOOM off skips all four passes as well as the two
 // fetches.
 
 // Whether to draw the bloom at all.
@@ -170,17 +172,62 @@ float BloomContribution(vec3 color, float threshold) {
 // buffer read outside its own range wraps, and what that would do here is drag
 // the opposite edge's pixels into the glow along the border.
 //
+// The first level is no longer a buffer of its own. composite7 writes the tight
+// half-resolution result into the bottom-left tile of colortex7, a full-size
+// RGBA16F buffer that the materials have finished with before the bloom runs,
+// so colortex12 is no longer allocated or read by any bloom pass (b1042a prep).
+// The helpers below own that layout: the tile is Tw x Th with
+// Tw = floor(viewWidth * 0.5), Th = floor(viewHeight * 0.5), and every tight
+// read clamps to the texel centres inside the tile before scaling to colortex7's
+// full-frame UVs. Fetches outside that range would otherwise blend in the old
+// material values of the neighbouring region on the right and above the tile.
+//
+// The callers include this file before they declare viewWidth and viewHeight,
+// so the tile size is passed in as viewportSize rather than read from here.
+vec2 BloomTightTexels(vec2 viewportSize) {
+	// floor(W * 0.5), the integer extent of the viewport that composite7 writes.
+	return floor(viewportSize * 0.5);
+}
+
+// A UV in the tight tile's own 0..1 space to the full-frame UV that reads it.
+// The UV is first clamped to the tile's real texel centres, [0.5, Tw - 0.5] and
+// [0.5, Th - 0.5] in tile texels, and only then scaled by Tw / W, Th / H into
+// colortex7's full-frame UVs. Clamping to 0 or to the full-frame edge instead
+// would let bilinear filtering on the right and top edges reach into colortex7's
+// material region.
+vec2 BloomTightUv(vec2 tileUv, vec2 viewportSize) {
+	vec2 texels = BloomTightTexels(viewportSize);
+	vec2 tileTexel = clamp(tileUv * texels, vec2(0.5), max(texels - 0.5, vec2(0.5)));
+	return tileTexel / viewportSize;
+}
+
+// The one read of the tight tile: composite8's four tight taps, final's main
+// tight read and every CasTap neighbour all go through this. tileUv is the UV
+// the old half-resolution tight buffer was sampled at; the bilinear fetch is
+// kept, only its address moves into colortex7's bottom-left tile. The wide
+// buffers are not read here.
+vec3 BloomSampleTight(sampler2D tightTile, vec2 tileUv, vec2 viewportSize) {
+	return textureLod(tightTile, BloomTightUv(tileUv, viewportSize), 0.0).rgb;
+}
+
 // There is no guard for a non-finite value in here, and that is not an
-// oversight. As it stands the only things this ever samples are colortex12 and
-// colortex13, and the only thing that writes those is the pass that reads
-// colortex0 - a buffer in R11F_G11F_B10F, which is an unsigned packed float with
-// no exponent of its own and cannot hold a NaN, an infinity or a negative in the
-// first place. A blur is the worst possible place for one of those to appear,
-// since it would spread it over the whole screen rather than leaving it where it
-// was, so it is worth knowing that the format is what rules it out. Note that
-// this is a claim about what is on the other end of the sampler and not about
-// this function: nothing here checks, and a caller handing it a buffer that can
-// hold a non-finite value would get one spread.
+// oversight, but the argument is no longer the old one about the format of the
+// tight buffer. Since b1042a prep this blur samples colortex14 and colortex13
+// (quarter resolution), and those are written by the wide chain from the tight
+// tile in colortex7, which is RGBA16F and can represent NaN, an infinity and a
+// negative. What keeps non-finite values out is the chain that fills it, not
+// the container: composite7 reads colortex0, an R11F_G11F_B10F buffer with no
+// exponent of its own, so its inputs are non-negative and finite; it averages
+// them, multiplies by BloomContribution with a 1e-5 floor on both the knee and
+// the brightness divisor, and writes RGBA16F. composite8 averages those finite
+// values into colortex13; composite9 and composite10 only blur values clamped
+// into the frame. No pass in the current chain introduces a negative or a
+// non-finite value. A blur is
+// the worst possible place for one to appear, since it would spread over the
+// whole screen rather than stay where it was, so a new writer, a new source, or
+// a change to that arithmetic needs this argument re-checked. Nothing in this
+// function checks: a caller handing it a buffer that holds a non-finite value
+// would get it spread.
 vec3 BloomBlur(sampler2D source, vec2 screenCoord, vec2 direction, vec2 texelSize) {
 	vec2 first = direction * texelSize * 1.3846153846;
 	vec2 second = direction * texelSize * 3.2307692308;

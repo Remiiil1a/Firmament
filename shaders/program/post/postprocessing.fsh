@@ -79,12 +79,18 @@ const int colortex0Format = R11F_G11F_B10F;
 // branch it compiles away, and this file is the one program that always runs.
 #include "/environment/materialIDs.glsl"
 
-// The two levels of the bloom, as composite7 and composite10 left them.
+// The two levels of the bloom: the tight level, as composite7 left it in the
+// bottom-left tile of colortex7, and the wide level, as composite10 left it in
+// colortex13. Both are read through /lib/bloom.glsl's tight helper (tight) and
+// directly (wide).
+// colortex7 is also where the materials write until composite1 consumes them;
+// by this pass the tight tile is the only region of it this program reads.
+// b1042a prep: bloom no longer uses colortex12 at all.
 //
 // Declared unconditionally rather than behind the option, because a uniform
 // that the preprocessor removes is a uniform nothing reads, and a buffer
 // nothing reads is a buffer the loader has no reason to allocate.
-uniform sampler2D colortex12;
+uniform sampler2D colortex7;
 uniform sampler2D colortex13;
 
 // VOLUMETRIC FOG BEGIN
@@ -372,7 +378,10 @@ vec3 CasTonemap(vec3 c) {
 vec3 CasTap(ivec2 px, vec2 coord) {
 	vec3 c = texelFetch(colortex0, px, 0).rgb;
 	#ifdef BLOOM
-		c += (textureLod(colortex12, coord, 0.0).rgb * BLOOM_TIGHT_WEIGHT
+		// coord is the neighbour's full-screen UV from CasApply. BloomSampleTight
+		// maps it into colortex7's bottom-left tight tile and clamps inside it,
+		// exactly as the main tight read does (b1042a prep).
+		c += (BloomSampleTight(colortex7, coord, vec2(viewWidth, viewHeight)) * BLOOM_TIGHT_WEIGHT
 			+ textureLod(colortex13, coord, 0.0).rgb * BLOOM_WIDE_WEIGHT) * BLOOM_STRENGTH;
 	#endif
 	#ifdef VIGNETTE
@@ -710,7 +719,12 @@ void main() {
 			// a lens does: the light that scattered inside the glass on its way
 			// to a corner is dimmed by the same falloff as the light that went
 			// straight there.
-			vec3 bloom = textureLod(colortex12, screenCoord, 0.0).rgb * BLOOM_TIGHT_WEIGHT
+			// The tight read goes through the shared helper: screenCoord is the
+			// full-screen UV the old half-resolution buffer was sampled at, and
+			// the helper maps it into colortex7's bottom-left tight tile and
+			// clamps to that tile's texel centres (b1042a prep). The wide read
+			// stays a direct sample of colortex13 at the same full-screen UV.
+			vec3 bloom = BloomSampleTight(colortex7, screenCoord, vec2(viewWidth, viewHeight)) * BLOOM_TIGHT_WEIGHT
 				+ textureLod(colortex13, screenCoord, 0.0).rgb * BLOOM_WIDE_WEIGHT;
 
 			color += bloom * BLOOM_STRENGTH;
