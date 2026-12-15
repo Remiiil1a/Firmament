@@ -419,245 +419,77 @@ vec3 PbrVisibleNormal(
 #define PBR_SKY_REFLECTION_MAX_CONE 0.78
 
 	
-// BATCH 782: THE NOISE TEXTURE, DECLARED HERE FOR THE SAME REASON AS
-// frameCounter ABOVE.
-//
-// The pair below reads noisetex, and lib/valueNoise.glsl declares it - but not
-// every program that includes this file reaches that library. Measured: two do
-// not, dh_terrain.fsh and gbuffers_weather.fsh, and both fail with
-// `'noisetex' : undeclared identifier`. That is the same shape of defect as the
-// frameCounter one above, and it has the same answer: declare it here, behind a
-// marker, in the one file every consumer is guaranteed to pass through.
-//
-// The guard is `#if !defined(M)` rather than `#ifndef M` because
-// _check_uniform_dups.ps1 only recognises that form, and the marker is shared
-// with lib/valueNoise.glsl so that exactly one of the two declarations compiles.
-#if !defined(NOISE_TEXTURE_DECLARED)
-#define NOISE_TEXTURE_DECLARED
-uniform sampler2D noisetex;
-#endif
-
-// The size of that texture, which the lookup below wraps to. Iris reads this
-// directive to BUILD the texture (PackDirectives.acceptConstIntDirective), so
-// the two cannot disagree - but it is declared in lib/valueNoise.glsl, which the
-// two programs above do not include, so it is repeated here behind the same
-// marker.
-#if !defined(NOISE_TEXTURE_DECLARED_SIZE)
-#define NOISE_TEXTURE_DECLARED_SIZE
-const int noiseTextureResolution = 64;
-#endif
-
-// The noise the reflection direction is drawn from.
-//
-// BATCH 777: THIS MOVES WITH THE FRAME NOW, AND THAT IS THE WHOLE POINT.
-//
-// 775 replaced the ordered dither with interleaved gradient noise and it was not
-// enough, because it changed the SPATIAL distribution and left the temporal one
-// alone. This function read only gl_FragCoord, so a pixel drew the same point of
-// the cone on every frame - measured, one distinct value over sixty frames.
-//
-// A temporal resolve averages the error of successive frames. When the error is
-// the same every frame there is nothing to average: the history converges to that
-// one sample rather than to the cone's mean, and the residual is the single-sample
-// error, which does not shrink with more frames. That is why raising the step
-// count and raising TAA_STRENGTH both failed - neither adds a new sample.
-//
-// Bliss walks its noise by the frame number (dimensions/composite1.fsh:237-244,
-// `coord += (frameCounter%40000) * 2.0`), and measured over sixty frames it gives
-// sixty distinct values where this gave one. The golden-ratio step below is the
-// same idea: an irrational stride, so the sequence does not repeat on a short
-// cycle and successive frames land in unrelated parts of the cone.
-//
-// ⚠️ THE frameCounter BLOCKER IS GONE, AND IT WAS NEVER AS BAD AS IT LOOKED. 775
-// recorded that the uniform is declared in several files included in different
-// orders and gave up on the temporal term because of it. That is true - it is
-// declared in lib/taa.glsl, light_volume.glsl and volumetric_fog.fsh - but it is
-// the same problem this pack already solved for isEyeInWaterFog in batch 770: put
-// all three declarations behind one marker, written `#if !defined(M)` because
-// _check_uniform_dups.ps1 only recognises that form. Exactly one then compiles.
-//
-// ⚠️ AND THE TWO NUMBERS ARE INDEPENDENT NOW. 775 derived the second from the
-// first with `fract(first * 7.0 + 0.37)`, which is a pure function of the first -
-// so the pair traced a one-dimensional curve through the two-dimensional space
-// the draw samples from. Measured over a 1920x1080 grid it occupied 12.5% of a
-// 64x64 binning, with the fullest bin 9.2x over-represented. A second hash costs
-// one more multiply and fills the space.
-//
-// Declared here rather than in either consumer because all three reflection paths
-// include this file and neither consumer includes the other.
-//
-// BATCH 777: AND THE DECLARATION IS HERE TOO, BECAUSE ONE PATH CANNOT REACH IT.
-//
-// The marker above makes exactly one declaration compile, but it cannot make one
-// EXIST. lit.fsh reaches frameCounter only through diffuse.glsl, and that include
-// is behind `#if defined(COLORED_LIGHTS) && !defined(EXTERNALLY_DEFINED_UNIFORMS)`
-// - so with COLORED_LIGHTS off, which is what the LOW profile ships, the terrain
-// programs have no declaration at all and this file does not compile. Measured:
-// fifteen programs fail with `'frameCounter' : undeclared identifier`.
-//
-// So this file declares it as well, behind the same marker. It is the one place
-// every consumer is guaranteed to pass through, which makes it the only
-// declaration that can be relied on rather than merely hoped for.
+// The two uniforms the cone noise is drawn from: the frame number for the slice walk,
+// and the STBN volume. Declared behind markers because several files in this pack
+// declare the same names and the one that compiles first wins (see the note on
+// _check_uniform_dups.ps1 elsewhere in this file).
 #if !defined(FRAME_COUNTER_DECLARED)
 #define FRAME_COUNTER_DECLARED
 uniform int frameCounter;
 #endif
 
-// S2: THE STBN VOLUME, DECLARED HERE FOR THE SAME REASON AS frameCounter
-// ABOVE. The STBN branch of PbrReflectionNoisePair below reads it, and the
-// path that reaches this file through lit.fsh does not pass through
-// lib/cloudDither.glsl, which is where the volume is otherwise declared.
-//
-// Two guards, because they answer two different questions. The marker is
-// the pack's one-declaration rule: `stbn` is declared by exactly one of
-// this file and cloudDither.glsl, whichever is included first, and the
-// marker is shared so the second one compiles nothing. The feature guard
-// is why this declaration does not exist when PBR_ROUGH_REFLECTION_STBN is
-// off: the #else branch of the pair never reads the volume, so a disk
-// build without the option carries no sampler this file asked for. The
-// cloud path is unaffected either way - it declares the volume itself
-// whenever this file has not.
-//
-// The guard is written `#if defined(...) && !defined(M)` rather than
-// `#ifndef` because _check_uniform_dups.ps1 only recognises the
-// `!defined` form (see the noise texture above).
-#if defined(PBR_ROUGH_REFLECTION_STBN)
+// The STBN volume, shared with lib/cloudDither.glsl: whichever file is included
+// first declares it, the other compiles nothing. BATCH 1040: this branch is
+// unconditional now; the old texture-plus-hash source that the option used to
+// switch to is gone.
 #if !defined(STBN_TEXTURE_DECLARED)
 #define STBN_TEXTURE_DECLARED
 uniform sampler3D stbn;
 #endif
-#endif
 
-// The pair of uniform numbers the draw needs.
+// The noise the reflection direction is drawn from: two uniform numbers per draw,
+// both from the STBN volume the cloud march dithers with (lib/cloudDither.glsl,
+// img/stbn_scalar_128x128x64.dat).
 //
-// BATCH 777: TWO HASHES WITH DIFFERENT COEFFICIENTS, NOT ONE HASH AND A SHIFT.
+// BATCH 1040: THIS IS THE ONLY SOURCE NOW. The texture-plus-hash pair that b782
+// built and b1034 kept behind PBR_ROUGH_REFLECTION_STBN is retired - the option,
+// its menu row and its two language keys are gone. The reason is the one b1034
+// gave when it made STBN the default-quality choice: the pair's second number is
+// an analytic hash with a little more structure than a lookup, and the volume
+// costs nothing extra because the clouds already ship it.
 //
-// The obvious way to get a second number is to call the same hash with a
-// different offset, and it does not work: the offset lands inside the inner
-// fract, so it slides the whole one-dimensional curve along rather than tracing
-// a second one. Measured over a 1920x1080 grid, a constant-offset pair fills
-// 4.7% of a 64x64 binning - worse than the 12.5% the linear derivation gave.
+// The mathematics downstream is untouched: PbrReflectionDirectionJittered still
+// receives the same two uniform numbers and turns them into a cone direction with
+// the visible-normal draw it always used. Only the source of the pair lives here.
 //
-// Swapping the two coefficients does work, because the two hashes then disagree
-// about which screen axis dominates: the first varies fastest along x, the second
-// along y, so their joint distribution covers the square. Measured, that pair
-// fills 100% of the binning at chi2/dof 0.5.
-//
-// The frame term is added to the coordinate of both, which is what makes the draw
-// move between frames. The golden ratio is the stride because it is the
-// worst-approximated irrational, so successive frames visit the interval evenly
-// instead of clustering.
-//
-// BATCH 782: THE FIRST NUMBER IS A TEXTURE LOOKUP NOW, WHICH IS BLISS'S FORM.
-//
-// Bliss builds its pair from two UNRELATED generators (dimensions/composite1.fsh
-// :1337, `vec3(vec2(blueNoise(), ig_noise), ig_noise)`): a texture lookup and an
-// analytic hash. Ours was two analytic hashes of the same shape with the
-// coefficients swapped - which works, and is measurably worse than a texture:
+// What the pair has to be, measured (b777, b782):
 //
 //   pair                          fill   chi2/dof   cond. sd
 //   two swapped hashes          100.00%        2.4     0.2886
 //   texture lookup + IGN        100.00%        1.6     0.2887
+//   STBN, same slice, two cells  ... measured by the S2 gate
 //   (independent ideal)         100.00%        1.0     0.2887
 //
 // `cond. sd` is the spread of the second number inside a bin of the first, which
-// is the statistic that says whether the pair covers the square or a curve: an
-// independent pair gives 0.2887, and both of the above are there. What the
-// texture buys is the TAIL - chi2/dof 2.4 against 1.6 - because an analytic hash
-// has a little more structure than a lookup does. Measured by
-// _chain/_team_bfog/noise_port_782.py.
+// is the statistic that says whether the pair covers the square or a curve.
 //
-// The hash that used to be the first number is gone rather than kept beside this
-// one: it had no other caller, and a function nothing calls is a function that
-// silently rots.
+// The values are read from ONE slice of the volume:
 //
-// ⚠️ TWO TRAPS, AND BOTH ARE INVISIBLE IN THE SOURCE.
+//   u1  this pixel's cell, moved by a constant offset (37, 91) so it is not the
+//       texel CloudDitherBlue reads with the same arithmetic - the reflection's
+//       noise would otherwise track the cloud dither wherever both are on screen;
+//   u2  a second cell of the same slice, this one moved by the fixed stride
+//       (53, 29) plus 17 cells per draw, wrapped with the same `& 127` as the
+//       offset. The two numbers come from unrelated texels of one blue-noise
+//       slice rather than from two slices of one texel, which would put both on
+//       the same mother field at two rotations and trace a curve instead of
+//       covering the square (the 12.5% fill b777 measured for that shape).
 //
-// 1. IRIS'S NOISE TEXTURE HAS A CONSTANT ALPHA CHANNEL. Bliss reads `.a`
-//    (composite1.fsh:282) and gets away with it because it ships its own
-//    texture. Iris builds ours in NativeImageBackedNoiseTexture.create():
-//    `int color = random.nextInt() | (255 << 24);` - the `255 << 24` forces the
-//    alpha byte to 255 on every texel. Measured over 4096 texels: one distinct
-//    alpha value, 256 distinct red ones. So `.a` is exactly 1.0 everywhere and a
-//    pair built from it is a CONSTANT, which is the frozen draw b777 removed, in
-//    its most degenerate form. This reads `.r`.
+// The slice is an odd permutation of the frame number rather than the frame number
+// itself. `frameCounter & 63` cycles in lockstep with the TAA's own 8-frame jitter
+// (`fmod(frameCounter, 8)`), so the draw would repeat on the resolve's own period
+// and the spectrum would carry a peak at 1/8 frame^-1. Multiplying by 13 (odd,
+// hence a permutation of Z/64) walks the slices in an order coprime to 8, so the
+// two cycles stop agreeing. The slice is the same for every sample of a pixel -
+// see the pair rule above.
 //
-// 2. THE TEXTURE IS 64x64, SO THE LOOKUP REPEATS EVERY 64 PIXELS. That size is
-//    this pack's own `const int noiseTextureResolution = 64;` in
-//    lib/valueNoise.glsl, which Iris reads to build the texture. Bliss uses
-//    %512 against a 512x512 texture and does not wrap on screen. Measured
-//    autocorrelation of the first number at lag 64: 1.000 for a %64 lookup,
-//    -0.384 for the analytic hash. So the lookup is offset by the frame number
-//    and by a per-pixel rotation below, which is what breaks the repeat without
-//    a bigger texture: the same texel is still read, but not at the same screen
-//    position twice in a frame.
-//
-// The rotation is a cheap hash of the pixel rather than a constant, because a
-// constant offset would move the repeat rather than break it.
-//
-// BATCH 783: `sampleIndex` SELECTS WHICH SAMPLE OF THE CONE THIS IS.
-//
-// The draw is now taken more than once per pixel (PBR_SSR_SAMPLES), and each
-// draw has to be an independent sample of the cone or averaging them buys
-// nothing. The index is folded into the frame term rather than added to the
-// texture coordinate, because the texture lookup is the half that already
-// decorrelates across the screen: what has to differ between two draws of the
-// SAME pixel is the hash, and the hash is the second number.
-//
-// The stride is the golden ratio again, for the same reason it is used for the
-// frame: successive indices land far apart in the interval instead of adjacent.
+// NOTE (batch 1039): this walk is only justified because the reflection reaches the
+// temporal resolve - composite1 composites it into `current`, before the resolve,
+// and the history carries it. Batch 1038 froze this to a pixel-derived slice for a
+// few hours, on the argument that nothing averaged the reflection; the author's A/B
+// test then showed the flicker was the scene's jitter, not this phase, and 1039
+// restored it along with the accumulator that gives it a purpose.
 vec2 PbrReflectionNoisePair(float sampleIndex) {
-#if defined(PBR_ROUGH_REFLECTION_STBN)
-	// S2: THE SAME PAIR, DRAWN FROM THE STBN VOLUME INSTEAD.
-	//
-	// The math downstream is untouched - this function still returns the two
-	// uniform numbers PbrReflectionDirectionJittered samples the cone with -
-	// only the source changes. The volume is the cloud march's
-	// (lib/cloudDither.glsl, img/stbn_scalar_128x128x64.dat), so this branch
-	// adds nothing to the pack's texture budget and needs no new asset.
-	//
-	// The cell is the pixel's own, moved by a constant offset. Without the
-	// offset this read the same texel CloudDitherBlue reads, with the same
-	// slice arithmetic, and the two draws would be bit-for-bit the same
-	// number - the reflection's noise would track the cloud dither wherever
-	// both are on screen. The offset is constant rather than a hash of the
-	// pixel, because what has to break is the identity with the cloud's
-	// read, and a constant shift inside a torus does that while keeping the
-	// 128-pixel tiling intact.
-	//
-	// The slice is an odd permutation of the frame number rather than the frame
-	// number itself. `frameCounter & 63` cycles in lockstep with the TAA's own
-	// 8-frame jitter (`fmod(frameCounter, 8)`), so the draw would repeat on the
-	// resolve's own period and the spectrum would carry a peak at 1/8 frame^-1.
-	// Multiplying by 13 (odd, hence a permutation of Z/64) walks the slices in an
-	// order coprime to 8, so the two cycles stop agreeing. The slice is the same for
-	// every sample of a pixel - see the pair rule below.
-	//
-	// NOTE (batch 1039): this walk is only justified because the reflection now
-	// reaches the temporal resolve - composite1 composites it into `current`, before
-	// the resolve, and the history carries it. Batch 1038 froze this to a
-	// pixel-derived slice for a few hours, on the argument that nothing averaged the
-	// reflection; the author's A/B test then showed the flicker was the scene's
-	// jitter, not this phase, and 1039 restored it along with the accumulator that
-	// gives it a purpose.
-	//
-	// The pair is two reads of ONE slice: u1 at this pixel's cell, u2 at a
-	// different cell of the same slice. The second cell is this one moved by
-	// a fixed stride, so the two numbers come from unrelated texels of one
-	// blue-noise slice instead of from two slices of the same texel. The
-	// other way round - two components from two slices of one cell, which is
-	// what a per-component slice walk would give - puts both numbers on the
-	// same mother field at two rotations, and the pair then traces a curve
-	// rather than covering the square (the defect the b777 note above
-	// measured at 12.5% fill for the derived pair).
-	//
-	// Each extra sample of the cone is a different cell of the same slice,
-	// reached by an odd stride in x. Two draws of one pixel must be
-	// independent or averaging them buys nothing, and a stride of 17 cells
-	// per sample (odd, coprime to 128) puts successive draws in unrelated
-	// parts of the slice instead of neighbours. The stride is multiplied
-	// through the same `& 127` wrap as the offset, so every read stays
-	// inside the tile for any sampleIndex the callers pass.
 	int draw = int(sampleIndex + 0.5);
 
 	ivec2 cell = (ivec2(gl_FragCoord.xy) + ivec2(37, 91)) & 127;
@@ -668,31 +500,6 @@ vec2 PbrReflectionNoisePair(float sampleIndex) {
 	float u2 = texelFetch(stbn, ivec3(cell2, slice), 0).r;
 
 	return vec2(u1, u2);
-#else
-	float frame = (float(frameCounter) + sampleIndex * 0.618034) * 0.618034;
-
-	// The texture coordinate, wrapped to the texture's own size. The frame term
-	// is what makes the lookup move between frames - which is what the temporal
-	// resolve averages, and why it is back in batch 1039; the rotation is what
-	// stops the 64-pixel repeat from being a repeat.
-	vec2 noiseCoord = gl_FragCoord.xy
-		+ vec2(frame * 37.0, frame * 17.0)
-		+ vec2(
-			fract(gl_FragCoord.y * 0.0173) * 64.0,
-			fract(gl_FragCoord.x * 0.0231) * 64.0);
-
-	float textureNoise = texelFetch(
-		noisetex,
-		ivec2(mod(noiseCoord, float(noiseTextureResolution))),
-		0).r;
-
-	return vec2(
-		textureNoise,
-		fract(52.9829189 * fract(
-			0.00583715 * gl_FragCoord.x
-			+ 0.06711056 * gl_FragCoord.y
-			+ frame)));
-#endif
 }
 // The mip level a reflection is sampled at, from how rough the surface is and
 	// how far the ray travelled.
