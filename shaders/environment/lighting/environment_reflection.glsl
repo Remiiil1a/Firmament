@@ -208,8 +208,10 @@ vec3 EnvironmentReflection(
 		// set far below the trace loop - and a name declared in a sibling block and read after
 		// it is the shape of the C1503 this project's harness exists to catch.
 		//
-		// 1.0 unless the pixel's cone came back with surfaces the ray never crossed; see
-		// PBR_SSR_FILL_CONFIDENCE in reflections.glsl for why that is a mask and not a repair.
+		// 1.0 unless the pixel's cone came back with surfaces the ray never crossed;
+		// see PBR_SSR_FILL_CONFIDENCE in reflections.glsl. BATCH 1041: this mixes the
+		// traced COLOUR towards the sky, it no longer scales the weight (which is the
+		// surface's own energy accounting and must not depend on the trace's honesty).
 		float traceConfidence = 1.0;
 
 		if (!PbrReflectionPossible(worldNormal, roughness, f0)) {
@@ -605,8 +607,9 @@ vec3 EnvironmentReflection(
 					reflectionHitDistanceOut = tracedDistanceSum / tracedHits;
 
 					// The share of this pixel's cone that came back with something the ray never
-					// crossed, and the mask that follows from it. A pixel whose samples all crossed
-					// keeps 1.0 and is untouched by batch 941.
+					// crossed, as a colour weight: 1.0 for a fully crossed cone, 0.15 for a
+					// fully filled one (PBR_SSR_FILL_CONFIDENCE). Since batch 1041 it is used in
+					// the `environment = mix(environment, hitColor, ...)` below, NOT in the weight.
 					traceConfidence = mix(
 						1.0,
 						PBR_SSR_FILL_CONFIDENCE,
@@ -656,7 +659,18 @@ vec3 EnvironmentReflection(
 						? 0.0
 						: 1.0;
 
-					environment = mix(environment, hitColor, edgeFade * handFade);
+					// BATCH 1041: THE FILL-CONFIDENCE IS APPLIED TO THE COLOUR, NOT THE WEIGHT.
+					// What batch 941 did was multiply the whole reflection weight by 0.15 at a
+					// fill hit, and under PBR_ENERGY_CONSERVATION that hands 85% of the
+					// pixel back to the surface's OWN colour. Where the reflection was the
+					// bright thing (sky, a lit wall) and the surface's own colour is dark,
+					// that is a black patch - the author's hand-shaped blob, which arrived
+					// exactly between b940 and b941. The confidence says the traced colour
+					// is less trustworthy, not that the surface reflects less: so it mixes
+					// the traced colour towards the sky it already had, in colour, and the
+					// weight stays the material's own Fresnel and smoothness.
+					environment = mix(environment, hitColor,
+						edgeFade * handFade * traceConfidence);
 				}
 
 			}
@@ -755,9 +769,11 @@ vec3 EnvironmentReflection(
 		vec3 weight = strength
 			* PbrReflectionFresnel(f0, PbrMetalF82(metalID), NdotV, roughness)
 			* reflectionWeight
-			* environmentPresent
-			// The mask from batch 941: what the trace only went beside is drawn quiet.
-			* traceConfidence;
+			* environmentPresent;
+		// NOTE (batch 1041): traceConfidence is NOT here any more. It is the colour
+		// mix at `environment = mix(environment, hitColor, ...)` inside the trace
+		// block above. Multiplying the weight by it was batch 941's mask, and under
+		// energy conservation it took the surface's own light away - the hand blob.
 		reflectionWeightOut = clamp(weight, vec3(0.0), vec3(1.0));
 
 		return reflectionWeightOut * environment;

@@ -368,9 +368,10 @@ vec3 PbrVisibleNormal(
 // change with the field of view.
 #define PBR_SSR_BLUR_MIN_CONE_PIXELS 24.0
 
-// How much of a reflection survives when the trace only found something BESIDE the ray.
+// How much of the traced colour is kept when the trace only found something BESIDE the ray.
 //
-// ⚠️ BATCH 941. THIS IS A MASK, AND THAT IS THE POINT.
+// ⚠️ BATCH 941: THIS IS A MASK, AND THAT IS THE POINT. BATCH 1041: IT NOW MIXES THE
+// COLOUR, NOT THE WEIGHT.
 //
 // A screen-space reflection cannot see what is not on the screen. A ray leaving a wet floor at
 // a grazing angle will, on some pixels, come back with a surface it merely went BEHIND - the
@@ -387,15 +388,25 @@ vec3 PbrVisibleNormal(
 // What it damps is the one answer that is certainly wrong - a hit the ray never crossed. The
 // surface a ray was merely beside is not what the ray would have met, and drawing it at full
 // strength is what the rim is: the author's readout put it at 0.62 blocks, which is the fill
-// answering with the floor it left from. A sixth of the reflection still reads as wet and can
-// no longer read as a mirror of something that is not there.
+// answering with the floor it left from. A sixth of the traced colour still reads as wet and
+// can no longer read as a mirror of something that is not there.
+//
+// ⚠️ BATCH 1041: WHERE IT IS APPLIED IS THE WHOLE OF THAT BATCH. Batch 941 multiplied the
+// reflection WEIGHT by this number. Under PBR_ENERGY_CONSERVATION the weight is the share of
+// the pixel's own light the reflection replaces, so scaling it by 0.15 hands 85% of the pixel
+// back to the surface's OWN colour. Where the reflection was the bright thing and the surface
+// is dark, that is a black patch - the author's hand-shaped blob, which appeared exactly
+// between b940 and b941. The confidence is about the traced colour, not about how much the
+// surface reflects, so it now sits in `environment = mix(environment, hitColor,
+// edgeFade * handFade * traceConfidence)` and the weight is the material's own Fresnel,
+// smoothness and strength again.
 //
 // MISSES ARE NOT TOUCHED, deliberately: a reflection with no answer at all is the sky, which is
 // exactly what a wet floor under open sky is supposed to show, and damping that would take the
 // sky out of every surface that legitimately reflects it.
 //
-// The knob, if the author wants a different volume: this number. 0.0 removes a fill hit
-// entirely, 1.0 restores the behaviour before batch 941.
+// The knob, if the author wants a different volume: this number. 0.0 removes the traced colour
+// of a fill hit entirely (keeps the sky), 1.0 restores the behaviour before batch 941.
 #define PBR_SSR_FILL_CONFIDENCE 0.15
 
 // The highest mip level the reflection may be sampled at.
