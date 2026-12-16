@@ -34,8 +34,9 @@ const int colortex0Format = R11F_G11F_B10F;
 #include "/lib/srgb.glsl"
 
 // CAS strength, declared here as well as in /lib/taa.glsl:175 - the two must
-// carry the same value and range. Only this line is duplicated; the rest of
-// taa.glsl (unguarded viewWidth/viewHeight) is not needed by this pass.
+// carry the same value and range. Only this line is duplicated; taa.glsl itself
+// is not included here. The viewport size is declared once at the top of this
+// file, unconditionally, for every configuration (b1044).
 #define TAA_CAS 0.0 // [0.0 0.1 0.25 0.4 0.6 0.8 1.0]
 
 // The dither the final write applies: see lib/dither.glsl for why it is here, why
@@ -49,6 +50,20 @@ const int colortex0Format = R11F_G11F_B10F;
 // one program that always runs, so the options are registered even when the
 // bloom is off and its passes are skipped.
 #include "/lib/bloom.glsl"
+
+// The viewport size, read by the bloom samples below whether or not the medium
+// is on. Since b1042 CasTap and the main BLOOM block pass viewWidth/viewHeight
+// to BloomSampleTight, so final depends on them whenever BLOOM is on, whatever
+// the fog setting. They used to be declared only under VOLUMETRIC_FOG or the
+// GODRAYS debug views, which left the fog-off, DEBUG_NONE build without a
+// declaration (b1044). Declared once here, before every branch;
+// VIEW_SIZE_DECLARED makes the guarded blocks in motion_blur.glsl and the
+// GODRAYS debug view no-ops instead of repeating a uniform.
+#if !defined(VIEW_SIZE_DECLARED)
+	#define VIEW_SIZE_DECLARED
+	uniform float viewWidth;
+	uniform float viewHeight;
+#endif
 
 // The medium's settings, for the DEBUG_PLUME_DENSITY view below.
 //
@@ -168,16 +183,13 @@ uniform sampler2D colortex1;
 // it there, and see the note below for why this pass no longer has a copy.
 #ifdef VOLUMETRIC_FOG
 
-// The view size, which the first of the fog debug views asks the buffer for its
-// own grid with - see the declaration block above, which is where it is guarded.
-// colortex1 itself needs no declaration here: it is declared unconditionally with
-// the other buffers, and the block this replaces used to declare the depth texture
-// and the projection inverse as well, which nothing below the line needs any more.
-#if !defined(VIEW_SIZE_DECLARED)
-	#define VIEW_SIZE_DECLARED
-	uniform float viewWidth;
-	uniform float viewHeight;
-#endif
+// The view size used to be declared here, only when the fog was on. It is now
+// declared once at the top of the file, unconditionally, because the bloom
+// reads need it with the fog off too (b1044). The first of the fog debug views
+// below still asks the buffer for its own grid with it. colortex1 itself needs
+// no declaration here: it is declared unconditionally with the other buffers,
+// and the block this replaces used to declare the depth texture and the
+// projection inverse as well, which nothing below the line needs any more.
 
 // The depth texture, the projection inverse and the two functions that used to
 // sit here are gone with the upscale (batch 581). This block used to be where the
@@ -273,12 +285,11 @@ uniform sampler2D colortex1;
 	//
 	// colortex1 needs no declaration here: it is declared above, unconditionally.
 	//
-	// The frame's own size does need one, since batch 534 made the first of these
-	// views ask the buffer for its own grid rather than trusting an #ifdef to say
-	// what that grid is. With volumetric light on it is already there, and with it
-	// off this view still has to compile - a view that fails to compile because the
-	// effect it diagnoses has been switched off would be worse than useless, and it
-	// is the first thing a reader tries.
+	// The frame's own size, which batch 534 made the first of these views ask the
+	// buffer for its own grid with. Since b1044 it is declared unconditionally at
+	// the top of the file, so VIEW_SIZE_DECLARED is already set by the time this
+	// branch is reached and the guarded block below adds nothing. The guard stays
+	// so the block remains safe if the top declaration ever moves.
 	#if !defined(VIEW_SIZE_DECLARED)
 		#define VIEW_SIZE_DECLARED
 		uniform float viewWidth;
