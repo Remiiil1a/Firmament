@@ -65,7 +65,21 @@ uniform sampler2D colortex3;
 uniform sampler2D colortex4;
 uniform sampler2D colortex7;
 uniform sampler2D colortex8;
+uniform sampler2D colortex12;
 uniform sampler2D depthtex1;
+
+// Batch 1043: colortex12 is the half-resolution SSR depth source written by
+// deferred3 (deferred3.fsh -> program/post/ssr_depth_source.fsh), which runs
+// before this pass in the same frame. This trace reads it through
+// RaytraceDepthRead: min-pooled native depth at half size via texelFetch, not
+// bilinear filtering. The ray still starts from this full-resolution fragment
+// and colour still comes from the full-resolution colortex4; only depth reads
+// inside the trace come from c12. The pass hands the reader
+// textureSize(depthtex1, 0) as the full-res grid: the reader floors the UV
+// against it to the nearest full-res texel, then maps that texel to its
+// BlockStart owner in c12 (not floor(uv * halfSize), which differs on odd
+// axes). depthtex1 stays declared because composite1 still starts the
+// reflection from it and builds seenThrough from it.
 
 // The cloud direction map (b910), for the sky a PBR surface reflects.
 //
@@ -85,9 +99,9 @@ uniform sampler2D depthtex1;
 // the one with neither the translucents nor the hand.
 //
 // Batch 663 reads the pair at the far end of the trace: the hand and the held
-// item are in depthtex1 - which is what the march walks through - but not in
-// depthtex2, so a hit that lands where the first is nearer has found the
-// viewmodel rather than a place in the world.
+// item are in depthtex1 - the source the old march walked through and the
+// source c12 is written from - but not in depthtex2, so a hit that lands where
+// the first is nearer has found the viewmodel rather than a place in the world.
 //
 // depthtex2 is declared here because this is where it is read. depthtex0 is not:
 // the pass that includes this file (composite1) reads it in its fog upscale,
@@ -570,7 +584,9 @@ vec3 EnvironmentReflection(
 						traceDither + float(sampleIndex) * 0.125);
 
 					bool sampled = ScreenSpaceRaytrace(
-						depthtex1,
+						true,
+						textureSize(depthtex1, 0),
+						colortex12,
 						gbufferProjection,
 						gbufferProjectionInverse,
 						viewPos,
@@ -638,8 +654,9 @@ vec3 EnvironmentReflection(
 					// world, so they are not part of what the world reflects.
 					//
 					// They are drawn in front of the camera at their own depth,
-					// which means the march - walking depthtex1 - can land on
-					// them like any other geometry, and what it then samples out
+					// which means the march - reading native depthtex1 through
+					// half-res colortex12 since b1043 - can land on them like
+					// any other geometry, and what it then samples out
 					// of the previous frame is the player's own arm where a
 					// floor or a wall should be. The two depth buffers separate
 					// the case exactly: depthtex0 has the hand in it, depthtex2

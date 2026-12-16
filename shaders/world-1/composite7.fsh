@@ -60,7 +60,8 @@ uniform sampler2D colortex0;
 // The tight level is no longer a buffer of its own: its RGBA16F format is the
 // one colortex7 already declares in program/world/lit.fsh, and this pass borrows
 // the bottom-left tile of that buffer.
-// b1042a prep: bloom no longer uses colortex12 at all.
+// b1042a prep: bloom no longer uses colortex12 at all. Since b1043 that buffer
+// is the half-resolution SSR depth source (deferred3), not a bloom target.
 
 #include "/lib/bloom.glsl"
 

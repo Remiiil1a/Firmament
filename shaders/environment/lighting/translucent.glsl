@@ -116,6 +116,26 @@
 // Screenspace terrain reflections
 #include "/lib/raytrace.glsl"
 
+// Batch 1043: the SSR depth source for the two main translucent traces below.
+// lit.fsh defines these for its TRANSLUCENT programs: colortex12 with half-res
+// true for vanilla gbuffers_water (and any program reaching here with the
+// plain opaqueDepth), native opaqueDepth with half-res false for DH_TERRAIN and
+// EXTERNALLY_DEFINED_UNIFORMS. lit_voxy.fsh includes this file directly with
+// EXTERNALLY_DEFINED_UNIFORMS and has no colortex12 binding: its opaqueDepth is
+// vxDepthTexOpaque and the fallback keeps that native, full-resolution source,
+// and no c12. DH_TERRAIN has its own dhDepthTex1 in the same way. Those native
+// paths pass half-res false, so the full-size argument is unused: lit.fsh
+// defines it ivec2(0), and the fallback above does the same for Voxy.
+#ifndef TRANSLUCENT_REFLECTION_DEPTH
+	#define TRANSLUCENT_REFLECTION_DEPTH opaqueDepth
+#endif
+#ifndef TRANSLUCENT_REFLECTION_FULL_SIZE
+	#define TRANSLUCENT_REFLECTION_FULL_SIZE ivec2(0)
+#endif
+#ifndef TRANSLUCENT_REFLECTION_HALF_RES
+	#define TRANSLUCENT_REFLECTION_HALF_RES false
+#endif
+
 // What glass reflects when the light lands on it head on.
 //
 // This is a property of the material rather than a value to taste: ordinary
@@ -1256,9 +1276,25 @@ vec4 TranslucentLighting(
 				Bayer8(gl_FragCoord.xy) * 1.32
 				+ float(frameCounter) * 0.618034);
 
+			// BATCH 1043: THE TWO MAIN TRANSLUCENT TRACES READ THE HALF-RESOLUTION
+			// SSR DEPTH SOURCE colortex12 for vanilla programs. The ray still starts
+			// at this full-resolution fragment, steps, jitter and weights are
+			// unchanged, hit colour still comes from full-res colortex4, and the
+			// hand fade still compares full-res depthtex0/depthtex2. Only depth
+			// reads inside the tracer use c12, through RaytraceDepthRead (texelFetch
+			// on the min-pooled half-res source).
+			//
+			// DH_TERRAIN (dh_water) and EXTERNALLY_DEFINED_UNIFORMS (lit_voxy) keep
+			// their own native full-res depth via the macro fallback above: c12 is
+			// built from depthtex1 and contains no Voxy/DH terrain. The DH retry
+			// below stays native for the same reason; it is not moved to c12.
+			// Refraction (RefractTrace) is not SSR and stays full-res opaqueDepth.
+			// No translucent reflection is added by this batch.
 			if (materialID == WATER) {
 				hit = Raytrace(
-					opaqueDepth,
+					TRANSLUCENT_REFLECTION_HALF_RES,
+					TRANSLUCENT_REFLECTION_FULL_SIZE,
+					TRANSLUCENT_REFLECTION_DEPTH,
 					projectionMatrix,
 					inverseProjectionMatrix,
 					viewPos,
@@ -1268,7 +1304,9 @@ vec4 TranslucentLighting(
 					hitViewPos);
 			} else {
 				hit = ScreenSpaceRaytrace(
-					opaqueDepth,
+					TRANSLUCENT_REFLECTION_HALF_RES,
+					TRANSLUCENT_REFLECTION_FULL_SIZE,
+					TRANSLUCENT_REFLECTION_DEPTH,
 					projectionMatrix,
 					inverseProjectionMatrix,
 					viewPos,
@@ -1285,11 +1323,11 @@ vec4 TranslucentLighting(
 				//
 				// What stood here retried the trace against the mod's own depth
 				// (`dhDepthTex1`) with the mod's projection when the first trace
-				// missed. The first trace marches `depthtex1`, and the mod writes
-				// its depth to its own textures and never to that one - so past the
-				// vanilla render distance `depthtex1` is the far plane and the first
-				// trace has nothing to find. Every reflection of distant terrain
-				// therefore came from this retry, and nothing else.
+				// missed. The first trace reads the vanilla depth source (c12 in
+				// vanilla gbuffers_water), and the mod writes its depth to its own
+				// textures and never to depthtex1 - so past the vanilla render
+				// distance the first trace has nothing to find. Every reflection of
+				// distant terrain therefore came from this retry, and nothing else.
 				//
 				// ⚠️ WHY IT CANNOT WORK, in the order the evidence arrived. The
 				// retry is a SCREEN-SPACE ladder: it places its samples at fixed
@@ -1331,8 +1369,13 @@ vec4 TranslucentLighting(
 				// water path also marches in the WORLD rather than the screen, so
 				// the resolution mismatch above does not apply to it in the same
 				// way - its samples are placed by distance, not by screen fraction.
+				// Batch 1043: this retry is against DH's own depth (dhDepthTex1),
+				// which is not in depthtex1 and so is not in c12. It stays native,
+				// full-resolution, half-res flag false.
 				if (!hit && materialID == WATER) {
 					hit = Raytrace(
+						false,
+						ivec2(0),
 						opaqueDepthDistant,
 						projectionMatrixDistant,
 						inverseProjectionMatrixDistant, 

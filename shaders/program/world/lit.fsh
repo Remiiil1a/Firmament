@@ -194,6 +194,17 @@ uniform mat4 gbufferModelView;
 	uniform sampler2D depthtex1;
 #endif
 
+// Batch 1043: the half-resolution SSR depth source colortex12 (written by
+// deferred3 in the same frame). Declared only for the two readers that may
+// trace it: vanilla TRANSLUCENT programs that are neither DH_TERRAIN nor
+// EXTERNALLY_DEFINED_UNIFORMS (gbuffers_water and its siblings), and the
+// post-deferred translucent entity trace (AFTER_DEFERRED && PBR_ENTITIES &&
+// PBR_SSR). Not declared for gbuffers_hand or any other program.
+#if (defined(TRANSLUCENT) && !defined(DH_TERRAIN) && !defined(EXTERNALLY_DEFINED_UNIFORMS)) \
+	|| (defined(AFTER_DEFERRED) && defined(PBR_ENTITIES) && defined(PBR_SSR))
+	uniform sampler2D colortex12;
+#endif
+
 uniform mat4 gbufferProjection;
 uniform mat4 gbufferProjectionInverse;
 
@@ -250,6 +261,33 @@ uniform mat4 gbufferProjectionInverse;
 		#define inverseProjectionMatrixDistant dhProjectionInverse
 		#define projectionMatrixDistant dhProjection
 		#define opaqueDepthDistant dhDepthTex1
+	#endif
+#endif
+
+// Batch 1043: which depth source and read mode the two main translucent SSR
+// traces use. Only compiled for TRANSLUCENT programs; lit.fsh without
+// TRANSLUCENT does not declare colortex12 here.
+//
+// Vanilla gbuffers_water (PLAN: TRANSLUCENT with neither DH_TERRAIN nor
+// EXTERNALLY_DEFINED_UNIFORMS) reads the half-resolution SSR source colortex12
+// written by deferred3 this frame, through texelFetch (RaytraceDepthRead).
+// DH_TERRAIN (dh_water) and EXTERNALLY_DEFINED_UNIFORMS (voxy) read their own
+// native full-resolution opaqueDepth (dhDepthTex1 / vxDepthTexOpaque): c12 is built
+// from depthtex1 and holds no DH/Voxy terrain. The DH water retry and
+// RefractTrace are not moved to c12. TRANSLUCENT_REFLECTION_FULL_SIZE is the
+// full-res grid the reader floors the UV against before mapping the full
+// texel to its c12 owner (vanilla: textureSize(depthtex1, 0), and depthtex1
+// is already declared for TRANSLUCENT above); native paths pass ivec2(0)
+// because it is unused when the half-res flag is false.
+#if defined(TRANSLUCENT)
+	#if defined(DH_TERRAIN) || defined(EXTERNALLY_DEFINED_UNIFORMS)
+		#define TRANSLUCENT_REFLECTION_DEPTH opaqueDepth
+		#define TRANSLUCENT_REFLECTION_FULL_SIZE ivec2(0)
+		#define TRANSLUCENT_REFLECTION_HALF_RES false
+	#else
+		#define TRANSLUCENT_REFLECTION_DEPTH colortex12
+		#define TRANSLUCENT_REFLECTION_FULL_SIZE ivec2(textureSize(depthtex1, 0))
+		#define TRANSLUCENT_REFLECTION_HALF_RES true
 	#endif
 #endif
 
@@ -346,13 +384,17 @@ uniform vec2 windowToNdc;
 // highlight and no reflection while a mob had both. (This note used to say
 // "after composite1"; it is not, and b1021 corrected it.)
 // The trace this bundle exists for is the answer, and it is the hand's answer for
-// the hand's reason: trace here, against the last finished frame.
+// the hand's reason: trace here, against the last finished frame. (Batch 1043:
+// the translucent entity branch now traces depth through the half-resolution
+// colortex12 source written earlier this frame; its hit colour still comes
+// from full-res colortex4 and its fades are unchanged - only depth reads moved.)
 #if (defined(PBR_HAND_ITEMS) || (defined(AFTER_DEFERRED) && defined(PBR_ENTITIES))) \
 	&& defined(PBR_SSR)
 	// depthtex2 is declared above, beside the TRANSLUCENT include, under
 	// DEPTHTEX_HAND_PAIR_DECLARED: the translucent trace reads it there, and a
 	// second declaration of one uniform in one program is an error. This
-	// bundle now asks only for colortex4.
+	// bundle asks for colortex4; colortex12 is declared once above under the
+	// guard for TRANSLUCENT vanilla programs and the AFTER_DEFERRED entity trace.
 	uniform sampler2D colortex4;
 
 	// The one test a hit has to pass that the trace does not make itself: it
@@ -2274,7 +2316,14 @@ void main() {
 					vec2 handHitPos;
 					vec3 handHitViewPos;
 
+					// Batch 1043: gbuffers_hand is drawn before deferred3, so the
+					// half-resolution SSR source c12 is not written yet in this
+					// program. The hand trace stays on native full-res depthtex2,
+					// half-res flag false - the one general SSR exception besides
+					// the DH/Voxy own-depth paths and refraction (which is not SSR).
 					if (Raytrace(
+						false,
+						ivec2(0),
 						depthtex2,
 						gbufferProjection,
 						gbufferProjectionInverse,
@@ -2535,10 +2584,16 @@ void main() {
 						vec2 entityHitPos;
 						vec3 entityHitViewPos;
 
-						// depthtex1, not depthtex2: this is not the hand, and the world
-						// it reflects is the opaque one.
+						// Batch 1043: a translucent entity is drawn after the
+						// deferred array, so the half-resolution SSR depth source
+						// colortex12 (written by deferred3 from depthtex1) is
+						// available in the same frame here. The trace reads it via
+						// RaytraceDepthRead (texelFetch); hit colour still comes
+						// from full-res colortex4 and the fade stays full-res.
 						if (Raytrace(
-							depthtex1,
+							true,
+							textureSize(depthtex1, 0),
+							colortex12,
 							gbufferProjection,
 							gbufferProjectionInverse,
 							entityViewPos,

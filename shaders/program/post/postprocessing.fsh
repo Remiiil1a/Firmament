@@ -85,7 +85,8 @@ const int colortex0Format = R11F_G11F_B10F;
 // directly (wide).
 // colortex7 is also where the materials write until composite1 consumes them;
 // by this pass the tight tile is the only region of it this program reads.
-// b1042a prep: bloom no longer uses colortex12 at all.
+// b1042a prep: bloom no longer uses colortex12 at all. Since b1043 that buffer
+// is the half-resolution SSR depth source (deferred3), not a bloom target.
 //
 // Declared unconditionally rather than behind the option, because a uniform
 // that the preprocessor removes is a uniform nothing reads, and a buffer

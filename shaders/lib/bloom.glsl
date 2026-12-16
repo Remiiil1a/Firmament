@@ -175,7 +175,8 @@ float BloomContribution(vec3 color, float threshold) {
 // The first level is no longer a buffer of its own. composite7 writes the tight
 // half-resolution result into the bottom-left tile of colortex7, a full-size
 // RGBA16F buffer that the materials have finished with before the bloom runs,
-// so colortex12 is no longer allocated or read by any bloom pass (b1042a prep).
+// so colortex12 is no longer allocated or read by any bloom pass (b1042a prep);
+// since b1043 it holds the half-resolution SSR depth source (deferred3) instead.
 // The helpers below own that layout: the tile is Tw x Th with
 // Tw = floor(viewWidth * 0.5), Th = floor(viewHeight * 0.5), and every tight
 // read clamps to the texel centres inside the tile before scaling to colortex7's

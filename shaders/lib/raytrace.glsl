@@ -154,7 +154,79 @@ const float refinementDecelerationFactor = (REFINEMENT_DISTANCE
 // X: initial thickness in meters
 // Y: additional increase in meters per raytracing step not directly related to
 //    distance
+// Reads a depth value through the selected source (batch 1043).
+//
+// Native depth sources (depthtex1, depthtex2, the DH/Voxy textures) are read
+// exactly as before: texture(depthBuffer, screenCoord).x, unchanged.
+//
+// The half-resolution SSR source colortex12 stores native non-linear depth at
+// half size, min-pooled over the full-res texels each half texel covers. It is
+// a float target (R32F) with linear filtering by default, so texture() there
+// would interpolate two depths into a surface that does not exist; the read is
+// a texelFetch on the writer's partition instead (BlockStart in
+// /program/post/ssr_depth_source.fsh).
+//
+// The read reproduces the old nearest full-res sample, then its owning half
+// texel, on the full-resolution texel grid:
+//   1. p = clamp(floor(screenCoord * fullResSize), 0, fullResSize - 1) is the
+//      full-res texel nearest the sample - the texel the old nearest texture()
+//      fetch would pick.
+//   2. RaytraceHalfTexel(p, full) is the half texel whose BlockStart range owns
+//      p. Only that half texel holds the depth of p.
+// Step 2 is not floor(screenCoord * halfSize): for F=7, T=3 the writer's ranges
+// are [0,2), [2,5), [5,7); at u=0.30, p=2 is in [2,5) and owned by half texel 1,
+// while floor(0.30 * 3) = 0 would read half texel 0 and ignore p. Even axes are
+// p >> 1; on odd F (F = 2T+1, m = floor(T/2)) the one 3-wide block
+// [2m, 2m+3) is owned by half texel m and every other texel p maps to p >> 1
+// before the block or (p - 1) >> 1 after it.
+//
+// fullResSize is the size of the full-resolution depth texture the writer read
+// (depthtex1), passed explicitly by the caller; it is unused when halfResDepth
+// is false. Native depth is 1.0 at the far plane; min-pooling keeps that
+// sentinel: an occluder stays a real depth, and an empty half texel stays 1.0.
+// Because the source is min-pooled, a nearer occluder can occupy a whole half
+// texel and its silhouette can extend about one full-resolution pixel beyond the
+// single-pixel depth; that is a known cost of the halved source, not equivalent
+// depth.
+int RaytraceHalfTexel(int p, int full) {
+	if ((full % 2) == 0) {
+		return p >> 1;
+	}
+	int halfCount = full / 2;
+	int m = halfCount / 2;
+	if (p < 2 * m) {
+		return p >> 1;
+	}
+	if (p < 2 * m + 3) {
+		return m;
+	}
+	return (p - 1) >> 1;
+}
+
+float RaytraceDepthRead(
+	sampler2D depthBuffer,
+	vec2 screenCoord,
+	ivec2 fullResSize,
+	bool halfResDepth
+) {
+	if (halfResDepth) {
+		ivec2 halfSize = textureSize(depthBuffer, 0);
+		ivec2 fullTexel = clamp(
+			ivec2(floor(screenCoord * vec2(fullResSize))),
+			ivec2(0),
+			fullResSize - 1);
+		ivec2 ownerTexel = ivec2(
+			RaytraceHalfTexel(fullTexel.x, fullResSize.x),
+			RaytraceHalfTexel(fullTexel.y, fullResSize.y));
+		ivec2 texel = clamp(ownerTexel, ivec2(0), halfSize - 1);
+		return texelFetch(depthBuffer, texel, 0).r;
+	}
+	return texture(depthBuffer, screenCoord).x;
+}
+
 bool Raytrace(
+	bool halfResDepth,
+	ivec2 fullResSize,
 	sampler2D depthBuffer,
 	mat4 gbufferProjection,
 	mat4 gbufferProjectionInverse,
@@ -304,7 +376,7 @@ bool Raytrace(
 		// depth buffer, but otherwise we can remain in NDC space as much as
 		// possible as we need the NDC position to get the view position.
 		vec2 screenPos2D = ndcPos.xy * 0.5 + 0.5;
-		float sampledDepth = texture(depthBuffer, screenPos2D).x;
+		float sampledDepth = RaytraceDepthRead(depthBuffer, screenPos2D, fullResSize, halfResDepth);
 		ndcPos.z = sampledDepth * 2.0 - 1.0;
 		vec4 homogenousPos = gbufferProjectionInverse * vec4(ndcPos, 1.0);
 		float sampledViewZ = homogenousPos.z / homogenousPos.w;
@@ -535,6 +607,8 @@ float ScreenLadderParameter(
 // of the rest; this one, at the same 24 and with the five bisections above,
 // finds 97%.
 bool ScreenSpaceRaytrace(
+	bool halfResDepth,
+	ivec2 fullResSize,
 	sampler2D depthBuffer,
 	mat4 gbufferProjection,
 	mat4 gbufferProjectionInverse,
@@ -758,7 +832,7 @@ bool ScreenSpaceRaytrace(
 		}
 
 		// What the depth buffer holds at this pixel.
-		float surfaceDepth = texture(depthBuffer, sampleScreen).x;
+		float surfaceDepth = RaytraceDepthRead(depthBuffer, sampleScreen, fullResSize, halfResDepth);
 
 		// A pixel the world does not cover holds the clear value, and nothing
 		// can be met there. That is not a reason to stop the march: a ray that
@@ -854,7 +928,7 @@ bool ScreenSpaceRaytrace(
 
 					vec4 midHomogeneous = gbufferProjectionInverse * vec4(
 						midNdc.xy,
-						texture(depthBuffer, midScreen).x * 2.0 - 1.0,
+						RaytraceDepthRead(depthBuffer, midScreen, fullResSize, halfResDepth) * 2.0 - 1.0,
 						1.0);
 					float midSurfaceZ = midHomogeneous.z / midHomogeneous.w;
 
@@ -878,7 +952,7 @@ bool ScreenSpaceRaytrace(
 			// and its edge fade are both about.
 			vec4 hitHomogeneous = gbufferProjectionInverse * vec4(
 				hitNdc.xy,
-				texture(depthBuffer, hitScreen).x * 2.0 - 1.0,
+				RaytraceDepthRead(depthBuffer, hitScreen, fullResSize, halfResDepth) * 2.0 - 1.0,
 				1.0);
 
 			hitPos = hitScreen;
@@ -936,7 +1010,7 @@ bool ScreenSpaceRaytrace(
 
 		vec4 behindHomogeneous = gbufferProjectionInverse * vec4(
 			behindNdc.xy,
-			texture(depthBuffer, behindScreen).x * 2.0 - 1.0,
+			RaytraceDepthRead(depthBuffer, behindScreen, fullResSize, halfResDepth) * 2.0 - 1.0,
 			1.0);
 
 		hitPos = behindScreen;
@@ -969,6 +1043,8 @@ bool ScreenSpaceRaytrace(
 // is exactly the error the chain reported. The water program's three calls do not want the exit
 // reason, and an overload says that better than three dummy locals would.
 bool ScreenSpaceRaytrace(
+	bool halfResDepth,
+	ivec2 fullResSize,
 	sampler2D depthBuffer,
 	mat4 gbufferProjection,
 	mat4 gbufferProjectionInverse,
@@ -982,7 +1058,7 @@ bool ScreenSpaceRaytrace(
 	float unusedExitReason;
 
 	return ScreenSpaceRaytrace(
-		depthBuffer, gbufferProjection, gbufferProjectionInverse,
+		halfResDepth, fullResSize, depthBuffer, gbufferProjection, gbufferProjectionInverse,
 		viewPos, reflectDirection, windowToNdc, vec2(0.0), dither,
 		hitPos, hitViewPos, unusedExitReason);
 }
