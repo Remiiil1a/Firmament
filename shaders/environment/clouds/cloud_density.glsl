@@ -118,18 +118,16 @@
 // ⚠️ `worldDay` is folded in so that the layer does not return to exactly the
 // same place at every dawn, which is visible on a long session.
 //
-// ⚠️ NEITHER IS DECLARED HERE. /environment/sky/bodies.glsl declares `worldDay`
-// (it picks the moon's phase) and /environment/sky/nebula.glsl declares
-// `worldTime`; both carry markers, and a second declaration is a redefinition
-// error at the driver. This file is reached from programs that include neither,
-// so the two markers are what keeps it honest: whichever file arrives first
-// declares them, and the other is skipped.
+// ⚠️ BOTH ARE DECLARED HERE SINCE b1045. The pre-baked nebula no longer reads a
+// clock, and `/environment/sky/bodies.glsl` only declares `worldDay` (for the
+// moon's phase). This file is reached from programs that include neither, so it
+// declares the pair behind markers; `worldDay` is still guarded separately because
+// bodies.glsl may have declared it earlier in the same program.
 //
-// ⚠️ AND THE VOXY PROGRAMS GET NEITHER. They are handed a fixed set of uniforms
-// by the mod and `worldTime` is not in it - voxy.json lists `worldDay` but not
-// `worldTime`. So the clock is a constant there, which is correct: Voxy's terrain
-// does not draw the layer, and the shadow it reads is a coarse thing that does not
-// need to move within a frame.
+// ⚠️ THE VOXY BRANCH STILL USES `worldDay` ONLY. voxy.json still lists
+// `worldTime`, but this file does not read it under EXTERNALLY_DEFINED_UNIFORMS:
+// Voxy's terrain does not draw the layer, and the shadow it reads is a coarse
+// thing that does not need to move within a frame.
 #if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(WORLD_TIME_DECLARED)
 	#define WORLD_TIME_DECLARED
 	uniform int worldTime;

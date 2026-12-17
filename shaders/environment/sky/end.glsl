@@ -93,6 +93,14 @@ float EndBodyAngle(vec3 worldDir, vec3 axis) {
 // that happen to look alike.
 #include "/environment/sky/noise.glsl"
 
+// The pre-baked 512x512 End nebula (customTexture.endNebulaTex). Voxy cannot
+// receive a custom texture: it preprocesses this declaration away and keeps the
+// analytic field in EndNebula. Band, rotation, lensing and strength stay runtime.
+#if !defined(END_NEBULA_TEXTURE_DECLARED) && !defined(EXTERNALLY_DEFINED_UNIFORMS)
+	#define END_NEBULA_TEXTURE_DECLARED
+	uniform sampler2D endNebulaTex;
+#endif
+
 // ---------------------------------------------------------------------------
 // The End's body
 // ---------------------------------------------------------------------------
@@ -343,6 +351,9 @@ vec3 EndNebula(vec3 worldDir) {
 	vec2 at = vec2(worldDir.x + worldDir.z * 0.6,
 		worldDir.y * 0.8 + worldDir.z * 0.5);
 
+	#if defined(EXTERNALLY_DEFINED_UNIFORMS)
+	// Voxy fallback: the same analytic construction at static phase zero. It is
+	// not the CPU-baked map and does not get the pre-baked performance benefit.
 	// ⚠️ THE SAME CONSTRUCTION THE OVERWORLD'S NEBULA USES: layered noise put
 	// through an iterated domain warp. The scale and the warp are the band's own
 	// rather than the Overworld's, because the band is a strip across the sky
@@ -368,6 +379,14 @@ vec3 EndNebula(vec3 worldDir) {
 		smoothstep(0.30, 0.80, hue));
 
 	return color * (cloud * band * END_GIANT_NEBULA);
+	#else
+	// Ordinary path: the texture stores RGB = colour * cloud at unit strength.
+	// The direction has already passed through rotation and lensing at the caller,
+	// so only the band early-out, its factor and the runtime strength remain.
+	vec2 uv = (at + vec2(1.2)) / 2.4;
+	vec3 color = textureLod(endNebulaTex, uv, 0.0).rgb;
+	return color * (band * END_GIANT_NEBULA);
+	#endif
 }
 
 #ifdef END_GIANT
