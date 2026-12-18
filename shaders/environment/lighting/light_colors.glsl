@@ -44,8 +44,9 @@
 
 // Whether light-emitting blocks take their real color, rather than being tinted
 // by their own texture. Also what decides whether the light bleed pass is
-// switched on: program.composite2.enabled in shaders.properties names this
-// option, and composite2.fsh is the pass. The pass's own code carries no guard
+// switched on: program.composite3.enabled in shaders.properties names this
+// option, and composite3.fsh is the pass (formerly composite2 before the b1046
+// composite pass shift). The pass's own code carries no guard
 // of ours, so turning the option off is what stops it being compiled rather than
 // a branch inside it, and what the mask holds when the option is off is the
 // plain texture color, because that is what LightSourceSurfaceColor returns.

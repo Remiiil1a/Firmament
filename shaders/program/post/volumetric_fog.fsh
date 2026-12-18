@@ -64,7 +64,8 @@
 // they occupy is far smaller than the whole ray of medium that stopping there threw
 // away.
 //
-// What this does NOT affect: the upscale in composite1 gates its taps by
+// What this does NOT affect: the upscale in composite2 (the TAA resolve + fog
+// composite, renamed from composite1 in batch 1046) gates its taps by
 // comparing depthtex0 with depthtex0 - fragment against fragment - so which depth
 // the MARCH stopped at is a separate question from which fog texel belongs to which
 // surface. The two are genuinely separable and only the march changes here.
@@ -148,9 +149,9 @@ uniform vec3 fogSunColor;
 uniform vec3 cameraPosition;
 
 // The frame's number, to stir the dither with. It is one of the mod's uniforms
-// and the composite stage is given it - composite1.fsh reads it, for its resolve
-// and for the reflection it now applies - so like cameraPosition this one is safe
-// to use here.
+// and the composite stage is given it - composite2.fsh (the TAA resolve + fog
+// composite, renamed from composite1 in batch 1046) reads it too - so like
+// cameraPosition this one is safe to use here.
 // BATCH 777: GUARDED, BECAUSE THE REFLECTION NOISE NEEDS IT TOO.
 // See the note at the same declaration in lib/taa.glsl.
 #if !defined(FRAME_COUNTER_DECLARED)
@@ -180,25 +181,12 @@ uniform float viewHeight;
 //
 // textureSize is a query and not a sample: it returns the texture's own
 // dimensions and reads no texel, which is what makes it legal in the pass that
-// renders into this buffer - and it is asked and not sampled at the top of
-// main() for exactly that reason. The buffer IS sampled further down, by the
-// temporal denoise, and that is legal for a different reason: Iris gives each
-// colortex two sides and has a composite pass read one while writing the other,
-// which is what makes the history read at the bottom of main() a read of the
-// previous frame rather than a read of this one. See the note there, and
-// BATCH_LOG.md b569 for the documentation that was checked.
+// renders into this buffer. Since batch 1046 this pass only writes this frame's
+// raw fog here; it does not read colortex1 as self-history any more. The
+// temporal resolve is the separate composite1.fsh pass, which texelFetchs this
+// raw as its current-frame neighbourhood and writes the resolved value back to
+// the other side of colortex1 for composite2.fsh to composite.
 uniform sampler2D colortex1;
-
-// Where a world point was on the previous frame's screen, for the temporal
-// denoise at the bottom of main().
-//
-// The four uniforms are declared here rather than in /lib/reproject.glsl,
-// which declares none of its own on purpose: a second declaration of one uniform
-// in one program does not compile, and that file is included by a vsh and by
-// three programs that each declare their own set.
-uniform mat4 gbufferPreviousProjection;
-uniform mat4 gbufferPreviousModelView;
-uniform vec3 previousCameraPosition;
 
 // The dither that breaks up the banding between steps. The same 8 by 8 pattern
 // the screen-space shafts used, and the same one the sky's dithering uses.
@@ -227,20 +215,6 @@ uniform vec3 previousCameraPosition;
 // distort(), which the shadow map has to be read through - see the note where it
 // is used. The same include lit.vsh and shadowmap.glsl take.
 #include "/lib/distort.glsl"
-
-// ReprojectWorldPosition(), the pack's one copy of "where was this point on the
-// screen a frame ago" - the same function the temporal resolve, the reflection's
-// history and the motion blur all take their movement from. The temporal denoise
-// below is its fourth caller, which is the point of it being a file: a second
-// copy of a reprojection is a second place to fix the next time one is found
-// wrong. See the note on it in /lib/reproject.glsl.
-//
-// Included here, after the uniforms above, and not at the top of the file:
-// that file declares no uniforms of its own and needs four in hand before it can
-// be expanded - gbufferPreviousProjection, gbufferPreviousModelView,
-// previousCameraPosition and viewWidth/viewHeight, the last two of which are
-// declared above as well.
-#include "/lib/reproject.glsl"
 
 // How bright the colour the pack fades what is under water towards is, for the medium
 // to take its own colour from down there. A custom uniform, so this stage has it. The
@@ -277,20 +251,14 @@ uniform float underwaterFogIntensity;
 const int RGBA16F = 0;
 const int colortex1Format = RGBA16F;
 
-// And it keeps its contents between frames, which is what makes the temporal
-// denoise at the bottom of main() possible at all: the denoise reads the
-// previous frame's result back out of this very buffer as its history, and a
-// buffer cleared every frame would have nothing in it to read.
-//
-// This line is the whole effect, and deleting it kills the denoise silently -
-// the buffer goes back to being cleared to vec4(1.0) every frame, every frame is
-// then averaged against that instead of against the fog, and a still frame looks
-// plausible while the accumulation converges on "no fog at all". The copy in
-// shaders.properties does NOT do the same job: Iris reads this directive out of
-// the GLSL sources (its documentation puts it in "any GLSL shader file", and
-// Bliss ships all sixteen in one included file) and its shaders.properties
-// parser has no case for it. The properties line is there so that the flag is
-// visible beside the size.buffer line it belongs to, and for no other reason.
+// Batch 1046 removed the old in-pass denoise that read the previous frame back
+// out of this very buffer. colortex1 is now a pure current-frame raw -> resolved
+// hand-off between composite and composite1, and the persistent history lives
+// in the two fog_history images. The clear flag is kept false so colortex1's
+// clear schedule is unchanged from before b1046; every texel is overwritten by
+// this raw pass each frame anyway. The directive itself is read by Iris out of
+// the GLSL sources; the properties copy beside size.buffer.colortex1 is only a
+// visible mirror, not what Iris parses.
 const bool colortex1Clear = false;
 
 // colortex1 can be named by DRAWBUFFERS, which reaches as far as nine - so this
@@ -300,116 +268,20 @@ const bool colortex1Clear = false;
 
 layout(location = 0) out vec4 fogScatter;
 
-// The temporal denoise.
+// What this pass writes (batch 1046).
 //
-// The march takes ONE ray through each texel of this buffer, with its steps
-// offset by a dither that changes every frame, so a single frame of it is a
-// single sample of a noisy estimator: what the eye is given is the step
-// boundaries and the patch noise of the medium, and nothing in this pass can
-// average them away because there is nothing else to average them with. This
-// stage is that average. It reads the previous frame's result back through the
-// camera's own reprojection, keeps it if it looks like a plausible value for
-// this texel, and mixes the two - which is the "denoise" half of what
-// Bliss Shader's VLTemporalFiltering() does for its own volumetrics
-// (shaders/dimensions/composite3.fsh, and see BATCH_LOG.md b569 for the
-// line-by-line comparison of what was taken from it and what was not).
-//
-// It is a SEPARATE stage rather than more steps in the march, because the two
-// buy the same thing at very different prices: the march's cost is the shadow
-// fetch per step - the single most expensive instruction in this pack - while
-// this stage's is ONE fetch of a quarter-resolution buffer plus the one depth
-// read the march had already made, on a target a sixteenth of the frame's size.
-//
-// One fetch, and not the nine this started with. The first version bounded
-// the history by the mean and the deviation of the texel's 3x3 neighbourhood,
-// and that could not work for a reason worth keeping in front of a reader: every
-// read of this buffer inside this pass returns the PREVIOUS frame's accumulated
-// value (see the note on colortex1 below), so a neighbourhood of it measures an
-// already-averaged signal, its spread is far below the per-frame noise, and the
-// bound it makes contains the very ghost it was meant to reject. Nine fetches to
-// reject nothing. What replaced it costs no fetches at all: the history against
-// the frame being drawn, which is a measurement the one-pass shape can actually
-// make. See the note on FOG_DENOISE_CHANGE_TOLERANCE.
-//
-// The options are in /environment/effects/volumetric_fog.glsl with the rest
-// of the medium's, NOT here: the menu registers an option by finding its
-// `#define` in the sources, and where that define lives is where a reader looks
-// for what the option does. What is here is only what the option switches on,
-// plus the one tuning constant below.
-
-// The variance clamp this stage was designed around, kept as a note rather than
-// as a constant.
-//
-// The plan was Salvi's variance clipping - the same bound the temporal resolve
-// uses in composite1.fsh, the history held inside the current texel's
-// neighbourhood mean plus or minus a multiple of its standard deviation. It is
-// the right bound for a resolve because a resolve HAS the current frame's
-// neighbourhood: composite1 reads colortex0, which this frame's geometry has
-// just written.
-//
-// This pass does not have it, and that is the whole story of this stage's
-// first attempt. The only buffer it can read is the one it is writing, and a
-// composite pass reads the side of a colortex that holds the PREVIOUS frame (see
-// the note on colortex1 below). So a 3x3 of it is a 3x3 of already-averaged
-// values: its spread is that of the accumulated signal rather than of the
-// per-frame noise, the band built from it is narrow AND contains the ghost it is
-// supposed to exclude, and the clamp cannot reject anything. It measured nine
-// fetches per texel and did nothing with them.
-//
-// What replaced it is on the other side of the same problem: instead of bounding
-// the history by data that is not the current frame, compare the history against
-// the current frame directly. That is VOLUMETRIC_FOG_DENOISE_TOLERANCE below,
-// and it is a measurement one pass CAN make.
-
-// How far a history's brightness may be from this frame's before the history
-// starts to be distrusted, as a fraction of the brighter of the two.
-//
-// 1.0 - so the falloff only begins when the two differ by the whole of the
-// brighter one, which is a doubling or a halving. That is a scene change: a door
-// opening on a lit room, the water closing over the eye, a portal. Everything
-// below it is the marching noise and must be averaged, not distrusted.
-//
-// This started at 0.25, and the user's report is what found it: "the denoise
-// on and off look about the same". They were right, and the arithmetic says why.
-// `raw` is one sample of the estimator while `history` is an average of ten, so
-// the difference between them is dominated by raw's own per-frame error - at the
-// relative noise a 24-step march reaches over a thin medium, a quarter threshold
-// fires on about a THIRD of all texels every frame (see the model in BATCH_LOG.md
-// b569). A hard test cannot sit above that noise and below a real change at the
-// same time; this one no longer has to, because it scales the weight instead of
-// throwing the history away.
-const float VOLUMETRIC_FOG_DENOISE_TOLERANCE = 1.0;
-
-
-// How far along the ray the temporal denoise's anchor sits, in blocks.
-//
-// A distance with NO DEPTH IN IT, and that is the whole point. At a silhouette
-// the depth the march stopped at flips between the thing in front and the thing
-// behind - a point-sampled depth does, which is what fixed the mosaic - so
-// anything built from that depth flips with it, and an anchor that flips hands the
-// reprojection a different world point every other frame. That is the drag the
-// author reported after batch 573. A point at a fixed distance along the ray has
-// no depth in it and nothing to flip.
-//
-// A median filter over the neighbouring depths was tried first and abandoned
-// on measurement, not on taste: at a silhouette a neighbourhood is about half near
-// samples and half far ones, so the middle of nine sits exactly on the boundary
-// between the two groups and moving ONE sample across it moves the answer the
-// whole way from one surface to the other. filter_choice.py shows the true median
-// of nine swinging the full 30 blocks; every order statistic does. Only a mean is
-// stable, and a mean is what caused the mosaic - it returns a distance no surface
-// has.
-//
-// The cost of anchoring on the ray instead of the surface: a texel whose fog
-// belongs to a wall right in front of it is reprojected as though it belonged to a
-// point further along the same ray. That is a small error - and it is the SAME
-// error every frame, which is the difference between a history that can be
-// averaged and one that cannot.
-//
-// Not a knob, and not in the menu: it wants to be a typical distance into the
-// medium, the same for every texel and every frame. A quantity that varies per
-// texel is a quantity that can vary per frame, which is the failure being fixed.
-const float FOG_DENOISE_ANCHOR_DISTANCE = 64.0;
+// The march is still one dithered ray per fog texel, so this raw frame is still
+// a single noisy sample of the medium. What changed in batch 1046 is where the
+// averaging happens. The old in-pass denoise - which read the previous frame
+// back out of colortex1 itself and lowered its own history weight when the
+// noisy raw and history disagreed - was removed. This pass now stores only this
+// frame's raw fog: scatter.rgb and absorbance.a. The separate composite1.fsh
+// pass reads that raw, takes the per-channel min/max of its 3x3 fog-texel
+// neighbourhood, clamps the independent persistent fog_history images against
+// those bounds and mixes 10% raw into the bounded history. composite2.fsh then
+// upsamples and composites the resolved value exactly as the old composite1.fsh
+// did. The option definitions live in the shared header
+// environment/effects/fog_temporal_options.glsl, included by both passes.
 
 // How strongly the medium scatters light forwards, as the Henyey-Greenstein
 // anisotropy parameter.
@@ -586,11 +458,11 @@ void main() {
 	// That matters here more than it looks. A NaN `rayDirection` makes `cosSun`
 	// NaN, which makes both Henyey-Greenstein bases NaN, which makes `stepLight`
 	// NaN, which makes `raw` NaN - and `raw` is the value the temporal resolve
-	// falls back to when it distrusts its history. So a NaN here does not merely
+	// falls back to when its history is unusable. So a NaN here does not merely
 	// spoil one pixel's fog: it disables the fallback that exists to recover from
 	// a bad history.
 	//
-	// composite1.fsh:255-276 guards the identical expression twice - an early
+	// composite2.fsh (formerly composite1.fsh) guards the identical expression twice - an early
 	// return for `!(depth < 1.0)`, and a ceiling on the quotient because `w`
 	// reaches zero at the far end of the depth range. This file had neither.
 	//
@@ -1579,8 +1451,6 @@ void main() {
 
 	}
 
-	vec4 raw = vec4(scatter, absorbance);
-
 	// ⚠️ A NON-FINITE STEP MUST NOT REACH THE HISTORY (batch 931). A lightning strike was putting an
 	// inf/NaN through this march, and the temporal denoise then smeared it across the frame as the
 	// black patches the author photographed. The idiom is the pack's own - `!(x < big)` is true for
@@ -1591,525 +1461,13 @@ void main() {
 		absorbance = 1.0;
 	}
 
-	// TEMPORAL DENOISE BEGIN
+	vec4 raw = vec4(scatter, absorbance);
 
-	// What the march made, before the denoise touches it. Kept apart rather than
-	// denoised in place so that the one path that cannot have a history is one
-	// assignment rather than three, and so that a debug view of the noisy buffer
-	// is a view of what the march actually produced.
-	vec4 resolved = raw;
-
-	#ifdef VOLUMETRIC_FOG_DENOISE
-		// There is no history in the first frames of a buffer's life, and the
-		// test is on the frame rather than on the buffer's contents because a
-		// buffer that has never been written holds whatever the driver left in
-		// it: this one is not cleared - see colortex1Clear in /composite.fsh,
-		// without which there is nothing to accumulate onto - so its first
-		// contents are undefined and may well be plausible-looking values. Three
-		// frames is enough for the flip to have put a written frame on both sides,
-		// which is the condition that makes the read below a read of the frame
-		// before this one.
-		//
-		// ⚠️ BATCH 791: THE FRAME COUNT IS NOT ENOUGH ON ITS OWN, AND THE REASON
-		// IS THE SAME ONE composite1.fsh CARRIES.
-		//
-		// `frameCounter >= 3` is correct only while the counter is reset when the
-		// buffers are allocated. Iris pre-warms the pipeline at the title screen
-		// (Iris.java:152), which caches the dimension AND resets the counter, and
-		// the title screen then renders for as long as the player leaves it there
-		// - each frame advancing the counter (MixinGameRenderer.java:473).
-		// Entering the world calls preparePipeline for a dimension that is already
-		// cached, so PipelineManager.java:27-29 does NOT reset it: the counter
-		// arrives in the world already past 3, this test passes on the very first
-		// frame, and the history is read while it is still uninitialised.
-		//
-		// A pack reload does not show it because destroyEverything() calls
-		// destroyPipeline(), which clears `pipelinesPerDimension`
-		// (PipelineManager.java:90) - so the next preparePipeline DOES reset the
-		// counter. That asymmetry is the reported symptom exactly.
-		//
-		// So the read is also gated on the CONTENT. The alpha this pass writes is
-		// the scattering's own, and a texel that was never written holds whatever
-		// the driver left there - which is not a number this pass can produce. The
-		// test is the pack's usual comparison form, because a NaN fails every
-		// comparison and so is rejected by the negation.
-		if (frameCounter >= 3) {
-			// Where this texel was on the previous frame's screen.
-			//
-			// `rayDirection` is ALREADY A WORLD DIRECTION, and that is the one
-			// thing this block has to get right: it was taken through the transpose
-			// of the view matrix near the top of main() - see the note there, which
-			// is also where batch 596 explains why the transpose and not the mod's
-			// inverse - and it was never brought back. So neither branch below may
-			// put it through a view matrix a second time. Doing so rotates it by the
-			// camera's own rotation twice, and the point that comes out is not this
-			// ray: at a yaw of ninety degrees it lands ninety degrees away, the
-			// reprojection reads a texel with nothing to do with this one, and the
-			// noise the stage removes comes and goes as the player turns - a defect
-			// no still frame can show.
-			//
-			// The point that is reprojected is a choice, and it is the whole
-			// difference between a denoise that follows the world and one that
-			// slides across it. A ray through a pixel covers everything from the eye
-			// to wherever it stops, and the history has to be looked up at ONE
-			// point; which point is right depends on what stopped the ray:
-			//
-			// * it stopped on something solid - a hill, a wall, the ground - and
-			// the fog on screen is what is in front of THAT SURFACE. The point
-			// is the surface, at the distance the march stopped at, so the fog
-			// and the history are anchored to the same place in the world and
-			// both walk with the camera;
-			// * it stopped at the far end of the medium, over a sky pixel - there
-			// is no surface, and the fog on screen is the whole column. What
-			// anchors it is the DIRECTION, and nothing about where the camera
-			// is or has walked: the point is one block along the direction from
-			// the PREVIOUS eye, which cancels the walk out of the difference
-			// the reprojection takes. Using the current eye there instead would
-			// carry the whole frame's movement into the history and slide the
-			// fog sideways across a sky that is not moving.
-			//
-			// The split is on the OPAQUE surface being at the far plane, which is
-			// the same test composite1.fsh makes to mean "nothing was drawn here" and
-			// the same depthtex1 the march read - not on surfaceDistance reaching
-			// VOLUMETRIC_FOG_DISTANCE, which is where the MARCH stops and not where
-			// the surface is. The two are different questions: a hill two hundred
-			// blocks away caps the march at 96 and is still a surface the fog
-			// belongs to.
-			//
-			// Opaque, because that is the depth the march now stops at (batch 590).
-			// A pixel showing only glass reads as "far plane" here and takes the sky's
-			// branch of the reprojection, which is right: behind the glass there is
-			// open air, and air is what the sky's anchor is for.
-			//
-			// The held item is not reprojected like the world, for the reason
-			// composite1.fsh gives in full: it is attached to the camera, so it
-			// stays put relative to the eye while the world slides past, and
-			// reprojecting it with the camera's translation makes it drag its own
-			// history along with the walking. Cancelling the translation the same
-			// way - by adding back the difference - leaves the reprojection
-			// rotation-only. The threshold is the game's own non-linear depth, so
-			// it is Mellow Shader's empirical number, which is where the resolve
-			// took it from; the fog over a held item is a small part of the frame
-			// and getting the branch slightly wrong costs a small error in it.
-			const float FOG_DENOISE_HAND_DEPTH = 0.56;
-
-			// Whether the camera moved at all since the previous frame.
-			//
-			// This is not an optimisation and it is the fix for the defect that
-			// made this whole stage a no-op in its first shipped build (b569, and
-			// the user's report is what found it: "the denoise on and off look about
-			// the same"). When the camera has not moved, the reprojection is an
-			// identity and there is nothing to compute - but computing it anyway
-			// costs accuracy, not just time: the point is rebuilt from the depth
-			// buffer, the depth buffer is written by geometry drawn with the TAA's
-			// sub-pixel jitter, and the projection inverse is the un-jittered one, so
-			// the reprojected coordinate comes back a fraction of a pixel off. That
-			// fraction is enough to give `velocity` a non-zero value, which lowers
-			// the history weight - and, far worse, it is different for every texel
-			// and every frame, so the weight itself becomes a per-frame noise field.
-			// A stage whose blend factor flickers is a stage that does not average.
-			//
-			// With the camera still there is nothing to reproject and the history
-			// is simply this texel: the buffer holds the previous frame at the same
-			// index, so the read needs no coordinate at all. That is the case a
-			// player is in whenever they stop to look at the fog, which is when the
-			// marching noise and its flicker are visible in the first place.
-			// "Still" means the camera has not MOVED and not TURNED, and until
-			// batch 592 only the first half was tested (batch 592). Comparing
-			// positions alone calls a camera that is spinning on the spot still, so a
-			// player looking around took this path: the history was read from the
-			// SAME SCREEN TEXEL, which after a rotation shows a completely different
-			// part of the world. The denoise then averaged this frame's fog with fog
-			// from somewhere else entirely, and the result was fog that appeared to
-			// swim along with the view instead of sitting in the world - the author's
-			// report, and the reason this is compared against the view matrix.
-			//
-			// The MODELVIEW and not the projection: the projection carries the
-			// sub-pixel TAA jitter, which changes every frame even when nobody has
-			// touched the mouse, so including it would mean this branch never ran.
-			//
-			// Matrix equality is four column comparisons because GLSL has no
-			// equal() for matrices - equal() is the vector one, and a matrix is not a
-			// vector to the language however much it looks like one.
-			bool cameraStill =
-				all(equal(gbufferModelView[0], gbufferPreviousModelView[0]))
-				&& all(equal(gbufferModelView[1], gbufferPreviousModelView[1]))
-				&& all(equal(gbufferModelView[2], gbufferPreviousModelView[2]))
-				&& all(equal(gbufferModelView[3], gbufferPreviousModelView[3]));
-
-			vec4 history = raw;
-
-			// Whether the reprojection found anything, kept outside the branch
-			// that computes it: the debug view at the end of this stage needs it, and
-			// a diagnostic that reads a variable its own branch declared would not
-			// compile. The camera-still path has no reprojection to have failed, so
-			// it starts true.
-			bool historyFromScreen = true;
-
-			// And the same for the coordinate itself, and this one is a compile
-			// error rather than a convention: the velocity below is worked out from
-			// it and sits OUTSIDE this branch, so a `Reprojection` declared inside
-			// would not be in scope where it is read. That is exactly what the first
-			// build of this batch did, and the driver said so - "undefined variable
-			// reprojection" at the velocity. The still path leaves it at zero, which
-			// is what the velocity wants there anyway: with no reprojection there is
-			// no movement to measure, and the branch that reads it knows that.
-			vec2 reprojectedCoord = screenCoord;
-
-			if (cameraStill) {
-				history = texelFetch(colortex1, ivec2(gl_FragCoord.xy), 0);
-			} else {
-			// The anchor is placed on the RAY and not on the surface, and that
-			// is the fix for the drag reported after batch 573. It took two
-			// attempts; the first is worth keeping because the arithmetic killed
-			// it.
-			//
-			// What was wrong: the anchor was the surface point, rebuilt from the
-			// depth the march stopped at. That depth is point-sampled - which is
-			// what fixed the mosaic, see where it is read - and a point-sampled
-			// depth FLIPS at a silhouette, between the thing in front and the thing
-			// behind. So the anchor jumped between two world points 30 blocks apart
-			// every time the view turned a little, the history was read from the
-			// wrong place on those frames, and the fog dragged.
-			//
-			// THE FIRST ATTEMPT WAS A MEDIAN FILTER over the 3x3 of depths, and
-			// it does not work - not because it was written badly, but because the
-			// geometry forbids it. At a silhouette the neighbourhood is roughly
-			// half near samples and half far ones, so the middle of nine sits
-			// exactly on the boundary between the two groups, and moving ONE
-			// sample across that boundary moves the answer the whole way from one
-			// surface to the other. Measured on synthetic neighbourhoods
-			// (filter_choice.py): the true median of nine swings by the full 30
-			// blocks, and so does any other order statistic. Only a mean is stable,
-			// and a mean is precisely what caused the mosaic - it returns a
-			// distance that no surface has.
-			//
-			// So the stable quantity is not a filtered depth; it is the
-			// DIRECTION, which has no discontinuity anywhere. A point at a fixed
-			// distance along the ray:
-			//
-			// * reprojects correctly under rotation, because the ray rotates with
-			// the camera exactly as the world does;
-			// * reprojects correctly under translation, because the point is
-			// placed in the world, so the camera moving moves the point against
-			// it exactly as it moves terrain;
-			// * has NO dependence on any depth, so there is nothing in it to flip.
-			//
-			// What it gives up is anchoring at the surface, which is what a
-			// reprojection prefers when it can be had: a texel whose fog belongs to
-			// a wall right in front of it is now reprojected as though it belonged
-			// to a point further along the same ray. What that costs is a small
-			// reprojection error where the surface is much nearer than the anchor -
-			// and what it buys is that the error is the SAME every frame instead of
-			// alternating between two surfaces, which is the difference between a
-			// history that can be averaged and one that cannot.
-			//
-			// The sky and the surface now take the same branch, which is the
-			// other half of the simplification: there is no longer a test on the
-			// depth here at all, so there is nothing for a flipping depth to
-			// disturb. The held item keeps its branch, because it is the one case
-			// where the answer is genuinely different - it is attached to the
-			// camera and does not move like the world.
-			// The anchor carries `eyeOffset` as well (batch 598), for the same
-			// reason the march does: it is a WORLD point, and a point built from the
-			// ray's direction alone starts at the view origin rather than at
-			// `cameraPosition`. Leaving it out misplaces the probe by the bob's own
-			// translation - half a block at 64 blocks is about 0.45 degrees, so the
-			// history was read a few pixels from where that world point actually was.
-			// That only blurred the history; it was never the sway. It is fixed here
-			// so that the point this reprojects is the point the march sampled.
-			vec3 anchorWorldPos = cameraPosition + eyeOffset
-				+ rayDirection * FOG_DENOISE_ANCHOR_DISTANCE;
-
-			if (depth <= FOG_DENOISE_HAND_DEPTH) {
-				anchorWorldPos += previousCameraPosition - cameraPosition;
-			}
-
-			Reprojection reprojection =
-				ReprojectWorldPosition(anchorWorldPos, screenCoord);
-
-			// A pixel that was off the screen or behind the camera last frame
-			// has no history at all.
-			//
-			// The fetch is behind the test rather than left to a clamped
-			// coordinate. A clamp would make the read legal, but what it would
-			// read is the fog at the edge of the screen - a texel with nothing to
-			// do with this one - and the clamp would also put a NaN coordinate
-			// into a fetch whose result would then have to be discarded anyway.
-			historyFromScreen = !reprojection.offScreen
-				&& !reprojection.behindCamera;
-
-			reprojectedCoord = reprojection.previousCoord;
-
-			if (historyFromScreen) {
-				history = texture(colortex1, reprojection.previousCoord);
-			}
-		}
-
-			// A history that is not a number, or is infinite, is replaced rather
-			// than left to the mix below: a buffer that cannot hold a NaN turns one
-			// into an ordinary zero, and a zero that reaches the history is a hole
-			// in the fog rather than a dark fog. One bound asks the whole question,
-			// and a NaN fails every comparison - which is why the negation is the
-			// check.
-			//
-			// ⚠️ BATCH 793: THE BOUND WAS 1.0e18, AND FOR THIS BUFFER THAT IS NOT A
-			// BOUND AT ALL. colortex1 is RGBA16F, whose largest finite value is
-			// 65504 - so `dot(history, history)` tops out at 4 * 65504^2, about
-			// 1.7e10. Against 1e18 that test is true for EVERY finite value the
-			// buffer can hold, including every bit pattern uninitialised VRAM can
-			// produce. The guard caught NaN and the infinities and nothing else,
-			// which is exactly the case it was written to be more than.
-			//
-			// The file's own note further down already states this ceiling - it is
-			// used there to argue that the FINAL guard is harmless. The same
-			// arithmetic proves this one was blind.
-			//
-			// So the test is now on the values the pass can actually produce. The
-			// fog's channels are a scattered radiance and a transmittance: the
-			// radiance is a sum of non-negative terms and the transmittance is a
-			// product of exp()s, so both are non-negative, and the transmittance is
-			// additionally at most one. Anything outside that was not written by
-			// this pass - which on the first frame after a world load is every
-			// texel, because the buffer is not cleared.
-			//
-			// Written as comparisons rather than as a range test, because a NaN
-			// fails every comparison and so is rejected by the negation. The upper
-			// bound on the radiance is generous on purpose: it only has to be
-			// larger than anything the march can produce and smaller than the
-			// garbage, and the march's own ceiling is far below it.
-			bool historyIsFog = history.a >= 0.0 && history.a <= 1.0
-				&& history.r >= 0.0 && history.g >= 0.0 && history.b >= 0.0
-				&& history.r <= 1.0e6 && history.g <= 1.0e6 && history.b <= 1.0e6;
-
-			if (!historyIsFog) {
-				history = raw;
-			}
-
-			// How far this texel moved since the previous frame, in pixels of the
-			// FRAME.
-			//
-			// The frame's pixels and not this buffer's, which is the one thing
-			// about this number that was got wrong here first. The weight below is
-			// the temporal resolve's, and the resolve's velocity is measured on the
-			// frame's grid (composite1.fsh); measuring this one on the fog's grid
-			// makes a texel of motion mean a quarter of a pixel, so a slow pan that
-			// moves the picture one pixel a frame scores a stillness of 0.94 and
-			// keeps almost the whole history - which is exactly the movement the
-			// weight exists to react to. A pixel is a pixel: the same number the
-			// resolve uses, so the same number means the same thing in both.
-			//
-			// Zero when the camera is still, and it is zero because the history
-			// is this texel - there is no reprojected coordinate to measure against,
-			// which is the whole point of the branch above. Not a shortcut: the
-			// measured coordinate at a standstill is a fraction of a pixel off (see
-			// the note on cameraStill), and that fraction would come out here as a
-			// per-frame noise field on the blend factor itself.
-			vec2 velocity = cameraStill
-				? vec2(0.0)
-				: (screenCoord - reprojectedCoord) * vec2(viewWidth, viewHeight);
-
-			// How much of the history this texel keeps.
-			//
-			// The shape is the temporal resolve's, in composite1.fsh: the option
-			// is the weight for a texel that did not move, and exp(-|v|^2) takes it
-			// towards seven tenths of itself as the texel starts to move. That is
-			// what makes a long history usable at all - a long history is the only
-			// thing that can average a per-frame sample out, and it is also what
-			// smears anything that moves, so the two are split by motion.
-			//
-			// A whole pixel of motion already scores 0.37, so the floor is what
-			// most of a moving frame actually gets. It is 0.7 of the option rather
-			// than zero because zero would throw the history away outright on every
-			// frame the camera moves at all, which is every frame a player is
-			// walking - and the noise this exists to remove does not stop when they
-			// do.
-			float stillness = exp(-dot(velocity, velocity));
-			float historyWeight = VOLUMETRIC_FOG_DENOISE_STRENGTH
-				* mix(0.7, 1.0, stillness);
-
-			// How much of the history this texel keeps, given how far the history
-			// is from what is being drawn now.
-			//
-			// This scales the weight, and it does NOT throw the history away.
-			// Its first version rejected outright - `historyWeight = 0.0` whenever
-			// the two agreed to less than a quarter - and that is what made the
-			// whole stage a no-op in the build the user first saw:
-			//
-			// `mix(raw, raw, w)` is `raw`.
-			//
-			// The arithmetic behind that is worth keeping, because the mistake is
-			// easy to make again. `raw` is ONE sample of the estimator and
-			// `history` is an average of about ten, so the difference between them
-			// is dominated by raw's own per-frame error - its deviation is the
-			// marching noise itself, not a fraction of it. At a relative noise of
-			// 0.3, which a 24-step march over a mostly-empty medium reaches easily
-			// (BATCH_LOG.md b569 measures this), a quarter threshold fired on about
-			// **35% of all texels every frame**; at 0.5 it fired on 57%. A hard test
-			// cannot sit above that noise and below a real scene change at the same
-			// time, so it is the wrong instrument - it either discards the history
-			// or it does nothing.
-			//
-			// What replaces it is the same measurement used as a weight, which has
-			// no cliff in it:
-			//
-			// * a texel where nothing changed keeps the full weight, and the
-			// history averages the dither away - which is the entire purpose;
-			// * a texel where the fog really has changed keeps almost none of it,
-			// and starts again from this frame;
-			// * and a texel where the history is merely noisy is pulled *towards*
-			// the current frame rather than being discarded, which is the case
-			// the old test could not express at all.
-			//
-			// The relative form is kept for the reason it was introduced: the
-			// scattered light's scale is set by the exposure in shaders.properties
-			// and by the time of day, so an absolute difference would be a different
-			// test at noon and at dusk. What the reference is matters, though, and
-			// it is the LARGER of the two rather than the raw frame: on the raw
-			// frame alone, a texel whose history is correctly bright and whose raw
-			// sample happens to be dark - which is exactly what the marching noise
-			// produces - would read as a large change and be rejected, which is the
-			// same defect in a smaller costume.
-			//
-			// It cannot fire on noise, and that is arithmetic rather than hope:
-			// the ratio is a difference over the larger of two positive numbers, so
-			// it is bounded by one; and below the scale floor the difference is
-			// tested against the floor rather than against nothing, which is what
-			// stops two black pixels on a dark night from reading as a change.
-			float rawLuma = dot(raw.rgb, vec3(0.2126, 0.7152, 0.0722));
-			float historyLuma = dot(history.rgb, vec3(0.2126, 0.7152, 0.0722));
-
-			// ⚠️ BATCH 793: THE TRANSMITTANCE IS PART OF THE DISAGREEMENT, AND IT
-			// WAS NOT.
-			//
-			// The two lines above read `.rgb` only, so a history whose COLOUR agrees
-			// with this frame keeps the full weight however wrong its alpha is. That
-			// is the wrong channel to leave out: alpha is the transmittance, and the
-			// picture multiplies the whole scene by it -
-			// `shown = shown * volumetrics.a + volumetrics.rgb` in composite1.fsh.
-			// A transmittance of zero blacks out everything behind the fog, so a
-			// garbage alpha is a black region, and it was the one channel the
-			// falloff could not see.
-			//
-			// The transmittance is folded in as a third term rather than as a
-			// separate test, so that a texel whose alpha has changed is distrusted
-			// by the same smooth falloff as one whose colour has - no cliff, which is
-			// the whole point of this stage. It is on the same scale as the luma
-			// difference because both are in [0, 1]: a transmittance is a fraction
-			// and a luma of a normalised colour is too.
-			float alphaDisagreement = abs(history.a - raw.a);
-
-			// Floored, so that the ratio cannot be against zero.
-			float lumaScale = max(max(rawLuma, historyLuma), 1.0e-4);
-
-			float disagreement = clamp(
-				max(abs(historyLuma - rawLuma) / lumaScale, alphaDisagreement)
-					/ VOLUMETRIC_FOG_DENOISE_TOLERANCE,
-				0.0, 1.0);
-
-			// The floor on the falloff, and it is what makes a real change
-			// recover. At 0.0 the history would keep nothing and a texel whose fog
-			// had genuinely gone - a door closed over a lit room - would snap to the
-			// current frame, which is the cliff this whole change is undoing; at
-			// 0.25 a texel that disagrees completely still keeps a quarter of each
-			// frame, so a ghost is down to a sixteenth in three frames and gone in
-			// about five, while a texel that agrees keeps the full average.
-			historyWeight *= mix(0.25, 1.0, 1.0 - disagreement);
-
-			// The weight is checked before it is used, and it is the last place in
-			// this pass where a value that is not a number can still get in:
-			// previousCoord came out of a clip-space division by its own w, and
-			// mix(raw, raw, NaN) is a NaN. Zero rather than anything else, because
-			// zero takes this texel from the current frame, which is the one answer
-			// that cannot be wrong about a frame already known to be finite.
-			if (!(historyWeight >= 0.0 && historyWeight <= 1.0)) {
-				historyWeight = 0.0;
-			}
-
-			resolved = mix(raw, history, historyWeight);
-
-			// A transmittance outside nothing and everything is not a transmittance.
-			// The mix cannot produce one - both of its arms are in range - but the
-			// value goes into a buffer the next frame reads back as its history, and
-			// the picture multiplies the scene by it, so it is clamped where it is
-			// made. It also cannot drift: a value that came back out of range
-			// would be mixed in again every frame, so this is what keeps a
-			// transmittance a transmittance for as long as the buffer lives.
-			//
-			// Inside the #ifdef, with the stage it belongs to. Outside it, this
-			// line would run on the path where the option is off as well - which is
-			// a no-op for the march's own output, whose fourth channel is 1.0 or a
-			// product of exp()s, but it is a no-op this batch should not be adding
-			// to a path it claims not to touch. See the note on the guard below for
-			// the one line that has to stay outside.
-			resolved.a = clamp(resolved.a, 0.0, 1.0);
-
-			#ifdef VOLUMETRIC_FOG_DENOISE_DEBUG
-				// What the stage actually did with this texel, in colour.
-				//
-				// This exists because the first shipped version of the stage
-				// (b569) was a no-op and NOTHING on this machine could see that: the
-				// user's report - "the denoise on and off look about the same" - was
-				// the only evidence, and it arrived after the build was delivered. A
-				// filter whose whole job is to change what a moving picture looks
-				// like cannot be checked by reading its source; it has to be looked
-				// at. This is what to look at.
-				//
-				// The four colours are the four states the stage can be in, and they
-				// are the whole diagnosis:
-				//
-				// * GREY  - `frameCounter < 3`: the buffer has no written history
-				// yet, so nothing is being averaged. Should only ever be
-				// seen for the first frames after a load or a resize.
-				// * BLACK - the camera is still and the history IS this texel:
-				// the ideal case, and the one a player is in whenever
-				// they stop to look at the fog. **A frame that is not
-				// black here while the player stands still is a bug in
-				// the reprojection, not in the averaging.**
-				// * GREEN - the camera is moving and the reprojection found a
-				// texel on screen, so the history was read. Brightness
-				// is how much of it was kept after the disagreement
-				// falloff: a texel with no history use left is red.
-				// * RED   - the reprojection went off screen or behind the camera,
-				// so there is no history at all. Saturated red over the
-				// whole frame is the signature of a reprojection that is
-				// wrong, which is what the double rotation of b569 looked
-				// like.
-				if (frameCounter < 3) {
-					resolved.rgb = vec3(0.5);
-				} else if (cameraStill) {
-					resolved.rgb = vec3(0.0);
-				} else if (historyFromScreen) {
-					resolved.rgb = vec3(0.0, historyWeight, 0.0);
-				} else {
-					resolved.rgb = vec3(1.0, 0.0, 0.0);
-				}
-
-				resolved.a = 1.0;
-			#endif
-		}
-	#endif
-
-	// Whatever this buffer holds, nothing that is not a number leaves the pass
-	// that fills it - the guard postprocessing.fsh's own UpsampleVolumetrics ends
-	// with, for the same reason. One bound asks the whole question, and the
-	// fallback is no fog rather than a black speck: no scattered light and full
-	// transmittance, which is the state the march above starts from.
-	//
-	// This one is deliberately OUTSIDE the #ifdef, and it is the only line
-	// after the march that is. Both paths end here - the march's own output feeds
-	// it when the option is off - so putting it inside would leave the off path
-	// unguarded, and putting it inside would also make it dead code on the path
-	// it is most likely to be needed on. It does not change any value the march
-	// can produce: the buffer is RGBA16F, whose largest finite value is 65504, so
-	// dot(x,x) tops out near 1.3e10 against a bound of 1e18.
-	//
-	// It follows the clamp rather than preceding it, because `clamp(NaN, 0.0,
-	// 1.0)` is a NaN - on the denoised path the two are one guard split in two,
-	// not two guards.
-	if (!(dot(resolved, resolved) < 1.0e18)) {
-		resolved = vec4(0.0, 0.0, 0.0, 1.0);
-	}
-
-	fogScatter = resolved;
+	// This pass writes THIS FRAME'S RAW fog only. The temporal resolve lives in
+	// /composite1.fsh: it reads this raw as its current-frame neighbourhood and
+	// clamps a separately kept history against that neighbourhood before
+	// upscaling in composite2. Keeping the raw and the history in different
+	// places is the point - the old self-referential denoise (which read the
+	// previous frame out of this same colortex1) was removed with batch 1046.
+	fogScatter = raw;
 }
