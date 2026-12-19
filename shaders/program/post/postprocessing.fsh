@@ -641,18 +641,24 @@ void main() {
 		// is no such pixel, but a camera looking into the void would have one.
 		//
 		// Black is no smoke and the plume's own colour is a density of one, the
-		// top of the range NetherPlumeDensity is held at - see
-		// NETHER_PLUME_CONTRAST for what holds it there. The ramp is linear, and it
+		// top of the range NetherPlumeDensity can return (RGBA8 phase densities in
+		// [0,1], times clearArea clamped to [0,1]). The ramp is linear, and it
 		// is written without the tonemap like every other view in this pass, so it
 		// is a measurement of the density rather than a picture of the plumes: a
 		// column that is visible here and not in the frame is a shading problem,
 		// and a column that is not here at all is a density problem.
 		//
-		// The colour it draws that measurement in is the plume's own base colour,
-		// and the core gradient does not move it: that option scales the emission
-		// away from this colour towards a paler edge and a deeper core, which is a
-		// thing done to the light after the field is read. A column that is bright
-		// here and dim in the frame can therefore be the gradient as easily as the
+		// The field it reads is the baked B1 four-phase volume, sampled through
+		// the same NetherPlumeDensity the raw march calls: the same loop position
+		// from frameTimeCounter and NETHER_PLUME_CHURN, the same fixed per-column
+		// stagger from NETHER_PLUME_CHURN_OFFSET, and the same clearArea bubble
+		// around the eye.
+		//
+		// The colour it draws that measurement in is the plume's own base colour
+		// (a neutral warm grey), and NETHER_PLUME_CORE_GRADIENT does not move it:
+		// that option scales the emission after the field is read, between a
+		// darker core grey and a lighter edge grey. A column that is bright here
+		// and dim in the frame can therefore be the gradient as easily as the
 		// brightness - set the gradient to 0.0 to take the ramp out of the question
 		// before blaming anything else.
 		//

@@ -815,124 +815,55 @@ void main() {
 
 				float plume = NetherPlumeDensity(worldPos, clearArea);
 
-				// Inverted in batch 520. This used to be exp(-density), which is
-				// brightest where the smoke is THINNEST and leaves a dense column with a
-				// dark core - the shape the reference pack has, and the reason its plumes
-				// read as outlined ropes. Here the core is the bright part and the edges
-				// fall away, which is also what makes the churn legible: what rolls past is
-				// a lit mass rather than a moving outline. The 0.25 keeps the brightest a
-				// column can get at about what that curve gave it, so the change is about
-				// where the light sits and not about how much of it there is.
+				// The glow is shaped by the density: the expression below is
+				// (1 - exp(-NETHER_PLUME_ABSORPTION * density)) * 0.25 * density,
+				// which climbs with density so the core of a column is the brighter
+				// part and its edges fall away. It was inverted in batch 520 from the
+				// earlier exp(-density), which was brightest where the smoke is
+				// thinnest. That shape is what makes the looping baked field read as
+				// a lit mass rather than an outline. The 0.25 is the same fixed
+				// normalisation as before; the overall brightness is
+				// NETHER_PLUME_OPTICAL, kept at its shipped 0.32.
 				//
-				// And batch 529 measured what "what that curve gave it" actually was,
-				// which is where that batch's report came from. Its figures are that
-				// batch's and are quoted here at ITS pair, optical 0.016 and density
-				// 1.5: at a column's own half density of 0.5 the emission expression
-				// below comes out at 0.0019 of a white frame per block of plume crossed,
-				// and that batch put a quarter of it at the eye once the absorbance
-				// weighting was on the glow - so its 0.6% for a 13-block crossing and
-				// its 1.7% for a saturated core are light DELIVERED, not light emitted.
-				// A column that is half a percent of the frame is a column nobody can
-				// see, which is the near-black picture that opened that batch.
+				// The colours are neutral warm greys now (NETHER_PLUME_COLOR and the
+				// core and edge greys of the gradient below), not the earlier lava
+				// orange. The defaults of OPTICAL and DENSITY are unchanged, but the
+				// three greys are darker than the old red-1.0 colours and the baked
+				// field can have a lower mean density, so the same defaults may read
+				// dimmer in game than the old analytic plumes did.
 				//
-				// That quarter was a round number for a weighting worth working out
-				// rather than rounding: a sample's light arrives as the emission times
-				// absorbance raised to NETHER_PLUME_SHADING + 1.0 - this option's
-				// exponent and batch 524's own multiply, which is one more - and the
-				// mean of that over a crossing of transmittance T is (1 - T^3)/(3 * -ln
-				// T). At the pair batch 534 ships - optical 0.32, density 2.0,
-				// extinction 0.03 - a half-density crossing has T = 45.8%, so 38.6% of
-				// the light put into it arrives, which makes the same thirteen blocks
-				// 65.7% of a white frame emitted and 25.4% of it delivered. Both of
-				// those are the numbers this note is now built on, and every figure
-				// below that is called ARRIVING is on that definition. The 0.25 is left
-				// alone anyway: it is the null case for the sliders that were tuned
-				// around it, and the gain belongs on NETHER_PLUME_OPTICAL, where it can
-				// be seen and undone. See that option for the arithmetic on both sides
-				// of it.
+				// The glow is weighted by what already stands between it and the eye:
+				// pow(absorbance, NETHER_PLUME_EXPONENT), with NETHER_PLUME_EXPONENT a
+				// fixed internal 2.0 since batch 1048. The scatter below multiplies by
+				// absorbance once more (batch 524's front-to-back term), so the
+				// plume's light actually arrives as absorbance raised to 3.0: a column
+				// that has already taken half of what is behind it dims the glow
+				// behind it to an eighth where one absorbance would leave it at a
+				// half. That puts the light on a column's near face and leaves its far
+				// side dark. The ceiling smoke and the haze below carry no such
+				// weighting.
 				//
-				// Batch 528: and the glow is weighted by what is already between it
-				// and the eye. Every term above is a function of the local density and of
-				// nothing else, so on its own it cannot draw a form - a sample in the
-				// middle of a column and a sample at its near face come out identical, and
-				// what the eye is given is a soft blob with no edge to it, which is the
-				// report that opened the batch. A medium is also not lit through itself:
-				// what a sample sends towards the eye arrives through the smoke in front
-				// of it, so it goes in weighted by that fraction raised to
-				// NETHER_PLUME_SHADING. The near face of a column comes out bright and
-				// the far face dark, and the column reads as a form against the lava
-				// instead of as haze.
+				// The core-to-edge gradient (NETHER_PLUME_CORE_GRADIENT): coreness is
+				// a smoothstep of the density returned by NetherPlumeDensity between 0
+				// at the thin edge and 1 from NETHER_PLUME_CORE_DENSITY (0.5) upward.
+				// The density is already in hand, so the ramp costs no fetch. It
+				// weights the colour between NETHER_PLUME_COLOR and a mix of the
+				// lighter edge grey and the darker core grey, and weights the
+				// brightness between NETHER_PLUME_EDGE_GAIN and 1.0. At 0.0 the colour
+				// is exactly NETHER_PLUME_COLOR and the weight exactly 1.0; at the
+				// shipped 0.6 the edge keeps 0.35 of its light and a core is the core
+				// grey at full weight. It changes light only, not the density the
+				// baked volume returned.
 				//
-				// This is an ADDITIONAL weighting and not the only one. The scatter
-				// below is multiplied by the absorbance once more, in the front-to-back
-				// order the integral is written in, and that multiply is batch 524's - so
-				// the exponent the plume's light actually arrives with is
-				// NETHER_PLUME_SHADING + 1.0, which is three at the shipped 2.0: a column
-				// that has already taken half of what is behind it dims the glow behind
-				// it to an eighth, where one absorbance would leave it at a half.
-				//
-				// absorbance is a product of exp()s over a march that never reaches
-				// past VOLUMETRIC_FOG_DISTANCE, and its worst case over those 96 blocks -
-				// a full-density column end to end, at the top of the extinction range -
-				// is about 1e-20 rather than zero at the density batch 534 ships, so
-				// pow() here is never handed the one input it has no value for. (The
-				// 1e-15 this note carried until batch 534 is the same arithmetic at the
-				// 1.5 the density shipped at from batch 520 to batch 528, and batch
-				// 529's 3.0 puts it below 1e-30 - still a number in a 32-bit float,
-				// whose smallest subnormal is about 1.4e-45.)
-				//
-				// The core-to-edge gradient (batch 534): the light a column sends
-				// is not spread evenly across its width. The density above is the one
-				// thing this pass holds that says how far into a column a sample sits -
-				// the pillar field in NetherPlumeDensity is read in the horizontal
-				// plane only, so it peaks at a column's core and falls to nothing in
-				// the gaps between columns - and it is already in hand, so the shape
-				// costs one smoothstep and four mixes and no fetch and no step.
-				//
-				// coreness is 0 at the thin edge of a column and 1 from
-				// NETHER_PLUME_CORE_DENSITY upwards, and that constant is the half
-				// density the arithmetic in the options calls a column's core: the
-				// field's own mean plume is 0.353 and a typical surviving pillar is
-				// 0.51, so a typical pillar's middle comes out at one and everything
-				// thinner than 0.5 lands somewhere on the ramp between.
-				//
-				// The four mixes are written around the constants the pass already
-				// had, so that NETHER_PLUME_CORE_GRADIENT at 0.0 gives back exactly
-				// the colour and the weight the emission had before the option
-				// existed - mix(x, y, 0.0) is x, to the bit - and that is the null
-				// case this pack asks of every shaping option. The slider is a
-				// compile-time constant, so at 0.0 the whole gradient folds away.
-				//
-				// The absorbance the march is holding is deliberately NOT part of
-				// this. It is the other half of a column's shape and it already has an
-				// option of its own - NETHER_PLUME_SHADING weights the glow by it,
-				// which is what puts the light on a column's near face - and folding
-				// it in here as well would darken the same side twice and make the
-				// gradient depend on what stands in front of a column rather than on
-				// where the sample sits inside it.
+				// The absorbance the march is holding is deliberately NOT part of the
+				// gradient: it is the near/far-face weighting above, and folding it
+				// in here as well would darken the same side twice.
 				float coreness = smoothstep(
 					0.0, NETHER_PLUME_CORE_DENSITY, plume);
 
 				vec3 plumeColor = mix(NETHER_PLUME_COLOR,
 					mix(NETHER_PLUME_EDGE_COLOR, NETHER_PLUME_CORE_COLOR, coreness),
 					NETHER_PLUME_CORE_GRADIENT);
-
-				// ⚠️ BATCH 825: THE TONE, which is saturation and not brightness.
-				//
-				// The three colours above are all authored with a red of exactly
-				// 1.00, so the field's hue lives entirely in how far green and blue
-				// sit below it. Pulling both towards the red therefore desaturates
-				// the column without dimming it - a pale column and a white-hot one
-				// are the same brightness, and that is the distinction this option
-				// is for.
-				//
-				// ⚠️ It is applied to the COLOUR and not to the emission, so it
-				// cannot be used as a second brightness dial: the luminance of the
-				// result is unchanged, because the red channel is what carries it
-				// and the red channel is not touched.
-				//
-				// 1.0 is the null case and gives back the authored colours exactly.
-				plumeColor = mix(plumeColor, vec3(plumeColor.r), 1.0 - NETHER_PLUME_TONE);
 
 				float plumeWeight = mix(1.0,
 					mix(NETHER_PLUME_EDGE_GAIN, 1.0, coreness),
@@ -941,7 +872,7 @@ void main() {
 				vec3 emission = plumeColor * plumeWeight
 					* ((1.0 - exp(-NETHER_PLUME_ABSORPTION * plume)) * 0.25 * plume
 						* NETHER_PLUME_OPTICAL * NETHER_PLUME_DENSITY)
-					* pow(absorbance, NETHER_PLUME_SHADING);
+					* pow(absorbance, NETHER_PLUME_EXPONENT);
 
 				// The ceiling smoke goes in plainly instead. It has no inside and
 				// outside to be brighter than - it is a flat layer under a roof.
