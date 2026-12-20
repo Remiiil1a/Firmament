@@ -767,9 +767,11 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // This pass writes the light the medium scatters towards the eye, and the
 // plumes carry their own transmittance in the fourth channel of this pass's
 // buffer - see where absorbance is worked out in program/post/volumetric_fog.fsh.
-// The plume glow is warm layered smoke: a warm orange base, a bright orange core
-// and a deep red edge, layered by coreness through NETHER_PLUME_CORE_GRADIENT.
-// The ceiling layer and the biome-tinted haze keep their own colours.
+// The plume glow is layered smoke: warm at the bottom and cooling towards the
+// top through NetherPlumeHeight01, with a warm orange base, a bright orange core
+// and a deep red edge layered by coreness through NETHER_PLUME_CORE_GRADIENT
+// inside that warm range. The ceiling layer and the biome-tinted haze keep their
+// own colours.
 //
 // One switch covers all three of the Nether's media, and this key names only
 // the first of them: the ceiling smoke and the thin haze sit inside the same
@@ -810,7 +812,10 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // core, and the brightness weight between NETHER_PLUME_EDGE_GAIN and 1.0; the
 // density it is read from is whatever NetherPlumeDensity returned. With the
 // gradient above zero this is how the warm palette is layered: thin smoke leans
-// to the deep red edge and dense cores to the bright orange core.
+// to the deep red edge and dense cores to the bright orange core. That coreness
+// only shapes the warm colours and the weight; the cool top is a separate
+// height ramp shared with the LUT (NetherPlumeHeight01 / NetherPlumeColor /
+// NetherPlumeWeight below) and NETHER_PLUME_CORE_GRADIENT does not mix it.
 //
 // 0.0 is the null case and exact: the colour is the warm orange base
 // NETHER_PLUME_COLOR and the weight is 1.0. 0.6 is what ships; 1.0 is the whole
@@ -832,18 +837,31 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // NetherHazeDensity below for both. 0.0 leaves the air clear.
 #define NETHER_HAZE_DENSITY 1.0 // [0.0 0.5 1.0 1.5 2.0 3.0]
 
-// The height range of the baked plume volume in world blocks, and its three
-// mapping constants. The volume is a raw 64-cube whose four channels are the
-// four phases of one looping density field; its texel centres are (i+0.5)/64.
-// World (X,Z) in [0,128) maps to one horizontal repeat, and Y in [32,100) to
-// the 68-block vertical span. The first and last height layers are zero, but
-// the texture repeats on all three axes (clamp:false), so NetherPlumeDensity
-// explicitly returns 0 outside this range instead of letting wrapped layers
+// The height range of the baked plume volume in world blocks. The volume is a
+// raw 64-cube holding the normalized density field in its four phase channels;
+// its texel centres are (i+0.5)/64. World (X,Z) in [0,128) maps to one
+// horizontal repeat, and Y maps to the field's own normalized height by
+// (Y - start) / height. The first and last height layers are zero, but the
+// texture repeats on all three axes (clamp:false), so NetherPlumeDensity
+// explicitly returns 0 outside the range instead of letting wrapped layers
 // show. NETHER_PLUME_LOOP_SECONDS is the length of one p0->p1->p2->p3->p0 loop
 // at CHURN 1.0, and NETHER_PLUME_STAGGER_RATE scales the per-column phase
-// offset. These are constants, not menu options.
-#define NETHER_PLUME_BASE 32.0
-#define NETHER_PLUME_TOP 100.0
+// offset. TILE_XZ, LOOP_SECONDS and STAGGER_RATE are fixed mapping constants,
+// not menu options; the start and height below are integer options.
+//
+// NETHER_PLUME_START_HEIGHT, default 31, allowed integers [0..41]; and
+// NETHER_PLUME_HEIGHT, default 70, allowed integers [50..120]. Both are integer
+// #define options rather than uniforms. The derived span is height, so top is
+// start + height: default 31..101 (70 layers), and the extremes span 50..161
+// blocks (tops above 128 exceed the vanilla Nether build height; that is a known
+// boundary of the author's range, not an extra clamp here). Both are real
+// options and carry their lang keys and menu entries in shaders.properties.
+// NETHER_PLUME_BASE and NETHER_PLUME_TOP are derived from them and are not
+// options of their own.
+#define NETHER_PLUME_START_HEIGHT 31 // [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41]
+#define NETHER_PLUME_HEIGHT 70 // [50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120]
+#define NETHER_PLUME_BASE (float(NETHER_PLUME_START_HEIGHT))
+#define NETHER_PLUME_TOP (NETHER_PLUME_BASE + float(NETHER_PLUME_HEIGHT))
 #define NETHER_PLUME_TILE_XZ 128.0
 #define NETHER_PLUME_LOOP_SECONDS 4.0
 #define NETHER_PLUME_STAGGER_RATE 0.07
@@ -891,12 +909,14 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // The brightness is the density times (1 - exp(-NETHER_PLUME_ABSORPTION *
 // density)) * 0.25 * density, as program/post/volumetric_fog.fsh writes it:
 // the curve climbs with density, so a core is brighter than the thin edge. The
-// plume colours are a warm layered palette in linear RGB - a warm orange base
+// plume colours are a layered palette in linear RGB - a warm orange base
 // (NETHER_PLUME_COLOR), a bright orange core (NETHER_PLUME_CORE_COLOR) and a
 // deep red edge (NETHER_PLUME_EDGE_COLOR) - layered by coreness through
-// NETHER_PLUME_CORE_GRADIENT below. Constants rather than options: this pack
-// has no colour picker, and what is exposed is how far the ramp is pulled
-// (NETHER_PLUME_CORE_GRADIENT).
+// NETHER_PLUME_CORE_GRADIENT below. On top of that warm palette the whole
+// column is keyed by height: a red-orange base at the bottom ramps to the
+// blue-grey NETHER_PLUME_TOP_COLOR at the top (batch 1051). All are constants
+// rather than options: this pack has no colour picker, and what is exposed is
+// how far the warm ramp is pulled (NETHER_PLUME_CORE_GRADIENT).
 //
 // The three are: NETHER_PLUME_COLOR, the warm orange base colour of the whole
 // column at gradient 0.0 and 40% of a core's mix at the shipped 0.6;
@@ -926,6 +946,59 @@ const vec3 NETHER_PLUME_EDGE_COLOR = vec3(0.26, 0.12, 0.10);
 const float NETHER_PLUME_CORE_DENSITY = 0.5;
 const float NETHER_PLUME_EDGE_GAIN = 0.35;
 
+// The cool top of the height ramp (batch 1051), the warm colours above are its
+// bottom. NETHER_PLUME_TOP_COLOR is the linear RGB blue-grey upper end that the
+// red-orange plume warms towards at the top, after Bliss's warm-to-cool volume.
+// A fixed internal const vec3 like the palette beside it: not an option, not a
+// menu row and no lang key.
+const vec3 NETHER_PLUME_TOP_COLOR = vec3(0.16, 0.20, 0.30);
+
+// The height-keyed ramp helpers below are shared by both callers, the raw
+// emission in program/post/volumetric_fog.fsh and the DEBUG_PLUME_LUT atlas
+// in program/post/postprocessing.fsh, so the two cannot drift apart.
+//
+// NetherPlumeHeight01 maps a world Y into the baked field's normalized height:
+// 0 at NETHER_PLUME_BASE (default 31) and 1 at NETHER_PLUME_TOP (default 101,
+// range 50..161), clamped outside and guarded by max(span, 1.0). The raw pass
+// asks it once with worldPos.y.
+float NetherPlumeHeight01(float worldY) {
+	return clamp(
+		(worldY - NETHER_PLUME_BASE)
+			/ max(NETHER_PLUME_TOP - NETHER_PLUME_BASE, 1.0),
+		0.0, 1.0);
+}
+
+// NetherPlumeColor: density still shapes the warm colours through coreness =
+// smoothstep(0.0, NETHER_PLUME_CORE_DENSITY, density), exactly as before, and
+// NETHER_PLUME_CORE_GRADIENT still weights how far the warm base
+// NETHER_PLUME_COLOR leans towards the mix of the deep red edge and the bright
+// orange core. On top of that, heightT = smoothstep(0.55, 0.95, height01) ramps
+// the whole warm colour to the blue-grey NETHER_PLUME_TOP_COLOR: the lower
+// 55% of the column stays warm, and only the top of the height ramp turns
+// cool, with no separate blue cap below it. The gradient does not control the
+// warm-to-cool height mix. Light only, not the density the field returned.
+vec3 NetherPlumeColor(float density, float height01) {
+	float coreness = smoothstep(0.0, NETHER_PLUME_CORE_DENSITY, density);
+	vec3 warmColor = mix(NETHER_PLUME_COLOR,
+		mix(NETHER_PLUME_EDGE_COLOR, NETHER_PLUME_CORE_COLOR, coreness),
+		NETHER_PLUME_CORE_GRADIENT);
+	float heightT = smoothstep(0.55, 0.95, clamp(height01, 0.0, 1.0));
+	return mix(warmColor, NETHER_PLUME_TOP_COLOR, heightT);
+}
+
+// NetherPlumeWeight: the brightness weight of the core-to-edge layering,
+// unchanged in shape from batch 1049 - coreness again, from the same density,
+// mixing between NETHER_PLUME_EDGE_GAIN and 1.0 by NETHER_PLUME_CORE_GRADIENT.
+// At gradient 0.0 the weight is exactly 1.0; it is one at coreness one and
+// falls towards the edge gain. The height ramp changes colour only, not this
+// weight.
+float NetherPlumeWeight(float density) {
+	float coreness = smoothstep(0.0, NETHER_PLUME_CORE_DENSITY, density);
+	return mix(1.0,
+		mix(NETHER_PLUME_EDGE_GAIN, 1.0, coreness),
+		NETHER_PLUME_CORE_GRADIENT);
+}
+
 // How bright the smoke is: the emission's overall multiplier, and nothing else.
 //
 // Not how much smoke there is - that is NETHER_PLUME_DENSITY above - and not
@@ -935,11 +1008,12 @@ const float NETHER_PLUME_EDGE_GAIN = 0.35;
 // alone.
 //
 // The emission per block is (1 - exp(-NETHER_PLUME_ABSORPTION * plume)) * 0.25
-// * plume * NETHER_PLUME_OPTICAL * NETHER_PLUME_DENSITY, times the colour and
-// gradient weight and pow(absorbance, NETHER_PLUME_EXPONENT), then absorbance
-// again on the scatter. The default 0.32 is unchanged. The colours are the
-// warm palette above - a warm orange base, a bright orange core and a deep red
-// edge, layered by coreness through NETHER_PLUME_CORE_GRADIENT - and only this
+// * plume * NETHER_PLUME_OPTICAL * NETHER_PLUME_DENSITY, times the colour from
+// NetherPlumeColor and the weight from NetherPlumeWeight, and
+// pow(absorbance, NETHER_PLUME_EXPONENT), then absorbance again on the scatter.
+// The default 0.32 is unchanged. The colours are the palette above warmed at
+// the bottom and cooled to NETHER_PLUME_TOP_COLOR at the top by height, with
+// the warm core/edge layering by NETHER_PLUME_CORE_GRADIENT - and only this
 // default scales their light.
 #define NETHER_PLUME_OPTICAL 0.32 // [0.04 0.08 0.12 0.16 0.24 0.32 0.40 0.48 0.64 0.80]
 
@@ -1329,6 +1403,13 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 	// current loop position, and returns the density scaled by clearArea. It
 	// reads no wind and no noise texture; its only clock is frameTimeCounter.
 	//
+	// The height axis is normalized, not a fixed layer range: Y is mapped by
+	// (Y - NETHER_PLUME_BASE) / (NETHER_PLUME_TOP - NETHER_PLUME_BASE), which is
+	// (Y - start) / height from the two integer options above. Its default is
+	// start 31, height 70 (top 101, 70 layers); the extremes are start 0 or 41
+	// and height 50 or 120, so the top spans 50..161. NetherPlumeHeight01 uses
+	// the same base and top for the colour ramp.
+	//
 	// clearArea is passed in rather than worked out here. It is the bubble
 	// around the eye, and it is a parameter because this file does not declare
 	// cameraPosition - the pass that includes it does. It is the only runtime
@@ -1346,7 +1427,8 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 		// repeats on all three axes, so the zero first/last layers do not stop
 		// Y above the top or below the base from wrapping into interior nonzero
 		// layers. There is no analytic floor, roof or rise fade here; the baked
-		// field already carries its own fixed envelope inside the 32..100 range.
+		// field already carries its own fixed envelope inside the normalized
+		// height, default Y 31..101 and at most 50..161.
 		if (clearArea <= 0.0
 			|| worldPosition.y <= NETHER_PLUME_BASE
 			|| worldPosition.y >= NETHER_PLUME_TOP) {
@@ -1355,8 +1437,9 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 
 		// Axis mapping of the volume (array order [k_worldY, j_worldZ, i_worldX]):
 		// texture x = world X within one 128-block horizontal repeat, texture y =
-		// world Z likewise, texture z = world Y over the 68-block layer from
-		// NETHER_PLUME_BASE to NETHER_PLUME_TOP. Texel centres are (i+0.5)/64.
+		// world Z likewise, texture z = normalized world Y over the height from
+		// NETHER_PLUME_BASE to NETHER_PLUME_TOP: (Y - start) / height, default
+		// 70 layers from 31 to 101. Texel centres are (i+0.5)/64.
 		vec3 uvw = vec3(
 			worldPosition.x / NETHER_PLUME_TILE_XZ,
 			worldPosition.z / NETHER_PLUME_TILE_XZ,

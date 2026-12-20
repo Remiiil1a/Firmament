@@ -276,32 +276,39 @@ uniform sampler2D colortex1;
 
 // The baked plume field drawn as an atlas of its own slices (batch 1049), after
 // the LUT view Bliss Shader draws for its volume. This view shows the field
-// itself, directly, coloured with the same warm orange/red ramp the emission
-// uses.
+// itself, directly, coloured with the same shared ramp the emission uses
+// (NetherPlumeHeight01, NetherPlumeColor, NetherPlumeWeight in
+// /environment/effects/volumetric_fog.glsl). Since batch 1051 that ramp is
+// warm at the bottom and cool at the top, like Bliss's warm-to-cool volume.
 //
 // The frame is a full-screen 2x2 atlas. screenCoord runs 0..1 with y = 0 at
 // the bottom, so floor(screenCoord * 2.0) gives the cell and fract() the local
 // position inside it:
 //
-//   top-left      vertical   X-Y slice at Z texel 16: Z = 33.0 blocks
-//   top-right     vertical   X-Y slice at Z texel 48: Z = 97.0 blocks
-//   bottom-left   horizontal X-Z slice at Y texel 32: Y = 66.53125 blocks
-//   bottom-right  horizontal X-Z slice at Y texel 48: Y = 83.53125 blocks
+//   top-left      vertical   X-Y slice at Z texel 16 (left): Z = 33.0 blocks
+//   top-right     vertical   X-Y slice at Z texel 48 (right): Z = 97.0 blocks
+//   bottom-left   horizontal X-Z slice at Y texel 2 (left): default Y = 33.734375
+//   bottom-right  horizontal X-Z slice at Y texel 60 (right): default Y = 97.171875
 //
-// TILE_XZ is NETHER_PLUME_TILE_XZ (128 blocks) and LAYER is NETHER_PLUME_TOP -
-// NETHER_PLUME_BASE (68 blocks), with 64 texels along each axis of the baked
+// TILE_XZ is NETHER_PLUME_TILE_XZ (128 blocks); the vertical span is
+// NETHER_PLUME_TOP - NETHER_PLUME_BASE = NETHER_PLUME_HEIGHT (default 70 blocks,
+// allowed 50..120, with start 0..41), with 64 texels along each axis of the baked
 // volume. X and Z span one horizontal repeat, and Y spans the full baked height
-// range, so each cell shows the whole tile in one slice and the four cells show
-// it vertically at two depths (texels 16 and 48) and horizontally at two
-// heights (texels 32 and 48 of the 68-block layer).
+// range, so each cell shows the whole tile in one slice. The lower row now shows
+// the bottom and the top of that range rather than its middle: texels 2 and 60
+// of 64, i.e. the bottom mist and the nearly full top. The upper row keeps the
+// vertical slices at depths texels 16 and 48 (33 and 97 blocks).
 //
 // The fixed axis of each slice sits on a texel CENTRE, not on a texel boundary:
 // Z = (k + 0.5) * TILE_XZ / 64 gives 16.5 * 2 = 33.0 and 48.5 * 2 = 97.0, and
-// Y = BASE + (k + 0.5) * LAYER / 64 gives 32 + 32.5 * 68 / 64 = 66.53125 and
-// 32 + 48.5 * 68 / 64 = 83.53125. A boundary value such as Z = 0.25 * TILE_XZ =
-// 32 or Y = 66 maps to uvw 0.25 or 0.5 exactly and the sampler would blend the
-// two layers on either side of it; the centres make every pixel of the cell
-// read the one slice it names.
+// Y = BASE + (k + 0.5) * span / 64 gives, at the default start 31 and span 70,
+// 31 + 2.5 * 70 / 64 = 33.734375 and 31 + 60.5 * 70 / 64 = 97.171875. The other
+// starts and heights place these two slices at BASE + (k + 0.5) * span / 64 for
+// k = 2 and k = 60, which is what the code computes from the options. A boundary
+// value such as Z = 0.25 * TILE_XZ = 32 or Y at a layer boundary maps to uvw
+// 0.25 or an exact integer layer and the sampler would blend the two layers on
+// either side of it; the centres make every pixel of the cell read the one
+// slice it names.
 //
 // Every sample goes through NetherPlumeDensity(worldPos, 1.0): the same runtime
 // phase blend as the raw march, from frameTimeCounter and NETHER_PLUME_CHURN
@@ -310,15 +317,24 @@ uniform sampler2D colortex1;
 // clearArea is 1.0, which takes the camera bubble out: this view is not placed
 // in the world and should show the whole baked field, not what is near the eye.
 //
-// The colour is the emission's own ramp. coreness = smoothstep(0.0,
-// NETHER_PLUME_CORE_DENSITY, density); the colour mixes from the warm orange
+// The colour is the emission's own ramp, called through the shared helpers
+// rather than recomputed here. coreness = smoothstep(0.0, NETHER_PLUME_CORE_DENSITY,
+// density) still layers the warm columns: the warm colour mixes from the orange
 // base NETHER_PLUME_COLOR towards the mix of the deep red edge
 // NETHER_PLUME_EDGE_COLOR and the bright orange core NETHER_PLUME_CORE_COLOR,
-// and the brightness weight from 1.0 towards NETHER_PLUME_EDGE_GAIN..1.0, both
-// by NETHER_PLUME_CORE_GRADIENT; the product is multiplied by the clamped
-// density. That is the layering the warm palette gets: thin smoke leans to the
-// deep red edge, dense cores to the bright orange core. Black is no smoke.
-// There is no tonemap, as in every other debug view of this pass.
+// and the brightness weight goes from 1.0 towards NETHER_PLUME_EDGE_GAIN..1.0,
+// both by NETHER_PLUME_CORE_GRADIENT. On top of that the height-keyed warm-to-cool
+// ramp runs through NetherPlumeColor(lutDensity, lutHeight01), with lutHeight01
+// read directly from NetherPlumeHeight01(lutWorldPos.y) - the same helper call
+// the raw pass makes with worldPos.y, so there is no second height formula to
+// drift. The bottom of the volume is red-orange, the top is the blue-grey
+// NETHER_PLUME_TOP_COLOR (linear RGB const, not an option), mixed by heightT =
+// smoothstep(0.55, 0.95, height01). NetherPlumeWeight(lutDensity) is the same
+// warm weight as the raw pass. The product is multiplied by the clamped
+// density. So thin smoke leans to the deep red edge, dense cores to the bright
+// orange core, and the whole column cools with height. Black is no smoke. There
+// is still no tonemap and no sRGB write here, as in every other debug view of
+// this pass.
 //
 // Appended rather than inserted, as with DEBUG_MATERIAL above: the numbers are
 // baked into saved settings.
@@ -665,13 +681,15 @@ void main() {
 	#elif DEBUG == DEBUG_SKYLIGHT
 		finalColor = vec3(texture(colortex5, screenCoord).r);
 	#elif DEBUG == DEBUG_PLUME_LUT
-		// The baked plume field as a 2x2 atlas of slices: top-left the vertical
-		// X-Y slice at Z texel 16 (33.0 blocks), top-right the same at Z texel 48
-		// (97.0 blocks), bottom-left the horizontal X-Z slice at Y texel 32
-		// (66.53125 blocks), bottom-right the same at Y texel 48 (83.53125 blocks).
-		// Those are texel centres of the 64-texel baked volume: the fixed axis is
-		// mapped to (k + 0.5) * extent / 64 so the sampler returns one slice rather
-		// than blending two adjacent layers. cell.y tells top from bottom:
+		// The baked plume field as a 2x2 atlas of slices (batch 1051): top-left
+		// the vertical X-Y slice at Z texel 16 (33.0 blocks), top-right the same
+		// at Z texel 48 (97.0 blocks), bottom-left the horizontal X-Z slice at Y
+		// texel 2 (default Y = 33.734375 blocks), bottom-right the same at Y texel
+		// 60 (default Y = 97.171875 blocks). Those are texel centres of the
+		// 64-texel baked volume: the fixed axis is mapped to BASE + (k + 0.5) *
+		// span / 64 so the sampler returns one slice rather than blending two
+		// adjacent layers. The bottom row now shows the bottom mist on the left
+		// and the nearly full top on the right. cell.y tells top from bottom:
 		// screenCoord has y = 0 at the bottom, so the upper row is cell.y = 1 and
 		// the lower row is cell.y = 0. local runs 0..1 inside the cell: X on
 		// local.x and Y or Z on local.y.
@@ -684,13 +702,21 @@ void main() {
 		// the camera bubble, so the whole baked tile is shown without the eye
 		// clearing a hole in it.
 		//
-		// The ramp below is the emission's own, with no 0.25 normalisation and no
-		// absorption curve: the warm orange base NETHER_PLUME_COLOR, the bright
-		// orange core and the deep red edge mixed by coreness, and the brightness
-		// weight between NETHER_PLUME_EDGE_GAIN and 1.0, both layered by
-		// NETHER_PLUME_CORE_GRADIENT, then multiplied by the clamped density. It is
-		// written without the tonemap like every other view in this pass; black is
-		// no smoke. One thin black seam separates the four cells.
+		// The ramp below is the emission's own helpers, shared with the raw march
+		// so the two cannot drift: NetherPlumeHeight01(lutWorldPos.y) for the
+		// normalized height, NetherPlumeColor(lutDensity, lutHeight01) and
+		// NetherPlumeWeight(lutDensity). Inside the warm colour, coreness still
+		// mixes the bright orange core and deep red edge with the orange base
+		// NETHER_PLUME_COLOR by NETHER_PLUME_CORE_GRADIENT, and the brightness
+		// weight goes between NETHER_PLUME_EDGE_GAIN and 1.0 by the same option.
+		// Over that, the height ramp turns the bottom red-orange and the top the
+		// blue-grey NETHER_PLUME_TOP_COLOR via heightT = smoothstep(0.55, 0.95,
+		// height01): warm -> cool with height. No height or colour formula is
+		// repeated here. The product has no 0.25 normalisation, no absorption
+		// curve, no tonemap and no sRGB write, like every other view in this
+		// pass; black is no smoke. One thin black seam separates the four cells.
+		// With NETHER_PLUMES off the #else arm below writes black and calls no
+		// helper.
 		#ifdef NETHER_PLUMES
 			vec2 lutCell = floor(screenCoord * 2.0);
 			vec2 lutLocal = fract(screenCoord * 2.0);
@@ -707,25 +733,23 @@ void main() {
 					NETHER_PLUME_BASE + lutLocal.y * lutSpan,
 					(lutLeft ? 16.5 : 48.5) * NETHER_PLUME_TILE_XZ / 64.0);
 			} else {
-				// Lower row: horizontal X-Z slices at two heights in the layer.
-				// Y texel 32 (left) or 48 (right) of the 68-block layer, on the
-				// texel centre: world Y = BASE + (k + 0.5) * lattice span / 64.
+				// Lower row: horizontal X-Z slices at two heights in the layer
+				// (batch 1051). Y texel 2 (left, bottom mist) or 60 (right,
+				// nearly full top) of 64, on the texel centre: world Y = BASE +
+				// (k + 0.5) * span / 64, where span is NETHER_PLUME_HEIGHT.
+				// At the default start 31 and height 70 that is Y = 33.734375
+				// on the left and 97.171875 on the right.
 				lutWorldPos = vec3(
 					lutLocal.x * NETHER_PLUME_TILE_XZ,
 					NETHER_PLUME_BASE
-						+ (lutLeft ? 32.5 : 48.5) * lutSpan / 64.0,
+						+ (lutLeft ? 2.5 : 60.5) * lutSpan / 64.0,
 					lutLocal.y * NETHER_PLUME_TILE_XZ);
 			}
 
 			float lutDensity = NetherPlumeDensity(lutWorldPos, 1.0);
-			float lutCoreness = smoothstep(
-				0.0, NETHER_PLUME_CORE_DENSITY, lutDensity);
-			vec3 lutRampColor = mix(NETHER_PLUME_COLOR,
-				mix(NETHER_PLUME_EDGE_COLOR, NETHER_PLUME_CORE_COLOR, lutCoreness),
-				NETHER_PLUME_CORE_GRADIENT);
-			float lutRampWeight = mix(1.0,
-				mix(NETHER_PLUME_EDGE_GAIN, 1.0, lutCoreness),
-				NETHER_PLUME_CORE_GRADIENT);
+			float lutHeight01 = NetherPlumeHeight01(lutWorldPos.y);
+			vec3 lutRampColor = NetherPlumeColor(lutDensity, lutHeight01);
+			float lutRampWeight = NetherPlumeWeight(lutDensity);
 
 			finalColor = lutRampColor * lutRampWeight
 				* clamp(lutDensity, 0.0, 1.0);

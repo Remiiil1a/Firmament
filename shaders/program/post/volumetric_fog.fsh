@@ -829,11 +829,18 @@ void main() {
 				// normalisation as before; the overall brightness is
 				// NETHER_PLUME_OPTICAL, kept at its shipped 0.32.
 				//
-				// The colours are a warm layered palette (batch 1049): a warm orange
-				// base NETHER_PLUME_COLOR, a bright orange core NETHER_PLUME_CORE_COLOR
-				// and a deep red edge NETHER_PLUME_EDGE_COLOR. The defaults of OPTICAL
-				// and DENSITY are unchanged, and so are ABSORPTION, EXPONENT and the
-				// emission curve above; only the three colours differ.
+				// The colours come from the shared helpers in volumetric_fog.glsl
+				// (batch 1051). NetherPlumeColor(plume, height01) keeps the warm
+				// layered palette (batch 1049): a warm orange base
+				// NETHER_PLUME_COLOR, a bright orange core NETHER_PLUME_CORE_COLOR
+				// and a deep red edge NETHER_PLUME_EDGE_COLOR, layered by coreness
+				// through NETHER_PLUME_CORE_GRADIENT. On top of that,
+				// NetherPlumeHeight01(worldPos.y) feeds the height-keyed warm-to-cool
+				// ramp: the red-orange bottom turns towards the blue-grey
+				// NETHER_PLUME_TOP_COLOR near the top (heightT smoothstep 0.55..0.95).
+				// The defaults of OPTICAL, DENSITY, ABSORPTION, EXPONENT,
+				// EXTINCTION, CORE_GRADIENT and EDGE_GAIN are unchanged, and so are
+				// the emission curve and absorbance weighting below.
 				//
 				// The glow is weighted by what already stands between it and the eye:
 				// pow(absorbance, NETHER_PLUME_EXPONENT), with NETHER_PLUME_EXPONENT a
@@ -846,32 +853,27 @@ void main() {
 				// side dark. The ceiling smoke and the haze below carry no such
 				// weighting.
 				//
-				// The core-to-edge gradient (NETHER_PLUME_CORE_GRADIENT): coreness is
-				// a smoothstep of the density returned by NetherPlumeDensity between 0
-				// at the thin edge and 1 from NETHER_PLUME_CORE_DENSITY (0.5) upward.
-				// The density is already in hand, so the ramp costs no fetch. It
-				// weights the colour between the warm orange base NETHER_PLUME_COLOR
-				// and a mix of the deep red edge and the bright orange core, and
-				// weights the brightness between NETHER_PLUME_EDGE_GAIN and 1.0. At
-				// 0.0 the colour is exactly NETHER_PLUME_COLOR and the weight exactly
-				// 1.0; at the shipped 0.6 the thin edge keeps 0.35 of its light and
-				// leans to the deep red edge, while a core is the bright orange core
-				// colour at full weight. That layering comes from coreness; it changes
-				// light only, not the density the baked volume returned.
+				// The core-to-edge gradient (NETHER_PLUME_CORE_GRADIENT) lives in the
+				// helpers: coreness is still a smoothstep of the returned density
+				// between 0 at the thin edge and 1 from NETHER_PLUME_CORE_DENSITY
+				// (0.5) upward. NetherPlumeColor uses it for the warm column's
+				// centre and edge (NETHER_PLUME_COLOR towards a mix of the deep red
+				// edge and bright orange core); NetherPlumeWeight uses it for the
+				// brightness between NETHER_PLUME_EDGE_GAIN and 1.0. At 0.0 the warm
+				// colour is exactly NETHER_PLUME_COLOR and the weight 1.0; at the
+				// shipped 0.6 the thin edge keeps 0.35 of its light and leans to the
+				// deep red edge, while a core is the bright orange colour at full
+				// weight. The gradient does not control the height ramp: the cool top
+				// from NETHER_PLUME_TOP_COLOR is mixed in by height alone. Both
+				// helpers change light only, not the density the baked volume
+				// returned, and neither costs a fetch.
 				//
 				// The absorbance the march is holding is deliberately NOT part of the
 				// gradient: it is the near/far-face weighting above, and folding it
 				// in here as well would darken the same side twice.
-				float coreness = smoothstep(
-					0.0, NETHER_PLUME_CORE_DENSITY, plume);
-
-				vec3 plumeColor = mix(NETHER_PLUME_COLOR,
-					mix(NETHER_PLUME_EDGE_COLOR, NETHER_PLUME_CORE_COLOR, coreness),
-					NETHER_PLUME_CORE_GRADIENT);
-
-				float plumeWeight = mix(1.0,
-					mix(NETHER_PLUME_EDGE_GAIN, 1.0, coreness),
-					NETHER_PLUME_CORE_GRADIENT);
+				float height01 = NetherPlumeHeight01(worldPos.y);
+				vec3 plumeColor = NetherPlumeColor(plume, height01);
+				float plumeWeight = NetherPlumeWeight(plume);
 
 				vec3 emission = plumeColor * plumeWeight
 					* ((1.0 - exp(-NETHER_PLUME_ABSORPTION * plume)) * 0.25 * plume
