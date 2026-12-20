@@ -730,13 +730,17 @@ void main() {
 	// error at compile time rather than a subtle one at runtime.
 	vec3 mediumTransmittance = vec3(1.0);
 
-	#ifdef NETHER_PLUMES
-		// Asked once for the pixel rather than once per step. It is a uniform
-		// comparison, so it costs nothing either way, but a branch inside the loop
-		// whose answer cannot change within the pixel is the kind of thing a
-		// compiler is not always free to lift out on its own.
-		bool inNether = NetherDimension();
-	#endif
+	// Asked once for the pixel rather than once per step. It is a uniform
+	// comparison, so it costs nothing either way, but a branch inside the loop
+	// whose answer cannot change within the pixel is the kind of thing a
+	// compiler is not always free to lift out on its own.
+	// Declared unconditionally (b1050): the shared march below needs it when
+	// NETHER_PLUMES is off, and the plume branch still uses it when they are on.
+	bool inNether = NetherDimension();
+
+	// Nether air is the Nether's own air, not the water column a camera under
+	// water marches through. Underwater keeps the original path below.
+	bool netherAir = inNether && isEyeInWaterFog != 1;
 
 	for (int i = 0; i < VOLUMETRIC_FOG_STEPS; i++) {
 		// The steps are spread quadratically rather than evenly: two thirds of
@@ -1043,198 +1047,204 @@ void main() {
 		// distortion works on -1 to 1 coordinates and halves z itself, so
 		// applying the viewport transform first would scale the distortion by
 		// two and put the depth in the wrong half of the buffer.
-		vec3 shadowPos = (shadowProjection
-			* (shadowModelView * vec4(samplePos, 1.0))).xyz;
-
-		shadowPos = distort(shadowPos) * 0.5 + 0.5;
-
-		// And the answer is faded out at the edge of the map rather than cut off
-		// there, and it fades towards lit rather than towards shadowed.
-		//
-		// This is what the surface programs do, and here it is the difference
-		// between fog that sits still and fog that jumps: the map covers a box
-		// centred on the camera and travels with it, so calling everything
-		// outside it shadowed lays a hard edge across the medium where the map
-		// ends. Walking one block moves that edge one block, and the whole far
-		// half of the fog changes brightness with it. Fading towards lit leaves
-		// nothing to move, and being lit by the sun is also what is true out
-		// there.
-		//
-		// The distance is measured to the map's own border, in the map's own
-		// coordinates, rather than to the culling box the surface programs use -
-		// that one is built from shadowDistance, and this stage is not given it.
-		// It is the same border read the other way round, and it needs nothing
-		// that is not already in hand: the map spans two shadow distances corner
-		// to corner, so a fade of 0.026 of its width is about five blocks, which
-		// is the width the surface programs fade over.
-		vec2 borderDistance = min(shadowPos.xy, vec2(1.0) - shadowPos.xy);
-
-		float withinShadowMap = smoothstep(
-			0.0,
-			0.026,
-			min(borderDistance.x, borderDistance.y));
-
+		// b1050: the shadow map answers for the sun, and Nether air has no Overworld
+		// sun. Its visibility stays at 1.0 without projecting into the map, finding
+		// the border or sampling shadowtex1. Every other path runs the block below
+		// unchanged.
 		float sunVisibility = 1.0;
 
-		if (withinShadowMap > 0.0001) {
-			// FILTERED OVER THE STEP'S OWN FOOTPRINT, and that is the fix for
-			// the flicker through leaves (batch 584).
-			//
-			// The single fetch that used to stand here is a POINT SAMPLE of a
-			// high-frequency function. The shaft through a canopy is not a smooth
-			// field - it is a hard pattern of lit gaps and dark leaves, and a gap a
-			// block or two across subtends less than one shadow texel from far
-			// enough away. Point-sampling that at 48 places along a ray, where each
-			// sample's position moves with the camera, is textbook aliasing: the
-			// sample lands in a gap or on a leaf, and which one changes as the player
-			// walks, so the ray's answer swings the full way between lit and dark from
-			// one frame to the next.
-			//
-			// The resolution is what makes it visible, and the author reported
-			// exactly that: bad at a quarter of the frame, absent at full resolution.
-			// This pass marches ONE ray per fog texel, so at a quarter of the frame
-			// one ray stands for sixteen pixels and its single shadow answer is asked
-			// to represent all sixteen - but the leaf pattern varies across those
-			// sixteen at a scale the one ray cannot see, so the texel flickers as a
-			// unit. At full resolution each pixel has its own ray, the pattern is
-			// resolved across pixels rather than aliased into one, and any flicker
-			// left is sub-pixel and the frame's own temporal resolve handles it.
-			//
-			// Why the temporal denoise could not save it, which is worth knowing
-			// before trusting a filter to: the denoise drops the history in proportion
-			// to how much the colour DISAGREES, and a swing between fully lit and
-			// fully shadowed is not noise to it - it looks exactly like the fog
-			// genuinely changing, which is the case the history is supposed to be
-			// dropped for. Filtering is the only answer; averaging cannot fix a signal
-			// that is wrong in the same way every frame it is wrong.
-			//
-			// The width is the STEP'S FOOTPRINT and not a fixed softness, because
-			// that is the quantity the aliasing is against. A step of the march covers
-			// a volume, not a point - that is what stepping through a medium means -
-			// and its cross-section is (stepLength / distance) radians across. Asking
-			// the map for the average over that cross-section is therefore not a
-			// blur laid over the answer; it IS the answer the sample was always meant
-			// to stand for, and the unfiltered version was the approximation.
-			//
-			// And that is also why this does NOT change the full-resolution path,
-			// which the author could see was already right: the footprint is a
-			// property of the march, and the march is identical at both resolutions.
-			// The filter widens for the quarter-resolution case because it makes the
-			// same request of the map; it does not widen because the buffer got
-			// smaller. Nothing here reads the buffer size or the option, so the
-			// resolution bug cannot come back through this door.
-			//
-			// The width is the loop's own `stepLength`, declared above with the
-			// two ends of the step rather than recomputed here: one name for one
-			// quantity, and the two ends are what the sample's position was made
-			// from as well.
+		if (!netherAir) {
+			vec3 shadowPos = (shadowProjection
+				* (shadowModelView * vec4(samplePos, 1.0))).xyz;
 
-			// ONE WHOLE STEP, where the two earlier attempts used half of one. The
-			// sweep is what decided it: sixteen taps at 0.50 x step jitter 3.89% over
-			// frames and at 1.00 x step they jitter 1.85%, and the radius is the only
-			// thing that changed. Half a step does not span the volume the sample
-			// stands for, so the canopy's gaps fall between the taps instead of being
-			// averaged across them.
-			//
-			// `spread` here is a RADIUS and `pcfScale` applies it to a kernel whose
-			// own RMS radius is 0.783, so the taps end up spanning about one step.
-			//
-			// The distance is `samplePos`'s own length and not a fresh one: that
-			// vector is this step's centre in camera-relative space, and it is made
-			// from the same `start` and `end` the step's length is, so the two
-			// quantities in the ratio describe the same volume. Taking the distance
-			// from anywhere else - the fragment's own depth, say - would measure the
-			// footprint of a different step.
-			//
-			// Why there is a division at all, given that a shadow map for a
-			// directional light is ORTHOGRAPHIC and a length in blocks is therefore a
-			// constant number of map texels wherever it is: because the map is
-			// DISTORTED, and the distortion divides the map's coordinates by
-			// `length(pos.xy) + factor` (see /lib/distort.glsl). That gathers the map
-			// towards the player, which is a perspective-like compression of the map's
-			// own coordinates, so the width this filter has to ask for in those
-			// coordinates is the world-space width divided by the distance it is being
-			// gathered from.
-			//
-			// `shadowProjection[0][0]` is the map's own blocks-to-clip scale, which
-			// for an orthographic projection is 1 over the half-width of the box the
-			// map covers - 1/128 here, the shadow distance the pack ships.
-			//
-			// The ceiling: a ray that grazes along the layer has a long step and a
-			// short distance to it, and without a bound the taps would walk the whole
-			// map and read the shadow of somewhere else entirely. 0.02 of the map is
-			// about five blocks at these settings, which is already wider than any gap
-			// this is for.
-			float spread = min(stepLength / max(length(samplePos), 1.0)
-				* shadowProjection[0][0], 0.02);
+			shadowPos = distort(shadowPos) * 0.5 + 0.5;
 
-			// AN IRREGULAR KERNEL, SPANNING ONE WHOLE STEP, AND DELIBERATELY NOT
-			// ROTATED (batch 586). This replaces two earlier attempts, and the
-			// measurement that replaced them is the whole of the reasoning - see
-			// _chain/_team_bfog/fog_jitter_sweep.py and fog_jitter_spatial.py.
+			// And the answer is faded out at the edge of the map rather than cut off
+			// there, and it fades towards lit rather than towards shadowed.
 			//
-			// The march sums a fixed pattern of shadow answers over 48 steps, and as
-			// the camera moves every sample slides across the canopy. What the eye
-			// reads as crawling is how much that sum CHANGES from frame to frame, so
-			// that is what was measured: one fog texel's brightness over 240 frames of
-			// walking, as a percentage of its own mean.
+			// This is what the surface programs do, and here it is the difference
+			// between fog that sits still and fog that jumps: the map covers a box
+			// centred on the camera and travels with it, so calling everything
+			// outside it shadowed lays a hard edge across the medium where the map
+			// ends. Walking one block moves that edge one block, and the whole far
+			// half of the fog changes brightness with it. Fading towards lit leaves
+			// nothing to move, and being lit by the sun is also what is true out
+			// there.
 			//
-			// a single point sample (before b584)          6.93%
-			// 4 taps on a square, radius 0.50 x step        27.13%   <- b584 shipped this
-			// 16 taps, radius 1.00 x step, not rotated       1.85%
-			//
-			// SO b584 MADE THE CRAWL WORSE, by nearly four times, and that is why
-			// the author reported the artifact right after it. Four taps at half a step
-			// apart put their spacing at about the canopy's own period, which is
-			// resonance rather than filtering - the taps land in the same gaps together
-			// and miss together, and the sum swings. The sweep shows the same filter at
-			// other radii swinging between 5% and 27%, which is what aliasing against a
-			// regular pattern looks like, and it is exactly the reason a single radius
-			// was not enough to see it with.
-			//
-			// AND THE PER-FRAME ROTATION WAS PURE COST. It was added to break a
-			// static pattern, and measured, it does not: a 16-point kernel is already
-			// irregular enough that neighbouring texels do not share a pattern to
-			// break, so rotating each of them by its own hash makes neighbour-to-
-			// neighbour contrast 3.46 times WORSE and the row's spread 2.86 times
-			// worse - it manufactures the noise it was meant to remove. In time it
-			// makes every frame differ from the last, which is the definition of the
-			// artifact being fixed. It is gone.
-			//
-			// What did work is the radius and the tap count TOGETHER, and neither
-			// alone: at one whole step the kernel spans the volume the sample stands
-			// for - a step through a medium is a volume, not a point - and sixteen
-			// points fill it evenly enough that the canopy cannot resonate with them.
-			//
-			// The kernel is the same 16-point list the world's shadow filter uses.
-			// See /environment/lighting/shadowmap.glsl, which is where it is written
-			// down and where its provenance and its measured properties are. It is
-			// repeated here rather than reached by an include because that file
-			// declares `shadowtex1` and `shadowDistance` for the world's own purposes
-			// and this pass declares both itself - two declarations in one program do
-			// not compile.
-			float shadowAverage = 0.0;
+			// The distance is measured to the map's own border, in the map's own
+			// coordinates, rather than to the culling box the surface programs use -
+			// that one is built from shadowDistance, and this stage is not given it.
+			// It is the same border read the other way round, and it needs nothing
+			// that is not already in hand: the map spans two shadow distances corner
+			// to corner, so a fade of 0.026 of its width is about five blocks, which
+			// is the width the surface programs fade over.
+			vec2 borderDistance = min(shadowPos.xy, vec2(1.0) - shadowPos.xy);
 
-			// The kernel's RMS radius is 0.783, so dividing by it makes the filter as
-			// wide as `spread` says rather than about a quarter wider.
-			float pcfScale = spread / 0.783;
+			float withinShadowMap = smoothstep(
+				0.0,
+				0.026,
+				min(borderDistance.x, borderDistance.y));
 
-			for (int i = 0; i < 16; i++) {
-				vec2 pcfOffset = pcfDisk[i] * pcfScale;
+			if (withinShadowMap > 0.0001) {
+				// FILTERED OVER THE STEP'S OWN FOOTPRINT, and that is the fix for
+				// the flicker through leaves (batch 584).
+				//
+				// The single fetch that used to stand here is a POINT SAMPLE of a
+				// high-frequency function. The shaft through a canopy is not a smooth
+				// field - it is a hard pattern of lit gaps and dark leaves, and a gap a
+				// block or two across subtends less than one shadow texel from far
+				// enough away. Point-sampling that at 48 places along a ray, where each
+				// sample's position moves with the camera, is textbook aliasing: the
+				// sample lands in a gap or on a leaf, and which one changes as the player
+				// walks, so the ray's answer swings the full way between lit and dark from
+				// one frame to the next.
+				//
+				// The resolution is what makes it visible, and the author reported
+				// exactly that: bad at a quarter of the frame, absent at full resolution.
+				// This pass marches ONE ray per fog texel, so at a quarter of the frame
+				// one ray stands for sixteen pixels and its single shadow answer is asked
+				// to represent all sixteen - but the leaf pattern varies across those
+				// sixteen at a scale the one ray cannot see, so the texel flickers as a
+				// unit. At full resolution each pixel has its own ray, the pattern is
+				// resolved across pixels rather than aliased into one, and any flicker
+				// left is sub-pixel and the frame's own temporal resolve handles it.
+				//
+				// Why the temporal denoise could not save it, which is worth knowing
+				// before trusting a filter to: the denoise drops the history in proportion
+				// to how much the colour DISAGREES, and a swing between fully lit and
+				// fully shadowed is not noise to it - it looks exactly like the fog
+				// genuinely changing, which is the case the history is supposed to be
+				// dropped for. Filtering is the only answer; averaging cannot fix a signal
+				// that is wrong in the same way every frame it is wrong.
+				//
+				// The width is the STEP'S FOOTPRINT and not a fixed softness, because
+				// that is the quantity the aliasing is against. A step of the march covers
+				// a volume, not a point - that is what stepping through a medium means -
+				// and its cross-section is (stepLength / distance) radians across. Asking
+				// the map for the average over that cross-section is therefore not a
+				// blur laid over the answer; it IS the answer the sample was always meant
+				// to stand for, and the unfiltered version was the approximation.
+				//
+				// And that is also why this does NOT change the full-resolution path,
+				// which the author could see was already right: the footprint is a
+				// property of the march, and the march is identical at both resolutions.
+				// The filter widens for the quarter-resolution case because it makes the
+				// same request of the map; it does not widen because the buffer got
+				// smaller. Nothing here reads the buffer size or the option, so the
+				// resolution bug cannot come back through this door.
+				//
+				// The width is the loop's own `stepLength`, declared above with the
+				// two ends of the step rather than recomputed here: one name for one
+				// quantity, and the two ends are what the sample's position was made
+				// from as well.
 
-				// texture() on a shadow sampler compares the third component against
-				// what the map holds there and returns the result, with the hardware
-				// doing the filtering.
-				shadowAverage += texture(shadowtex1,
-					vec3(shadowPos.xy + pcfOffset, shadowPos.z));
+				// ONE WHOLE STEP, where the two earlier attempts used half of one. The
+				// sweep is what decided it: sixteen taps at 0.50 x step jitter 3.89% over
+				// frames and at 1.00 x step they jitter 1.85%, and the radius is the only
+				// thing that changed. Half a step does not span the volume the sample
+				// stands for, so the canopy's gaps fall between the taps instead of being
+				// averaged across them.
+				//
+				// `spread` here is a RADIUS and `pcfScale` applies it to a kernel whose
+				// own RMS radius is 0.783, so the taps end up spanning about one step.
+				//
+				// The distance is `samplePos`'s own length and not a fresh one: that
+				// vector is this step's centre in camera-relative space, and it is made
+				// from the same `start` and `end` the step's length is, so the two
+				// quantities in the ratio describe the same volume. Taking the distance
+				// from anywhere else - the fragment's own depth, say - would measure the
+				// footprint of a different step.
+				//
+				// Why there is a division at all, given that a shadow map for a
+				// directional light is ORTHOGRAPHIC and a length in blocks is therefore a
+				// constant number of map texels wherever it is: because the map is
+				// DISTORTED, and the distortion divides the map's coordinates by
+				// `length(pos.xy) + factor` (see /lib/distort.glsl). That gathers the map
+				// towards the player, which is a perspective-like compression of the map's
+				// own coordinates, so the width this filter has to ask for in those
+				// coordinates is the world-space width divided by the distance it is being
+				// gathered from.
+				//
+				// `shadowProjection[0][0]` is the map's own blocks-to-clip scale, which
+				// for an orthographic projection is 1 over the half-width of the box the
+				// map covers - 1/128 here, the shadow distance the pack ships.
+				//
+				// The ceiling: a ray that grazes along the layer has a long step and a
+				// short distance to it, and without a bound the taps would walk the whole
+				// map and read the shadow of somewhere else entirely. 0.02 of the map is
+				// about five blocks at these settings, which is already wider than any gap
+				// this is for.
+				float spread = min(stepLength / max(length(samplePos), 1.0)
+					* shadowProjection[0][0], 0.02);
+
+				// AN IRREGULAR KERNEL, SPANNING ONE WHOLE STEP, AND DELIBERATELY NOT
+				// ROTATED (batch 586). This replaces two earlier attempts, and the
+				// measurement that replaced them is the whole of the reasoning - see
+				// _chain/_team_bfog/fog_jitter_sweep.py and fog_jitter_spatial.py.
+				//
+				// The march sums a fixed pattern of shadow answers over 48 steps, and as
+				// the camera moves every sample slides across the canopy. What the eye
+				// reads as crawling is how much that sum CHANGES from frame to frame, so
+				// that is what was measured: one fog texel's brightness over 240 frames of
+				// walking, as a percentage of its own mean.
+				//
+				// a single point sample (before b584)          6.93%
+				// 4 taps on a square, radius 0.50 x step        27.13%   <- b584 shipped this
+				// 16 taps, radius 1.00 x step, not rotated       1.85%
+				//
+				// SO b584 MADE THE CRAWL WORSE, by nearly four times, and that is why
+				// the author reported the artifact right after it. Four taps at half a step
+				// apart put their spacing at about the canopy's own period, which is
+				// resonance rather than filtering - the taps land in the same gaps together
+				// and miss together, and the sum swings. The sweep shows the same filter at
+				// other radii swinging between 5% and 27%, which is what aliasing against a
+				// regular pattern looks like, and it is exactly the reason a single radius
+				// was not enough to see it with.
+				//
+				// AND THE PER-FRAME ROTATION WAS PURE COST. It was added to break a
+				// static pattern, and measured, it does not: a 16-point kernel is already
+				// irregular enough that neighbouring texels do not share a pattern to
+				// break, so rotating each of them by its own hash makes neighbour-to-
+				// neighbour contrast 3.46 times WORSE and the row's spread 2.86 times
+				// worse - it manufactures the noise it was meant to remove. In time it
+				// makes every frame differ from the last, which is the definition of the
+				// artifact being fixed. It is gone.
+				//
+				// What did work is the radius and the tap count TOGETHER, and neither
+				// alone: at one whole step the kernel spans the volume the sample stands
+				// for - a step through a medium is a volume, not a point - and sixteen
+				// points fill it evenly enough that the canopy cannot resonate with them.
+				//
+				// The kernel is the same 16-point list the world's shadow filter uses.
+				// See /environment/lighting/shadowmap.glsl, which is where it is written
+				// down and where its provenance and its measured properties are. It is
+				// repeated here rather than reached by an include because that file
+				// declares `shadowtex1` and `shadowDistance` for the world's own purposes
+				// and this pass declares both itself - two declarations in one program do
+				// not compile.
+				float shadowAverage = 0.0;
+
+				// The kernel's RMS radius is 0.783, so dividing by it makes the filter as
+				// wide as `spread` says rather than about a quarter wider.
+				float pcfScale = spread / 0.783;
+
+				for (int i = 0; i < 16; i++) {
+					vec2 pcfOffset = pcfDisk[i] * pcfScale;
+
+					// texture() on a shadow sampler compares the third component against
+					// what the map holds there and returns the result, with the hardware
+					// doing the filtering.
+					shadowAverage += texture(shadowtex1,
+						vec3(shadowPos.xy + pcfOffset, shadowPos.z));
+				}
+
+				shadowAverage /= 16.0;
+
+				sunVisibility = mix(
+					1.0,
+					shadowAverage,
+					withinShadowMap);
 			}
-
-			shadowAverage /= 16.0;
-
-			sunVisibility = mix(
-				1.0,
-				shadowAverage,
-				withinShadowMap);
 		}
 
 		// The light this step of the medium sends towards the eye: what the
@@ -1272,8 +1282,13 @@ void main() {
 		// directional, which is the one thing it is not. Bliss separates them the
 		// same way: its `shadows*sunPhase` multiplies the light term and its
 		// `AmbientColor` is added outside the angle entirely.
-		vec3 stepLight = fogAmbientColor * 0.5
-			+ mediumColor * (sunVisibility * lightPhase);
+		// b1050: Nether air gets its own fixed colour and nothing from the
+		// Overworld's sun, ambient or shadow answer. Every other path keeps the
+		// original two-term expression below unchanged.
+		vec3 stepLight = netherAir
+			? NETHER_FOG_LIGHT
+			: (fogAmbientColor * 0.5
+				+ mediumColor * (sunVisibility * lightPhase));
 
 		// HOW MUCH OF THIS STEP'S LIGHT ACTUALLY REACHES THE EYE (batch 599).
 		//

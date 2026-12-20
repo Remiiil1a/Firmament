@@ -580,6 +580,13 @@ const vec3 RAIN_MIST_SCALE = vec3(12.0, 5.0, 12.0);
 // density and so followed the Overworld's clock in a dimension with no day.
 #define FOG_DENSITY_NETHER 0.004 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 
+// The light Nether air is lit by in the shared march, when the Nether's own
+// plume branch has not taken the step. An internal constant, not an option:
+// no menu entry, no lang key. It is fixed in time and space and takes nothing
+// from the Overworld's sun, ambient or shadow map; the warm, dim neutral
+// vec3(0.30, 0.14, 0.10) is the starting value for that light (b1050).
+const vec3 NETHER_FOG_LIGHT = vec3(0.30, 0.14, 0.10);
+
 // How far up, in blocks, the fog has thinned to about a third of its density at
 // the bottom. Larger values make a deeper layer that reaches higher.
 //
@@ -782,7 +789,7 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // It multiplies both halves of a column's effect in
 // program/post/volumetric_fog.fsh: the emission and the absorbance charged per
 // block. It is never read by NetherPlumeDensity, so it does not change the
-// baked field or the DEBUG_PLUME_DENSITY view.
+// baked field or the DEBUG_PLUME_LUT view.
 #define NETHER_PLUME_DENSITY 1.0 // [0.0 0.5 1.0 1.5 2.0 3.0 4.0 6.0]
 
 // How much the plumes hide what is behind them, per block of column crossed.
@@ -1295,8 +1302,8 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 	// marker makes a second guarded declaration anywhere harmless, and Voxy's
 	// EXTERNALLY_DEFINED_UNIFORMS build never sees it. This is frameTimeCounter
 	// in seconds, not the integer frameCounter the raw pass uses for its dither.
-	// The final pass reads it through NetherPlumeDensity for both debug views
-	// that call the function: DEBUG_PLUME_DENSITY and DEBUG_PLUME_LUT.
+	// The final pass reads it through NetherPlumeDensity for the debug view
+	// that calls the function: DEBUG_PLUME_LUT.
 	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(FRAME_TIME_COUNTER_DECLARED)
 		#define FRAME_TIME_COUNTER_DECLARED
 		uniform float frameTimeCounter;
@@ -1327,7 +1334,7 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 	// cameraPosition - the pass that includes it does. It is the only runtime
 	// multiplier on the field at this stage; the march's emission and extinction
 	// dials are applied by the caller. The plumes are drawn by both the raw march
-	// and the final pass's DEBUG_PLUME_DENSITY and DEBUG_PLUME_LUT views through
+	// and the final pass's DEBUG_PLUME_LUT view through
 	// this one function.
 	float NetherPlumeDensity(vec3 worldPosition, float clearArea) {
 		#if defined(EXTERNALLY_DEFINED_UNIFORMS)

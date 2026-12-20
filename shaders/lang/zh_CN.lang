@@ -764,7 +764,7 @@ value.SURFACE_COLORS.NONE = 关闭（纯白世界）
 value.SURFACE_COLORS.VERTEX_COLOR = 顶点色（保留植被颜色）
 value.SURFACE_COLORS.WORLD_POSITION = 世界位置
 value.SURFACE_COLORS.WORLD_NORMAL = 世界正常
-option.PBR_DEBUG = 材质调试视图 [build 1049]
+option.PBR_DEBUG = 材质调试视图 [build 1050]
 option.PBR_DEBUG.comment = 用材质通道的可视化替换画面；均匀的灰或白说明资源包对该方块没有这项数据。
 value.PBR_DEBUG.PBR_DEBUG_NONE = 关闭
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = 高度通道
@@ -802,7 +802,6 @@ value.DEBUG.DEBUG_GODRAYS_NOISY = 噪点体积光调试
 value.DEBUG.DEBUG_GODRAYS_SMOOTH = 平滑体积光调试
 value.DEBUG.DEBUG_SKYLIGHT = 天光可视化调试
 value.DEBUG.DEBUG_DEPTH = 深度缓冲调试（远处有没有深度）
-value.DEBUG.DEBUG_PLUME_DENSITY = 烟柱密度（下界自己的场）
 value.DEBUG.DEBUG_WATERFLAG = 水标记（红=水，绿=天光，蓝=天空）
 value.DEBUG.DEBUG_WATERSOURCE = 水折射到的东西
 value.DEBUG.DEBUG_WAVEINFO = 波浪模拟状态

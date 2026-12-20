@@ -65,8 +65,7 @@ const int colortex0Format = R11F_G11F_B10F;
 	uniform float viewHeight;
 #endif
 
-// The medium's settings, for the DEBUG_PLUME_DENSITY and DEBUG_PLUME_LUT views
-// below.
+// The medium's settings, for the DEBUG_PLUME_LUT view below.
 //
 // Included HERE, unconditionally, rather than only inside the branch that
 // reaches for it - and the difference cost a build (batch 577):
@@ -232,7 +231,7 @@ uniform sampler2D colortex1;
 #define DEBUG_GODRAYS_UPSAMPLED 3
 #define DEBUG_SKYLIGHT 4
 #define DEBUG_DEPTH 5
-#define DEBUG_PLUME_DENSITY 6
+// 6 is deliberately left unused: it was the retired plume-density view.
 
 // Two views for the water question of batch 680: what the buffers hold where a
 // hand, a held item or the player's own model looks see-through under water.
@@ -276,8 +275,7 @@ uniform sampler2D colortex1;
 #define DEBUG_MATERIAL 11
 
 // The baked plume field drawn as an atlas of its own slices (batch 1049), after
-// the LUT view Bliss Shader draws for its volume. The DEBUG_PLUME_DENSITY view
-// below reads the field where the camera looks; this view shows the field
+// the LUT view Bliss Shader draws for its volume. This view shows the field
 // itself, directly, coloured with the same warm orange/red ramp the emission
 // uses.
 //
@@ -325,8 +323,12 @@ uniform sampler2D colortex1;
 // Appended rather than inserted, as with DEBUG_MATERIAL above: the numbers are
 // baked into saved settings.
 #define DEBUG_PLUME_LUT 12
-#define DEBUG DEBUG_NONE // Debugging [DEBUG_NONE DEBUG_GODRAYS_NOISY DEBUG_GODRAYS_SMOOTH DEBUG_GODRAYS_UPSAMPLED DEBUG_SKYLIGHT DEBUG_DEPTH DEBUG_PLUME_DENSITY DEBUG_WATERFLAG DEBUG_WATERSOURCE DEBUG_WAVEINFO DEBUG_WAVEFIELD DEBUG_MATERIAL DEBUG_PLUME_LUT]
+#define DEBUG DEBUG_NONE // Debugging [DEBUG_NONE DEBUG_GODRAYS_NOISY DEBUG_GODRAYS_SMOOTH DEBUG_GODRAYS_UPSAMPLED DEBUG_SKYLIGHT DEBUG_DEPTH DEBUG_WATERFLAG DEBUG_WATERSOURCE DEBUG_WAVEINFO DEBUG_WAVEFIELD DEBUG_MATERIAL DEBUG_PLUME_LUT]
 
+// colortex0 is the scene texture: the ordinary frame, CasTap and MotionBlur all
+// read it. Declaring it only in the debug chain's #else left it undeclared for
+// every other DEBUG value whenever MOTION_BLUR was off (b1050). Declared here
+// unconditionally; SCENE_TEXTURE_DECLARED lets motion_blur.glsl skip its copy.
 #if DEBUG == DEBUG_GODRAYS_NOISY || DEBUG == DEBUG_GODRAYS_SMOOTH || DEBUG == DEBUG_GODRAYS_UPSAMPLED
 	// The three views that read the fog buffer. Until batch 581 this was two
 	// branches, because the third of them showed the depth-gated upscale's output
@@ -349,27 +351,9 @@ uniform sampler2D colortex1;
 	#endif
 #elif DEBUG == DEBUG_SKYLIGHT
 	uniform sampler2D colortex5;
-#elif DEBUG == DEBUG_PLUME_DENSITY
-	// The density view below asks the Nether's own field for itself, and the file
-	// that owns that field - /environment/effects/volumetric_fog.glsl - is now
-	// included unconditionally at the top of this program, for the BLOOMY_FOG
-	// multiplier the bloom needs. It is therefore already in scope here. The
-	// DEBUG_PLUME_LUT view beside it in the chain takes the #else arm and needs
-	// no buffer of its own; it reads the same field.
-	//
-	// It used to be included at this point instead, and that is what broke a
-	// build: everything defined in it was visible to this view and to nothing else,
-	// so every ordinary setting compiled with BLOOMY_FOG as an undefined name. See
-	// the note on the include at the top.
-	//
-	// And it is NOT included again here. Two includes of one file would be two
-	// copies of every declaration in it, which is a redefinition rather than a
-	// waste - the file has no include guard of its own, and giving it one would be
-	// a change to a file four other programs take.
-#else
-	#define SCENE_TEXTURE_DECLARED
-	uniform sampler2D colortex0;
 #endif
+#define SCENE_TEXTURE_DECLARED
+uniform sampler2D colortex0;
 
 #include "/environment/tonemap_settings.glsl"
 
@@ -680,78 +664,6 @@ void main() {
 		finalColor = texture(colortex1, screenCoord).rgb;
 	#elif DEBUG == DEBUG_SKYLIGHT
 		finalColor = vec3(texture(colortex5, screenCoord).r);
-	#elif DEBUG == DEBUG_PLUME_DENSITY
-		// The Nether's plume density itself: the field the columns are made of,
-		// with no light on it and nothing else in the frame. It is the one question
-		// the picture cannot answer - whether the columns are not there at all, or
-		// are there and not visible - and it is what batch 527 was diagnosed with.
-		//
-		// Read at the world position this pixel shows, so the field is seen where
-		// the picture sees it and nowhere else, and through the same bubble around
-		// the eye that the march holds the smoke off with - which is why the first
-		// blocks in front of the camera come out black in the Nether. A pixel with
-		// nothing drawn in it (a depth of exactly 1.0) is left black as well, which
-		// reads the same as no smoke; in the Nether the roof is bedrock and there
-		// is no such pixel, but a camera looking into the void would have one.
-		//
-		// Black is no smoke and the plume's own colour is a density of one, the
-		// top of the range NetherPlumeDensity can return (RGBA8 phase densities in
-		// [0,1], times clearArea clamped to [0,1]). The ramp is linear, and it
-		// is written without the tonemap like every other view in this pass, so it
-		// is a measurement of the density rather than a picture of the plumes: a
-		// column that is visible here and not in the frame is a shading problem,
-		// and a column that is not here at all is a density problem.
-		//
-		// The field it reads is the baked B1 four-phase volume, sampled through
-		// the same NetherPlumeDensity the raw march calls: the same loop position
-		// from frameTimeCounter and NETHER_PLUME_CHURN, the same fixed per-column
-		// stagger from NETHER_PLUME_CHURN_OFFSET, and the same clearArea bubble
-		// around the eye.
-		//
-		// The colour it draws that measurement in is the plume's own warm orange
-		// base colour NETHER_PLUME_COLOR, and NETHER_PLUME_CORE_GRADIENT does not
-		// move it: that option scales the emission after the field is read, between
-		// the deep red edge and the bright orange core. A column that is bright here
-		// and dim in the frame can therefore be the gradient as easily as the
-		// brightness - set the gradient to 0.0 to take the ramp out of the question
-		// before blaming anything else. For the field's own colours, layered by that
-		// gradient, see DEBUG_PLUME_LUT below.
-		//
-		// The whole of what this reads is conditional on the plumes being on, and
-		// the option that switches them off is the one that removes the function
-		// below from the same file this view includes - so the branch is not
-		// decoration. With the plumes off there is no field to look at, and black is
-		// the honest answer; a view that fails to compile because the effect it is
-		// there to diagnose has been switched off would be worse than useless, and
-		// it is the first thing a reader would try.
-		#ifdef NETHER_PLUMES
-			float plumeDepth = texelFetch(depthtex0, ivec2(gl_FragCoord.xy), 0).r;
-
-			vec4 plumeViewH = gbufferProjectionInverse
-				* vec4(screenCoord * 2.0 - 1.0, plumeDepth * 2.0 - 1.0, 1.0);
-			vec3 plumeViewPos = plumeViewH.xyz / plumeViewH.w;
-
-			// The bubble, worked out the way the march works it out: what this reads
-			// is then what the march reads at this surface rather than the raw field.
-			float plumeClear = clamp(
-				length(plumeViewPos) / NETHER_PLUME_CLEAR, 0.0, 1.0);
-
-			// The 3x3 needs the inverse's fourth column beside it (batch 598):
-			// `plumeViewPos` is measured from the eye the world was DRAWN from, and
-			// view bobbing puts that eye away from `cameraPosition`, so without this
-			// term this view reads the field at a point displaced by the bob - it
-			// would jump with the player's step while the plume it is debugging does
-			// not. The march places its samples the same way; see the note there.
-			vec3 plumeWorldPos = cameraPosition + gbufferModelViewInverse[3].xyz
-				+ mat3(gbufferModelViewInverse) * plumeViewPos;
-
-			finalColor = plumeDepth >= 1.0
-				? vec3(0.0)
-				: NETHER_PLUME_COLOR * clamp(
-					NetherPlumeDensity(plumeWorldPos, plumeClear), 0.0, 1.0);
-		#else
-			finalColor = vec3(0.0);
-		#endif
 	#elif DEBUG == DEBUG_PLUME_LUT
 		// The baked plume field as a 2x2 atlas of slices: top-left the vertical
 		// X-Y slice at Z texel 16 (33.0 blocks), top-right the same at Z texel 48
