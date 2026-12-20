@@ -760,8 +760,9 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // This pass writes the light the medium scatters towards the eye, and the
 // plumes carry their own transmittance in the fourth channel of this pass's
 // buffer - see where absorbance is worked out in program/post/volumetric_fog.fsh.
-// The plume glow is neutral warm grey smoke, not the earlier orange; the ceiling
-// layer and the biome-tinted haze keep their own colours.
+// The plume glow is warm layered smoke: a warm orange base, a bright orange core
+// and a deep red edge, layered by coreness through NETHER_PLUME_CORE_GRADIENT.
+// The ceiling layer and the biome-tinted haze keep their own colours.
 //
 // One switch covers all three of the Nether's media, and this key names only
 // the first of them: the ceiling smoke and the thin haze sit inside the same
@@ -798,16 +799,18 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 //
 // It is light only. coreness = smoothstep(0.0, NETHER_PLUME_CORE_DENSITY, plume)
 // is 0 at the thin edge of a column and 1 from the core density upwards; the
-// option weights the colour mix between the lighter edge grey and the darker
-// core grey, and the brightness weight between NETHER_PLUME_EDGE_GAIN and 1.0.
-// The density it is read from is whatever NetherPlumeDensity returned.
+// option weights the colour mix between the deep red edge and the bright orange
+// core, and the brightness weight between NETHER_PLUME_EDGE_GAIN and 1.0; the
+// density it is read from is whatever NetherPlumeDensity returned. With the
+// gradient above zero this is how the warm palette is layered: thin smoke leans
+// to the deep red edge and dense cores to the bright orange core.
 //
-// 0.0 is the null case and exact: the colour is NETHER_PLUME_COLOR and the
-// weight is 1.0. 0.6 is what ships; 1.0 is the whole ramp, where the edge keeps
-// NETHER_PLUME_EDGE_GAIN of its light and a core is the core colour and full
-// weight. It never puts more light anywhere: the weight is one at coreness one
-// and falls from there. What a viewer asking for more overall brightness wants
-// is NETHER_PLUME_OPTICAL.
+// 0.0 is the null case and exact: the colour is the warm orange base
+// NETHER_PLUME_COLOR and the weight is 1.0. 0.6 is what ships; 1.0 is the whole
+// ramp, where the edge keeps NETHER_PLUME_EDGE_GAIN of its light and a core is
+// the bright orange core colour and full weight. It never puts more light
+// anywhere: the weight is one at coreness one and falls from there. What a
+// viewer asking for more overall brightness wants is NETHER_PLUME_OPTICAL.
 #define NETHER_PLUME_CORE_GRADIENT 0.6 // [0.0 0.2 0.4 0.6 0.8 1.0]
 
 // How much smoke gathers under the ceiling: the amount of the flat layer, against
@@ -843,12 +846,14 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 //
 // The clock is the game's frameTimeCounter in seconds, not the pack's wind. At
 // 1.0 the phase position advances through p0->p1->p2->p3->p0 once every
-// NETHER_PLUME_LOOP_SECONDS = 4 seconds; 0.5 is half that speed and 3.0 is
-// three times faster. 0.0 holds the loop still at phase 0, except that
-// NETHER_PLUME_CHURN_OFFSET below still gives each column its fixed point on
-// the loop. The baked field itself evolves between its phases; nothing is panned
-// and no erosion is recomputed here, so this is not a wind or erosion speed.
-#define NETHER_PLUME_CHURN 1.0 // [0.0 0.5 1.0 1.5 2.0 3.0]
+// NETHER_PLUME_LOOP_SECONDS = 4 seconds. The default 0.5 is half that speed:
+// one full loop in 8 seconds; 1.5 and 2.0 are faster, 3.0 is three times the
+// 1.0 speed. 0.0 stops the clock: each column holds still at its own fixed
+// phase offset from NETHER_PLUME_CHURN_OFFSET below, which is phase 0 for every
+// column when that offset is 0. The baked field itself evolves between its
+// phases; nothing is panned and no erosion is recomputed here, so this is not a
+// wind or erosion speed.
+#define NETHER_PLUME_CHURN 0.5 // [0.0 0.5 1.0 1.5 2.0 3.0]
 
 // How far neighbouring columns are staggered around the same loop: a fixed
 // per-column phase offset.
@@ -879,17 +884,19 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // The brightness is the density times (1 - exp(-NETHER_PLUME_ABSORPTION *
 // density)) * 0.25 * density, as program/post/volumetric_fog.fsh writes it:
 // the curve climbs with density, so a core is brighter than the thin edge. The
-// plume colours are three neutral warm greys in linear RGB - a base grey, a
-// darker core grey and a lighter edge grey - not the earlier lava orange.
-// Constants rather than options: this pack has no colour picker, and what is
-// exposed is how far the ramp is pulled (NETHER_PLUME_CORE_GRADIENT).
+// plume colours are a warm layered palette in linear RGB - a warm orange base
+// (NETHER_PLUME_COLOR), a bright orange core (NETHER_PLUME_CORE_COLOR) and a
+// deep red edge (NETHER_PLUME_EDGE_COLOR) - layered by coreness through
+// NETHER_PLUME_CORE_GRADIENT below. Constants rather than options: this pack
+// has no colour picker, and what is exposed is how far the ramp is pulled
+// (NETHER_PLUME_CORE_GRADIENT).
 //
-// The three are: NETHER_PLUME_COLOR, the colour of the whole column at gradient
-// 0.0 and 40% of a core's mix at the shipped 0.6; NETHER_PLUME_CORE_COLOR, the
-// darker end for a column's middle; and NETHER_PLUME_EDGE_COLOR, the lighter
-// end for its rim. NETHER_PLUME_ABSORPTION and NETHER_PLUME_EXPONENT beside them
-// are fixed curve constants, not options.
-const vec3 NETHER_PLUME_COLOR = vec3(0.43, 0.42, 0.41);
+// The three are: NETHER_PLUME_COLOR, the warm orange base colour of the whole
+// column at gradient 0.0 and 40% of a core's mix at the shipped 0.6;
+// NETHER_PLUME_CORE_COLOR, the bright orange end for a column's middle; and
+// NETHER_PLUME_EDGE_COLOR, the deep red end for its rim. NETHER_PLUME_ABSORPTION
+// and NETHER_PLUME_EXPONENT beside them are fixed curve constants, not options.
+const vec3 NETHER_PLUME_COLOR = vec3(0.58, 0.32, 0.18);
 const float NETHER_PLUME_ABSORPTION = 2.0;
 
 // The fixed exponent that weights the plume's own glow by the absorbance the
@@ -902,13 +909,13 @@ const float NETHER_PLUME_ABSORPTION = 2.0;
 // no such weighting.
 const float NETHER_PLUME_EXPONENT = 2.0;
 
-// The darker core grey and the lighter edge grey the core-to-edge gradient
+// The bright orange core and the deep red edge the core-to-edge gradient
 // ramps between, and the share of its light the thinnest edge keeps at full
 // strength. NETHER_PLUME_CORE_DENSITY = 0.5 is the density from which coreness
 // reaches one; NETHER_PLUME_EDGE_GAIN = 0.35 is the edge's weight at gradient
 // 1.0. All four are internal constants, not options.
-const vec3 NETHER_PLUME_CORE_COLOR = vec3(0.32, 0.32, 0.32);
-const vec3 NETHER_PLUME_EDGE_COLOR = vec3(0.64, 0.63, 0.61);
+const vec3 NETHER_PLUME_CORE_COLOR = vec3(0.92, 0.48, 0.18);
+const vec3 NETHER_PLUME_EDGE_COLOR = vec3(0.26, 0.12, 0.10);
 const float NETHER_PLUME_CORE_DENSITY = 0.5;
 const float NETHER_PLUME_EDGE_GAIN = 0.35;
 
@@ -923,9 +930,10 @@ const float NETHER_PLUME_EDGE_GAIN = 0.35;
 // The emission per block is (1 - exp(-NETHER_PLUME_ABSORPTION * plume)) * 0.25
 // * plume * NETHER_PLUME_OPTICAL * NETHER_PLUME_DENSITY, times the colour and
 // gradient weight and pow(absorbance, NETHER_PLUME_EXPONENT), then absorbance
-// again on the scatter. The default 0.32 is unchanged. The colours are now
-// 0.32-0.64 grey rather than red 1.0, so with the baked field's lower mean the
-// same default can read dimmer in game than the old orange columns did.
+// again on the scatter. The default 0.32 is unchanged. The colours are the
+// warm palette above - a warm orange base, a bright orange core and a deep red
+// edge, layered by coreness through NETHER_PLUME_CORE_GRADIENT - and only this
+// default scales their light.
 #define NETHER_PLUME_OPTICAL 0.32 // [0.04 0.08 0.12 0.16 0.24 0.32 0.40 0.48 0.64 0.80]
 
 // And the same for the smoke under the ceiling. It is a flat layer rather than
@@ -1287,6 +1295,8 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 	// marker makes a second guarded declaration anywhere harmless, and Voxy's
 	// EXTERNALLY_DEFINED_UNIFORMS build never sees it. This is frameTimeCounter
 	// in seconds, not the integer frameCounter the raw pass uses for its dither.
+	// The final pass reads it through NetherPlumeDensity for both debug views
+	// that call the function: DEBUG_PLUME_DENSITY and DEBUG_PLUME_LUT.
 	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(FRAME_TIME_COUNTER_DECLARED)
 		#define FRAME_TIME_COUNTER_DECLARED
 		uniform float frameTimeCounter;
@@ -1317,7 +1327,8 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 	// cameraPosition - the pass that includes it does. It is the only runtime
 	// multiplier on the field at this stage; the march's emission and extinction
 	// dials are applied by the caller. The plumes are drawn by both the raw march
-	// and the final pass's DEBUG_PLUME_DENSITY view through this one function.
+	// and the final pass's DEBUG_PLUME_DENSITY and DEBUG_PLUME_LUT views through
+	// this one function.
 	float NetherPlumeDensity(vec3 worldPosition, float clearArea) {
 		#if defined(EXTERNALLY_DEFINED_UNIFORMS)
 		// Voxy cannot bind a custom texture. Its build returns no plume here and
@@ -1352,7 +1363,8 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 		// The loop position: frameTimeCounter in seconds times the CHURN speed
 		// multiplier over the loop length. CHURN 1.0 advances one phase per
 		// second, a full p0->p1->p2->p3->p0 loop in NETHER_PLUME_LOOP_SECONDS
-		// (4 s); CHURN 0.0 holds the clock still.
+		// (4 s); the shipped 0.5 takes 8 s per loop, and CHURN 0.0 holds the
+		// clock still.
 		float loopPosition = frameTimeCounter
 			* (NETHER_PLUME_CHURN / NETHER_PLUME_LOOP_SECONDS);
 

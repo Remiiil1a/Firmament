@@ -65,7 +65,8 @@ const int colortex0Format = R11F_G11F_B10F;
 	uniform float viewHeight;
 #endif
 
-// The medium's settings, for the DEBUG_PLUME_DENSITY view below.
+// The medium's settings, for the DEBUG_PLUME_DENSITY and DEBUG_PLUME_LUT views
+// below.
 //
 // Included HERE, unconditionally, rather than only inside the branch that
 // reaches for it - and the difference cost a build (batch 577):
@@ -273,7 +274,58 @@ uniform sampler2D colortex1;
 // Appended at the end rather than inserted, because the numbers are baked into save
 // files - see the note on the duplicated godrays view below.
 #define DEBUG_MATERIAL 11
-#define DEBUG DEBUG_NONE // Debugging [DEBUG_NONE DEBUG_GODRAYS_NOISY DEBUG_GODRAYS_SMOOTH DEBUG_GODRAYS_UPSAMPLED DEBUG_SKYLIGHT DEBUG_DEPTH DEBUG_PLUME_DENSITY DEBUG_WATERFLAG DEBUG_WATERSOURCE DEBUG_WAVEINFO DEBUG_WAVEFIELD DEBUG_MATERIAL]
+
+// The baked plume field drawn as an atlas of its own slices (batch 1049), after
+// the LUT view Bliss Shader draws for its volume. The DEBUG_PLUME_DENSITY view
+// below reads the field where the camera looks; this view shows the field
+// itself, directly, coloured with the same warm orange/red ramp the emission
+// uses.
+//
+// The frame is a full-screen 2x2 atlas. screenCoord runs 0..1 with y = 0 at
+// the bottom, so floor(screenCoord * 2.0) gives the cell and fract() the local
+// position inside it:
+//
+//   top-left      vertical   X-Y slice at Z texel 16: Z = 33.0 blocks
+//   top-right     vertical   X-Y slice at Z texel 48: Z = 97.0 blocks
+//   bottom-left   horizontal X-Z slice at Y texel 32: Y = 66.53125 blocks
+//   bottom-right  horizontal X-Z slice at Y texel 48: Y = 83.53125 blocks
+//
+// TILE_XZ is NETHER_PLUME_TILE_XZ (128 blocks) and LAYER is NETHER_PLUME_TOP -
+// NETHER_PLUME_BASE (68 blocks), with 64 texels along each axis of the baked
+// volume. X and Z span one horizontal repeat, and Y spans the full baked height
+// range, so each cell shows the whole tile in one slice and the four cells show
+// it vertically at two depths (texels 16 and 48) and horizontally at two
+// heights (texels 32 and 48 of the 68-block layer).
+//
+// The fixed axis of each slice sits on a texel CENTRE, not on a texel boundary:
+// Z = (k + 0.5) * TILE_XZ / 64 gives 16.5 * 2 = 33.0 and 48.5 * 2 = 97.0, and
+// Y = BASE + (k + 0.5) * LAYER / 64 gives 32 + 32.5 * 68 / 64 = 66.53125 and
+// 32 + 48.5 * 68 / 64 = 83.53125. A boundary value such as Z = 0.25 * TILE_XZ =
+// 32 or Y = 66 maps to uvw 0.25 or 0.5 exactly and the sampler would blend the
+// two layers on either side of it; the centres make every pixel of the cell
+// read the one slice it names.
+//
+// Every sample goes through NetherPlumeDensity(worldPos, 1.0): the same runtime
+// phase blend as the raw march, from frameTimeCounter and NETHER_PLUME_CHURN
+// over NETHER_PLUME_LOOP_SECONDS, with the same fixed per-column stagger from
+// NETHER_PLUME_CHURN_OFFSET, so the atlas evolves like the plumes in the frame.
+// clearArea is 1.0, which takes the camera bubble out: this view is not placed
+// in the world and should show the whole baked field, not what is near the eye.
+//
+// The colour is the emission's own ramp. coreness = smoothstep(0.0,
+// NETHER_PLUME_CORE_DENSITY, density); the colour mixes from the warm orange
+// base NETHER_PLUME_COLOR towards the mix of the deep red edge
+// NETHER_PLUME_EDGE_COLOR and the bright orange core NETHER_PLUME_CORE_COLOR,
+// and the brightness weight from 1.0 towards NETHER_PLUME_EDGE_GAIN..1.0, both
+// by NETHER_PLUME_CORE_GRADIENT; the product is multiplied by the clamped
+// density. That is the layering the warm palette gets: thin smoke leans to the
+// deep red edge, dense cores to the bright orange core. Black is no smoke.
+// There is no tonemap, as in every other debug view of this pass.
+//
+// Appended rather than inserted, as with DEBUG_MATERIAL above: the numbers are
+// baked into saved settings.
+#define DEBUG_PLUME_LUT 12
+#define DEBUG DEBUG_NONE // Debugging [DEBUG_NONE DEBUG_GODRAYS_NOISY DEBUG_GODRAYS_SMOOTH DEBUG_GODRAYS_UPSAMPLED DEBUG_SKYLIGHT DEBUG_DEPTH DEBUG_PLUME_DENSITY DEBUG_WATERFLAG DEBUG_WATERSOURCE DEBUG_WAVEINFO DEBUG_WAVEFIELD DEBUG_MATERIAL DEBUG_PLUME_LUT]
 
 #if DEBUG == DEBUG_GODRAYS_NOISY || DEBUG == DEBUG_GODRAYS_SMOOTH || DEBUG == DEBUG_GODRAYS_UPSAMPLED
 	// The three views that read the fog buffer. Until batch 581 this was two
@@ -301,7 +353,9 @@ uniform sampler2D colortex1;
 	// The density view below asks the Nether's own field for itself, and the file
 	// that owns that field - /environment/effects/volumetric_fog.glsl - is now
 	// included unconditionally at the top of this program, for the BLOOMY_FOG
-	// multiplier the bloom needs. It is therefore already in scope here.
+	// multiplier the bloom needs. It is therefore already in scope here. The
+	// DEBUG_PLUME_LUT view beside it in the chain takes the #else arm and needs
+	// no buffer of its own; it reads the same field.
 	//
 	// It used to be included at this point instead, and that is what broke a
 	// build: everything defined in it was visible to this view and to nothing else,
@@ -654,13 +708,14 @@ void main() {
 		// stagger from NETHER_PLUME_CHURN_OFFSET, and the same clearArea bubble
 		// around the eye.
 		//
-		// The colour it draws that measurement in is the plume's own base colour
-		// (a neutral warm grey), and NETHER_PLUME_CORE_GRADIENT does not move it:
-		// that option scales the emission after the field is read, between a
-		// darker core grey and a lighter edge grey. A column that is bright here
+		// The colour it draws that measurement in is the plume's own warm orange
+		// base colour NETHER_PLUME_COLOR, and NETHER_PLUME_CORE_GRADIENT does not
+		// move it: that option scales the emission after the field is read, between
+		// the deep red edge and the bright orange core. A column that is bright here
 		// and dim in the frame can therefore be the gradient as easily as the
 		// brightness - set the gradient to 0.0 to take the ramp out of the question
-		// before blaming anything else.
+		// before blaming anything else. For the field's own colours, layered by that
+		// gradient, see DEBUG_PLUME_LUT below.
 		//
 		// The whole of what this reads is conditional on the plumes being on, and
 		// the option that switches them off is the one that removes the function
@@ -694,6 +749,82 @@ void main() {
 				? vec3(0.0)
 				: NETHER_PLUME_COLOR * clamp(
 					NetherPlumeDensity(plumeWorldPos, plumeClear), 0.0, 1.0);
+		#else
+			finalColor = vec3(0.0);
+		#endif
+	#elif DEBUG == DEBUG_PLUME_LUT
+		// The baked plume field as a 2x2 atlas of slices: top-left the vertical
+		// X-Y slice at Z texel 16 (33.0 blocks), top-right the same at Z texel 48
+		// (97.0 blocks), bottom-left the horizontal X-Z slice at Y texel 32
+		// (66.53125 blocks), bottom-right the same at Y texel 48 (83.53125 blocks).
+		// Those are texel centres of the 64-texel baked volume: the fixed axis is
+		// mapped to (k + 0.5) * extent / 64 so the sampler returns one slice rather
+		// than blending two adjacent layers. cell.y tells top from bottom:
+		// screenCoord has y = 0 at the bottom, so the upper row is cell.y = 1 and
+		// the lower row is cell.y = 0. local runs 0..1 inside the cell: X on
+		// local.x and Y or Z on local.y.
+		//
+		// Read from the baked volume directly, not from the screen: this view is
+		// a LUT of the field, so it reads the same NetherPlumeDensity the raw
+		// march calls, at the same runtime phase from frameTimeCounter,
+		// NETHER_PLUME_CHURN and NETHER_PLUME_LOOP_SECONDS with the same fixed
+		// per-column NETHER_PLUME_CHURN_OFFSET stagger. clearArea is 1.0 here, not
+		// the camera bubble, so the whole baked tile is shown without the eye
+		// clearing a hole in it.
+		//
+		// The ramp below is the emission's own, with no 0.25 normalisation and no
+		// absorption curve: the warm orange base NETHER_PLUME_COLOR, the bright
+		// orange core and the deep red edge mixed by coreness, and the brightness
+		// weight between NETHER_PLUME_EDGE_GAIN and 1.0, both layered by
+		// NETHER_PLUME_CORE_GRADIENT, then multiplied by the clamped density. It is
+		// written without the tonemap like every other view in this pass; black is
+		// no smoke. One thin black seam separates the four cells.
+		#ifdef NETHER_PLUMES
+			vec2 lutCell = floor(screenCoord * 2.0);
+			vec2 lutLocal = fract(screenCoord * 2.0);
+			float lutSpan = NETHER_PLUME_TOP - NETHER_PLUME_BASE;
+			bool lutLeft = lutCell.x < 0.5;
+
+			vec3 lutWorldPos;
+			if (lutCell.y > 0.5) {
+				// Upper row: vertical X-Y slices at two depths through the tile.
+				// Z texel 16 (left) or 48 (right), on the texel centre: world Z =
+				// (k + 0.5) * NETHER_PLUME_TILE_XZ / 64.
+				lutWorldPos = vec3(
+					lutLocal.x * NETHER_PLUME_TILE_XZ,
+					NETHER_PLUME_BASE + lutLocal.y * lutSpan,
+					(lutLeft ? 16.5 : 48.5) * NETHER_PLUME_TILE_XZ / 64.0);
+			} else {
+				// Lower row: horizontal X-Z slices at two heights in the layer.
+				// Y texel 32 (left) or 48 (right) of the 68-block layer, on the
+				// texel centre: world Y = BASE + (k + 0.5) * lattice span / 64.
+				lutWorldPos = vec3(
+					lutLocal.x * NETHER_PLUME_TILE_XZ,
+					NETHER_PLUME_BASE
+						+ (lutLeft ? 32.5 : 48.5) * lutSpan / 64.0,
+					lutLocal.y * NETHER_PLUME_TILE_XZ);
+			}
+
+			float lutDensity = NetherPlumeDensity(lutWorldPos, 1.0);
+			float lutCoreness = smoothstep(
+				0.0, NETHER_PLUME_CORE_DENSITY, lutDensity);
+			vec3 lutRampColor = mix(NETHER_PLUME_COLOR,
+				mix(NETHER_PLUME_EDGE_COLOR, NETHER_PLUME_CORE_COLOR, lutCoreness),
+				NETHER_PLUME_CORE_GRADIENT);
+			float lutRampWeight = mix(1.0,
+				mix(NETHER_PLUME_EDGE_GAIN, 1.0, lutCoreness),
+				NETHER_PLUME_CORE_GRADIENT);
+
+			finalColor = lutRampColor * lutRampWeight
+				* clamp(lutDensity, 0.0, 1.0);
+
+			// Thin black seam along each cell border: the distance to the nearest
+			// edge of this cell, in local coordinates. Only the outer 0.001 of each
+			// cell, on either side of the border, is drawn black.
+			vec2 lutEdge = abs(fract(screenCoord * 2.0) - 0.5);
+			if (lutEdge.x > 0.499 || lutEdge.y > 0.499) {
+				finalColor = vec3(0.0);
+			}
 		#else
 			finalColor = vec3(0.0);
 		#endif

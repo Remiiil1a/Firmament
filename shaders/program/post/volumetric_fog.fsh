@@ -825,12 +825,11 @@ void main() {
 				// normalisation as before; the overall brightness is
 				// NETHER_PLUME_OPTICAL, kept at its shipped 0.32.
 				//
-				// The colours are neutral warm greys now (NETHER_PLUME_COLOR and the
-				// core and edge greys of the gradient below), not the earlier lava
-				// orange. The defaults of OPTICAL and DENSITY are unchanged, but the
-				// three greys are darker than the old red-1.0 colours and the baked
-				// field can have a lower mean density, so the same defaults may read
-				// dimmer in game than the old analytic plumes did.
+				// The colours are a warm layered palette (batch 1049): a warm orange
+				// base NETHER_PLUME_COLOR, a bright orange core NETHER_PLUME_CORE_COLOR
+				// and a deep red edge NETHER_PLUME_EDGE_COLOR. The defaults of OPTICAL
+				// and DENSITY are unchanged, and so are ABSORPTION, EXPONENT and the
+				// emission curve above; only the three colours differ.
 				//
 				// The glow is weighted by what already stands between it and the eye:
 				// pow(absorbance, NETHER_PLUME_EXPONENT), with NETHER_PLUME_EXPONENT a
@@ -847,13 +846,14 @@ void main() {
 				// a smoothstep of the density returned by NetherPlumeDensity between 0
 				// at the thin edge and 1 from NETHER_PLUME_CORE_DENSITY (0.5) upward.
 				// The density is already in hand, so the ramp costs no fetch. It
-				// weights the colour between NETHER_PLUME_COLOR and a mix of the
-				// lighter edge grey and the darker core grey, and weights the
-				// brightness between NETHER_PLUME_EDGE_GAIN and 1.0. At 0.0 the colour
-				// is exactly NETHER_PLUME_COLOR and the weight exactly 1.0; at the
-				// shipped 0.6 the edge keeps 0.35 of its light and a core is the core
-				// grey at full weight. It changes light only, not the density the
-				// baked volume returned.
+				// weights the colour between the warm orange base NETHER_PLUME_COLOR
+				// and a mix of the deep red edge and the bright orange core, and
+				// weights the brightness between NETHER_PLUME_EDGE_GAIN and 1.0. At
+				// 0.0 the colour is exactly NETHER_PLUME_COLOR and the weight exactly
+				// 1.0; at the shipped 0.6 the thin edge keeps 0.35 of its light and
+				// leans to the deep red edge, while a core is the bright orange core
+				// colour at full weight. That layering comes from coreness; it changes
+				// light only, not the density the baked volume returned.
 				//
 				// The absorbance the march is holding is deliberately NOT part of the
 				// gradient: it is the near/far-face weighting above, and folding it
