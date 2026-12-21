@@ -311,19 +311,24 @@ vec3 VolumetricFogTint() {
 // * The medium has a height. Fog pools in valleys and thins with altitude,
 // which a blur along a screen-space ray cannot express at all.
 //
-// What it does not do, and this is deliberate rather than unfinished: it adds
-// light and does not take any away. The extinction along the ray - the part
-// that fades the far distance into the fog's colour - is the pack's existing
-// fog model, which runs per fragment in the surface programs. Doing it here as
-// well would count it twice. The split is therefore: the existing fog owns the
-// colour and the fading, and this owns the light the medium scatters towards
-// the eye. What a viewer sees is the two together, which is what fog looks
-// like.
+// What it does NOW (batch 930; the original b312 note above is history): the
+// march accumulates the scattered light AND the absorbance the medium removes
+// from what is behind it, in the same Beer-Lambert step. The pack's per-fragment
+// fog model still runs in the surface programs for the longer distance, so both
+// are present; composite2.fsh applies this buffer as shown * absorbance +
+// scatter. farTaper closes the scatter and the extinction of the far steps
+// together (see the farWindow in program/post/volumetric_fog.fsh).
 //
 // Cost: VOLUMETRIC_FOG_STEPS shadow fetches per half-resolution pixel, plus a
-// few instructions each. At the default of 16 that is about four full-resolution
-// shadow fetches per pixel of the frame, which is roughly one full-screen pass.
-// The buffer it writes is half resolution and three channels wide.
+// few instructions each.
+//
+// Current defaults (see the options below): VOLUMETRIC_FOG_STEPS is 24 and the
+// target is a quarter of the frame on each axis (0.25 x 0.25 in
+// shaders.properties, unless VOLUMETRIC_FOG_FULL_RES is set): 16 fog texels per
+// full-resolution pixel, so 24 steps per fog texel is 24 / 16 = 1.5
+// full-resolution-equivalent shadow fetches per pixel of the frame at most.
+// The buffer it writes is RGBA: vec4(scatter.rgb, absorbance), the scattered
+// light in three channels and the medium's transmittance in the fourth.
 
 // Whether to draw the shafts and the medium that carries them.
 //
@@ -331,7 +336,11 @@ vec3 VolumetricFogTint() {
 // the shafts are what that march scatters towards the eye, so with the medium
 // switched off there is nothing to scatter them out of. The name follows the
 // medium the march is about, which is what this file draws.
-#define VOLUMETRIC_FOG
+//
+// NOTE: #define VOLUMETRIC_FOG is NOT written here any more. It is defined
+// exactly once, in the shared header /environment/effects/fog_options.glsl,
+// which this file includes (see the include below); do not add a second active
+// define.
 
 // How bright the scattered light is.
 //
@@ -609,8 +618,20 @@ const vec3 NETHER_FOG_LIGHT = vec3(0.30, 0.14, 0.10);
 // limit, so shortening this does not leave a hole in the distance.
 #define VOLUMETRIC_FOG_DISTANCE 48.0 // [32.0 48.0 64.0 96.0 128.0 192.0 256.0]
 
-// The fraction of that distance over which the medium's density is faded to zero,
+// The fraction of that distance over which the medium's far end is faded out,
 // counted back from the far end (batch 601).
+//
+// It is NOT a fade of the density. Read by the march in
+// program/post/volumetric_fog.fsh as farTaper, it windows what each far step
+// contributes: the scattered light is weighted by farTaper, and the step's
+// transmittance factors (airTransmittance, mistTransmittance) are mixed with it
+// into one farWindow = mix(1.0, airTransmittance * mistTransmittance, farTaper)
+// that multiplies BOTH absorbance and mediumTransmittance. Scatter weight and
+// extinction are therefore closed together at the far end: at farTaper = 1
+// farWindow equals the original airTransmittance * mistTransmittance, and at
+// farTaper = 0 farWindow is 1, so the scattered light and the extinction of
+// that step are both switched off at once. The density itself is never faded
+// here.
 //
 // Why it exists: the march adds light in proportion to how far it got, with nothing
 // attenuating it in air - so the accumulated medium was a straight ramp that was then
@@ -629,9 +650,15 @@ const vec3 NETHER_FOG_LIGHT = vec3(0.30, 0.14, 0.10);
 // its own start instead, which is the same defect moved rather than removed.
 //
 // Its cost is brightness and it is paid only at the far end: the near and middle of
-// the march are untouched, and the quarter of the distance it covers gives up about a
-// tenth of the total. That is the price of not being able to see where the medium
-// stops.
+// the march are untouched, and the quarter of the distance it covers gave up about a
+// tenth of the scattered light in batch 601's measurement. That is the price of not
+// being able to see where the medium stops.
+//
+// The scatter and the extinction share this window. Before that they did not:
+// only the scattered light took the taper while absorbance and
+// mediumTransmittance faded nothing at the far end, so the last quarter could
+// only darken and not light. Both are windowed now (see farWindow where the
+// march accumulates), and farTaper = 0 switches both off together.
 const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 
 // How many steps the march takes. This is the cost.
@@ -640,12 +667,19 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // most of them are spent in the first few dozen blocks, where the medium has
 // its edges, and the far ones are allowed to be far apart.
 //
-// 48 as of batch 572, up from 24, and the reason is a measured one rather
-// than a taste. What decides whether a march shimmers is not how many samples it
-// takes but how many it takes per e-fold of the thing it is integrating, and this
-// pack's medium is a steep one: the density falls off with a 24-block e-folding
-// height, so the 96-block march crosses four of them. At 24 steps that is SIX
-// samples per e-fold.
+// The shipped default below is 24 steps, together with the 48-block march
+// (VOLUMETRIC_FOG_DISTANCE above). The paragraphs that follow are the dated
+// record of batch 572, which made 48 steps the default for that batch's
+// 96-block march: their "96-block march" and "48 steps" numbers describe that
+// measurement, not the shipped defaults. 24 is the author's default again
+// since batch 908; 48, 64 and 96 remain on the slider.
+//
+// BATCH 572 HISTORY: 48 as of batch 572, up from 24, and the reason is a
+// measured one rather than a taste. What decides whether a march shimmers is
+// not how many samples it takes but how many it takes per e-fold of the thing
+// it is integrating, and this pack's medium is a steep one: the density falls
+// off with a 24-block e-folding height, so the 96-block march crossed four of
+// them. At 24 steps that was SIX samples per e-fold.
 //
 // The comparison that makes that a number rather than a worry is Bliss Shader,
 // whose fog looks smooth at eight samples - and the eight is not the
@@ -657,10 +691,10 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // four-fold regression, and the author's own measurement agrees: at 24 steps the
 // shimmer is visible at high density, and 64 makes it go away.
 //
-// 48 is the compromise that number supports: 12 samples per e-fold, twice what
-// 24 gave, for twice the march cost. 64 and 96 are on the slider for anyone who
-// wants what the author measured, and VOLUMETRIC_FOG_DENOISE is there to take
-// what is left.
+// 48 was the compromise that number supported: 12 samples per e-fold, twice
+// what 24 gave, for twice the march cost. 64 and 96 are on the slider for
+// anyone who wants what the author measured, and VOLUMETRIC_FOG_DENOISE is
+// there to take what is left.
 #define VOLUMETRIC_FOG_STEPS 24 // [8 12 16 24 32 48 64 96]
 
 // How much structure the medium has.
@@ -737,7 +771,10 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // march and the separate temporal resolve pass (composite1.fsh) discover ONE
 // definition each, with one default and one allowed-value list. Option discovery
 // merges duplicate options by name: a differing copy would be dropped as ambiguous.
-#include "/environment/effects/fog_temporal_options.glsl"
+// That header is now environment/effects/fog_options.glsl and is the single
+// definition of VOLUMETRIC_FOG as well, plus both temporal options; this file,
+// composite1.fsh and composite2.fsh include it. Do not redefine them here.
+#include "/environment/effects/fog_options.glsl"
 
 // The Nether's smoke columns.
 //

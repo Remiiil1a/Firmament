@@ -77,7 +77,7 @@ option.BLOOM.comment = Whether parts of the frame brighter than white glow onto 
 option.BLOOM_STRENGTH = Bloom strength
 option.BLOOM_STRENGTH.comment = How much blurred light is added back: whether bright things glow or the lens looks smeared. Scales both tight and wide levels.
 option.BLOOM_THRESHOLD = Bloom threshold
-option.BLOOM_THRESHOLD.comment = How bright a pixel must be before it blooms. Lower pulls lit surfaces into the glow; higher keeps only sun, lava or torch flame.
+option.BLOOM_THRESHOLD.comment = Brightness a pixel must reach to bloom (1.0 is white). 0 sets no threshold: the whole frame blooms. Higher filters by brightness, keeping only sun, lava or torch flame; lower lets lit surfaces glow.
 option.BLOOM_RADIUS = Bloom radius
 option.BLOOM_RADIUS.comment = How far the glow spreads, as a multiple of the blur's width. Raising it widens the halo and costs nothing extra.
 
@@ -767,7 +767,7 @@ value.SURFACE_COLORS.NONE = None (whiteworld)
 value.SURFACE_COLORS.VERTEX_COLOR = Vertex color (foliage)
 value.SURFACE_COLORS.WORLD_POSITION = World position
 value.SURFACE_COLORS.WORLD_NORMAL = World normal
-option.PBR_DEBUG = Material debug view [build 1051]
+option.PBR_DEBUG = Material debug view [build 1054]
 option.PBR_DEBUG.comment = Draws the resource pack's material data instead of the picture. Flat grey or white means the pack supplies nothing; black in tangent normal means a texel outside the sprite.
 value.PBR_DEBUG.PBR_DEBUG_NONE = Off
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = Height channel

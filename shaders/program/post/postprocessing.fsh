@@ -98,8 +98,9 @@ const int colortex0Format = R11F_G11F_B10F;
 // bottom-left tile of colortex7, and the wide level, as composite10 left it in
 // colortex13. Both are read through /lib/bloom.glsl's tight helper (tight) and
 // directly (wide).
-// colortex7 is also where the materials write until composite1 consumes them;
-// by this pass the tight tile is the only region of it this program reads.
+// colortex7 is also where the materials write until the SSR pass (composite2
+// since b1046's rename) consumes them; by this pass the tight tile is the only
+// region of it this program reads.
 // b1042a prep: bloom no longer uses colortex12 at all. Since b1043 that buffer
 // is the half-resolution SSR depth source (deferred3), not a bloom target.
 //
@@ -111,16 +112,28 @@ uniform sampler2D colortex13;
 
 // VOLUMETRIC FOG BEGIN
 
-// The shafts, as the volumetric fog pass left them: the light the medium
-// scattered towards the eye, at half resolution.
+// The volumetric fog buffers. colortex1 is the fog pipeline's own hand-off: the
+// raw march (composite) stores vec4(scatter.rgb, absorbance) in it, the fog
+// temporal resolve (composite1) writes the resolved value back to it, and
+// composite2 upsamples that value and composites it into the frame. It is a
+// QUARTER of the frame on each axis by default (0.25 x 0.25 in
+// shaders.properties; VOLUMETRIC_FOG_FULL_RES makes it 1:1 in each axis). The
+// earlier note here called it half resolution; that was the old buffer's size.
 //
-// This used to be a mask that the final pass blurred towards the sun's position
-// on screen, and it is now built by a march through the air instead - see
-// /program/post/volumetric_fog.fsh, and BATCH_LOG.md 169 for why. What it
-// carries changed with it: a colour rather than a single channel, because a
-// blur towards a point on the screen can only ever produce a brightness, while
-// light actually scattered inside a volume has the colour of the light that
-// scattered.
+// What it carries: scattered light in rgb and the medium's transmittance in a,
+// not scattered light alone. It used to be a mask that the final pass blurred
+// towards the sun's position on screen, and it is now built by a march through
+// the air instead - see /program/post/volumetric_fog.fsh, and BATCH_LOG.md 169
+// for why. What it carries changed with it: a colour rather than a single
+// channel, because a blur towards a point on the screen can only ever produce a
+// brightness, while light actually scattered inside a volume has the colour of
+// the light that scattered. In this pass the three DEBUG_GODRAYS_* views read
+// colortex1 directly: final runs after composite1, so when the fog is on they
+// see the temporally resolved buffer rather than the raw march output; only
+// when composite1 is skipped does it still hold the raw texels.
+// DEBUG_GODRAYS_NOISY reads it at the buffer's own texel grid, the other two
+// sample it through texture(); all three show .rgb only, and none of them
+// composites anything.
 //
 // The screen-space fades went with the technique that needed them, and that is
 // the one thing worth knowing when reading shaders.properties: godraysColor is
@@ -158,7 +171,14 @@ uniform sampler2D colortex1;
 // One switch for both, because the pass it turns on is one march through the
 // fog: the shafts are that march's scattering, so there is nothing to draw
 // them from with the medium off. The name follows the medium the pass is about.
-#define VOLUMETRIC_FOG
+//
+// VOLUMETRIC_FOG is NOT defined here. It is defined exactly once, in the shared
+// header /environment/effects/fog_options.glsl, which is included by
+// /environment/effects/volumetric_fog.glsl below (which this pass includes
+// unconditionally) before the `#ifdef VOLUMETRIC_FOG` further down. The switch
+// is on by default and is the master switch for the medium; this pass reads it
+// only for its DEBUG_GODRAYS_* views, and its own copy of the old definition
+// was removed with the single-source cleanup.
 
 // How bright the shafts are.
 //
@@ -169,7 +189,7 @@ uniform sampler2D colortex1;
 //
 // 0.0 zeroes the exposure, and therefore godraysColor and fogSunColor, so the
 // pass adds nothing. It does not skip the march: the pass that builds the
-// buffer still runs and writes zeros into it. One half-resolution full-screen
+// buffer still runs and writes zeros into it. One quarter-resolution full-screen
 // pass is the price of being able to take the shafts down to nothing without
 // turning the medium off with them.
 // Declared here as well as in the medium's own settings file, and the two must
@@ -179,8 +199,10 @@ uniform sampler2D colortex1;
 #define GODRAYS_STRENGTH 5.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0 4.0 5.0 6.0 8.0 10.0]
 
 // The fog is marched at a quarter of the frame's resolution by default, and the
-// depth-gated filter that puts it back on the frame lives in composite1.fsh - see
+// depth-gated filter that puts it back on the frame lives in composite2.fsh - see
 // it there, and see the note below for why this pass no longer has a copy.
+// (It moved out of this pass in batch 581 and has followed the TAA resolve
+// through the composite1 -> composite2 rename of batch 1046.)
 #ifdef VOLUMETRIC_FOG
 
 // The view size used to be declared here, only when the fog was on. It is now
@@ -200,10 +222,11 @@ uniform sampler2D colortex1;
 // silhouette any more, because nothing here draws the fog.
 
 // The fog upscale used to be defined between this line and the #endif below -
-// three constants and two functions, some four hundred lines of it. It is in
-// composite1.fsh now, and the reason is the whole of batch 581: the fog is
-// composited in front of the temporal resolve, so that is the pass where the filter
-// is needed for the picture.
+// three constants and two functions, some four hundred lines of it. Batch 581
+// moved it out of this pass into the TAA resolve + fog composite pass, which
+// was then composite1.fsh and is composite2.fsh since batch 1046's rename; that
+// is the pass where the filter is needed for the picture. In CURRENT order the
+// fog is composited in composite2.fsh AFTER the TAA resolve, not in front of it.
 //
 // It is NOT kept here as a second copy, and it is NOT in a file of its own. The
 // second copy is refused because two copies of a filter are two places for the next
@@ -349,9 +372,11 @@ uniform sampler2D colortex1;
 	// The three views that read the fog buffer. Until batch 581 this was two
 	// branches, because the third of them showed the depth-gated upscale's output
 	// and that was the only thing in this pass that needed the depth texture, the
-	// projection inverse and the frame's size. The upscale is in composite1.fsh now,
-	// so all three do the same plain read of the same buffer and need the same one
-	// declaration.
+	// projection inverse and the frame's size. The upscale is in composite2.fsh now
+	// (it was composite1.fsh between b581 and b1046), so all three do the same
+	// plain read of the same buffer and need the same one declaration. The
+	// buffer holds raw current-frame fog after composite, the resolved fog after
+	// composite1, and is read here by final only for these debug views.
 	//
 	// colortex1 needs no declaration here: it is declared above, unconditionally.
 	//
@@ -665,10 +690,13 @@ void main() {
 		finalColor = texture(colortex1, screenCoord).rgb;
 	#elif DEBUG == DEBUG_GODRAYS_UPSAMPLED
 		// This view used to show the depth-gated upscale’s own output. That
-		// filter moved to composite1.fsh with the fog it exists for (batch 581), and
-		// it is deliberately NOT kept here as a second copy — a second copy of a
-		// filter is two places for the next fix to land in one of. So this view now
-		// does the read its neighbour above does, and the two are identical.
+		// filter moved to composite2.fsh with the fog it exists for (it was
+		// composite1.fsh at batch 581 and took the composite2 name in b1046;
+		// UpsampleVolumetrics lives there now), and it is deliberately NOT kept
+		// here as a second copy — a second copy of a filter is two places for the
+		// next fix to land in one of. So this view now does the read its neighbour
+		// above does, and the two are identical: a plain texture() of colortex1
+		// (the temporally resolved fog buffer), not the upscaled result.
 		//
 		// Kept rather than deleted because the debug view numbers are baked
 		// into save files: removing one renumbers every view after it, and a player
@@ -776,21 +804,25 @@ void main() {
 
 		#ifdef VOLUMETRIC_FOG
 			// THE FOG IS NOT ADDED HERE ANY MORE (batch 581). It is composited in
-			// composite1, in front of the temporal resolve, which is the pass whose
-			// history and motion vectors can average it - this pass has neither, so
-			// adding it here meant the fog had never been resolved by anything but
-			// its own quarter-resolution denoise.
+			// composite2.fsh now (composite1.fsh at b581), in the SAME pass that
+			// resolves TAA - but AFTER its TAA resolve, at shown = shown *
+			// volumetrics.a + volumetrics.rgb, not in front of it. That pass's
+			// history does NOT include the fog: gl_FragData[1] writes `resolved`,
+			// the TAA result before the fog is added. The fog's own temporal
+			// resolve is the separate quarter-resolution composite1.fsh pass
+			// (persistent fog_history images, since b1046).
 			//
 			// What arrives in colortex0 is therefore the frame WITH the fog already
 			// in it, and the multiplication by the medium's transmittance happened
 			// there too. Nothing below needs to know: the bloom, the vignette and the
 			// tonemap all read one picture, which is the point of the move. See the
-			// note in composite1.fsh for the placement, and its UpsampleVolumetrics
+			// note in composite2.fsh for the placement, and its UpsampleVolumetrics
 			// for the filter, which this pass no longer has a copy of.
 			//
 			// What this pass still does with the fog is SHOW it: the
-			// DEBUG_GODRAYS_* views above read the buffer directly, and that is why
-			// the medium's settings file is still included.
+			// DEBUG_GODRAYS_* views above read colortex1 directly, and that is why
+			// the medium's settings file is still included. This branch adds
+			// nothing; it only marks where the fog arrives already composited.
 		#endif
 
 		#ifdef BLOOM

@@ -264,7 +264,7 @@ vec4 FogV2(
 		// fixed function pipeline.
 		//
 		// The coefficient comes from the water's own attenuation coefficients, and is
-		// shared with the frame-wide boundary fog in composite1.fsh (batch 718): the two
+		// shared with the frame-wide boundary fog in composite2.fsh (batch 718): the two
 		// have to fall off at the same rate for the seam between them to stay invisible,
 		// and both have to move with WATER_CHARACTER - otherwise changing the water's
 		// colour would leave its haze at the old thickness, which is what the author

@@ -25,13 +25,15 @@
 // pixel, and the average over several frames resolves detail that no single
 // frame can - which is far cheaper than rendering at a higher resolution.
 //
-// The two halves of that live here and in composite1:
+// The two halves of that live here and in composite2.fsh (the TAA resolve is
+// composite2 since batch 1046; composite1.fsh is the volumetric fog's own
+// temporal resolve, not this pass):
 //
 //  - TaaJitter() (below) is added to the clip position by the four world
 //    vertex shaders - lit.vsh, unlit.vsh, sky.vsh and clouds.vsh, all with the
 //    same `gl_Position.xy += TaaJitter() * gl_Position.w` - and that is what
 //    offsets the sample position.
-//  - The composite1 pass reprojects the previous frame's result onto the
+//  - The composite2 pass reprojects the previous frame's result onto the
 //    current one and averages the two.
 //
 // The reprojection has no *object* motion in it - the shader mod hands a pack the
@@ -41,8 +43,11 @@
 // have is one shared, well-defined camera reprojection, in /lib/reproject.glsl,
 // which the resolve and the motion blur take their movement from. (The
 // reflection's own history took it from there too until batch 664 removed that
-// history: the reflection is applied by composite1 before the resolve now, and
-// the resolve's history is the only one it has.)
+// history: since batch 1039 the reflection is applied to `current` by
+// composite2 before the TAA resolve and is carried by the resolve's history,
+// which is the only history it has. Batches 758-1034 had applied it after the
+// resolve instead; batch 1035 took it back out of the history until 1039
+// restored the accumulation.)
 
 // What this pass does with the frames it is given. **On by default since v1.0.0** (see below).
 //
@@ -51,15 +56,17 @@
 // averages consecutive frames after reprojecting them onto the current one.
 //
 // OFF is close to a copy, so that the buffer flow through the pipeline does not
-// change: composite1.fsh takes `resolved = currentUsable ? current : vec3(0.0)`
-// and writes it to both colortex0 and colortex3, rather than doing the
-// reprojection, the clamp and the history blend. "Close to", because a pixel
-// the geometry left not-a-number still comes out black rather than as itself.
+// change: composite2.fsh sets `resolved = currentUsable ? current : vec3(0.0)`
+// and writes that resolved value to colortex3 (and, as `shown`, to colortex0;
+// shown may then be changed by the water absorption / boundary fog / fog
+// composite steps below), rather than doing the reprojection, the clamp and the
+// history blend. "Close to", because a pixel the geometry left not-a-number
+// still comes out black rather than as itself.
 //
 // **Why it was off by default for so long: a black blot.** Recorded here as the history
 // of the decision, not as a diagnosis: it was reported, reproduced by the user,
 // and chased through many batches before the chain that carries it was found -
-// see BATCH_LOG.md 136 onwards, and the guards in composite1.fsh that came
+// see BATCH_LOG.md 136 onwards, and the guards in composite2.fsh that came
 // out of it. What is established is only the shape of the experiment: with this
 // pass on, a small black region appears in the frame every now and then and
 // grows; with it off, none appears at all, over versions of testing. That is a
@@ -68,10 +75,13 @@
 // available to whoever wants to look at it and take it out of the default path.
 // It is not deleted because the write it owns is the pack's temporal history:
 // colortex3 is what every frame of the resolve accumulates onto, and since batch
-// 664 it carries the environment reflection too - the reflection is applied by
-// composite1 ahead of the resolve, because being in this history is what averages
-// its dither. Removing the pass means keeping that write, and a mistake there
-// breaks something else entirely.
+// 1039 it carries the environment reflection too - the reflection is applied by
+// composite2 to `current` ahead of the resolve, because being in this history is
+// what averages its dither. (Batch 664 had first put it there; batches
+// 758-1034 applied it after the resolve, batch 1035 took it out of the history,
+// batch 1038 froze the trace's frame phase, and b1039 restored the accumulation
+// with the clamp bypass.) Removing the pass means
+// keeping that write, and a mistake there breaks something else entirely.
 //
 // **Anti-aliasing does need it.** It is the pack's only anti-aliasing: the
 // jitter is what turns an edge into a gradient over frames, so with this off
@@ -120,20 +130,26 @@
 //
 // WHY IT WAS SHORT, AND WHAT IT BOUGHT. Batch 777 made the reflection accumulate for
 // the first time, and that exposed a swing the author reports as the reflection
-// going dark and bright as the camera moves. The mechanism is in the resolve:
-// `current` carries no reflection and `history` does, so the previous frame's
-// reflection enters the picture at exactly this weight. `stillness` then drops the
-// weight when the camera moves - by up to 30% until batch 1018, and by up to 8%
-// since, because that batch put a pixel scale in the term (the note beside the
-// resolve in composite1.fsh has the arithmetic) - so the reflection's share of the
-// picture drops by that much and comes back when the camera stops.
+// going dark and bright as the camera moves. While the reflection was applied
+// after the resolve (batches 758-1034), the mechanism was in the resolve:
+// `current` carried no reflection and `history` did, so the previous frame's
+// reflection entered the picture at exactly this weight. `stillness` then drops
+// the weight when the camera moves - by up to 30% until batch 1018, and by up to
+// 8% since, because that batch put a pixel scale in the term (the note beside
+// the resolve in composite2.fsh has the arithmetic) - so the reflection's share
+// of the picture drops by that much and comes back when the camera stops. Since
+// batch 1039 the reflection is applied to `current` before the resolve and is
+// carried by the history (with the clamp bypass), so the swing is no longer
+// caused by a reflection present only in `history`.
 //
 // A short history shrinks that swing in proportion - at the old 0.125 the previous
 // frame contributed an eighth. At the current 0.85 the swing is larger, which is
 // why the stillness term (now with a pixel scale, batch 1018) carries more of
-// the work. The mechanism itself is the
-// reflection being composited after the resolve, which is batch 758's arrangement
-// and is what keeps the reflection from trailing.
+// the work. The mechanism itself was the
+// reflection being composited after the resolve, which was batch 758's arrangement
+// (batches 758-1034) and is what kept the reflection from trailing then; since
+// batch 1039 it is inside the resolve and the history, guarded by the clamp
+// bypass, and b1039 records that trade.
 //
 // What a short history costs is the averaging of everything else that dithers -
 // the godrays most of all. That is the trade, and it is the author's to make.
@@ -189,7 +205,8 @@
 // Left half: colortex0 as the geometry left it, before anything here touches it -
 // including before the repair below, so that a value that is not a number shows
 // as the black it is rather than as the patch this pass would have applied.
-// Right half: the resolved frame, which is what the screen usually shows.
+// Right half: the resolved frame (the TAA result before the water absorption,
+// boundary fog and volumetric fog composite steps that follow the debug split).
 //
 // Which side the blot is on is the whole reading: the left means the source is
 // upstream, the right means it is this pass's history, and both means the source
@@ -199,7 +216,7 @@
 // so nothing in the GUI can turn it on - TAA_DEBUG appears under
 // screen.DEBUG_VIEWS in shaders.properties so that the debug-view switch can
 // reach it, but what actually enables it is editing this line back to an active
-// #define and rebuilding. It is read with plain #ifdef in composite1.fsh rather
+// #define and rebuilding. It is read with plain #ifdef in composite2.fsh rather
 // than compared against a value, so leaving it commented out is the normal
 // state and costs nothing.
 //#define TAA_DEBUG

@@ -77,7 +77,7 @@ option.BLOOM.comment = 比白更亮的部分向四周溢出光晕，在色调映
 option.BLOOM_STRENGTH = 泛光强度
 option.BLOOM_STRENGTH.comment = 模糊后的光有多大比例被加回——决定观感是「亮的东西周围有一圈光」还是「镜头上抹了凡士林」。它同时缩放紧实和弥散两层，是唯一的强度总控。
 option.BLOOM_THRESHOLD = 泛光阈值
-option.BLOOM_THRESHOLD.comment = 像素多亮才开始泛光，1.0 为白；调低会把普通受光面拉进光晕，调高只挑过曝物。
+option.BLOOM_THRESHOLD.comment = 像素达到多亮才泛光（1.0 为白）。0 不设阈值，整帧都会泛光；调高才按亮度筛选，只留太阳、熔岩或火把火焰；调低会把普通受光面拉进光晕。
 option.BLOOM_RADIUS = 泛光半径
 option.BLOOM_RADIUS.comment = 光晕能扩散多远，以模糊本身的宽度为单位。调大只是把光晕铺得更开，不额外增加开销——开销由抽头数量决定，与半径无关。
 
@@ -768,7 +768,7 @@ value.SURFACE_COLORS.NONE = 关闭（纯白世界）
 value.SURFACE_COLORS.VERTEX_COLOR = 顶点色（保留植被颜色）
 value.SURFACE_COLORS.WORLD_POSITION = 世界位置
 value.SURFACE_COLORS.WORLD_NORMAL = 世界正常
-option.PBR_DEBUG = 材质调试视图 [build 1051]
+option.PBR_DEBUG = 材质调试视图 [build 1054]
 option.PBR_DEBUG.comment = 用材质通道的可视化替换画面；均匀的灰或白说明资源包对该方块没有这项数据。
 value.PBR_DEBUG.PBR_DEBUG_NONE = 关闭
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = 高度通道

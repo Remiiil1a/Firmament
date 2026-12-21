@@ -191,8 +191,8 @@ vec3 WaterAbsorption(float depth) {
 //
 // Batch 711 deleted both instead of repairing a third. What is left is the water
 // medium in program/post/volumetric_fog.fsh: it attenuates per step of the view ray
-// (WaterAbsorption(stepLength / 16)), composite1 multiplies that transmittance into
-// the finished frame, and it is applied to everything drawn by then - models
+// (WaterAbsorption(stepLength / 16)), composite2.fsh multiplies that transmittance
+// into the finished frame, and it is applied to everything drawn by then - models
 // included - with no light map anywhere in the path. Its cost is the tier that runs
 // without the volumetric fog: there nothing absorbs water, and the water's own colour
 // in that case comes from the fog colour and WATER_CHARACTER, which is the trade this

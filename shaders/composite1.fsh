@@ -5,13 +5,14 @@
 // resolve: it reads that raw with a 3x3 neighbourhood of fog texels, clamps the
 // separately kept history image against the current raw's min/max, and mixes
 // only 10% of the current raw into that bounded history. It then writes the
-// resolved value to colortex1 for composite2 (the former composite1: TAA
-// resolve + fog composite) to composite as before.
+// resolved value to colortex1, which composite2.fsh reads for its depth-gated
+// upscale and composites into the frame AFTER its TAA resolve.
 //
-// Pass order matters. Iris dispatches composites in numeric order, so batch
-// 1046 shifted the names: composite = raw march, composite1 = this resolve,
-// composite2 = TAA resolve + fog composite, composite3 = light bleed. The old
-// names composite1/composite2 were the latter two before this batch.
+// Current pass order (Iris dispatches composites in numeric order):
+// composite = raw march, composite1 = this fog temporal resolve, composite2 =
+// TAA resolve followed by the fog upsample/composite, composite3 = light bleed.
+// Batch 1046 shifted the names into this order; the old names composite1/
+// composite2 were the latter two before that batch.
 //
 // The history is two persistent images (`fog_history` and `fog_history_b` in
 // shaders.properties) rather than the previous contents of colortex1 itself.
@@ -33,11 +34,13 @@
 #extension GL_ARB_shader_image_load_store : enable
 #endif
 
-// The two temporal options (VOLUMETRIC_FOG_DENOISE and
-// VOLUMETRIC_FOG_DENOISE_STRENGTH) live in one shared header, included by both
-// the raw march's density file and this resolve, so Iris discovers each option
-// once with one default/comment set. Do not duplicate their #define here.
-#include "/environment/effects/fog_temporal_options.glsl"
+// The volumetric fog options - the master switch VOLUMETRIC_FOG and the two
+// temporal options (VOLUMETRIC_FOG_DENOISE and VOLUMETRIC_FOG_DENOISE_STRENGTH)
+// - live in one shared header, fog_options.glsl, which is their only definition.
+// The raw march's density file, this resolve and composite2.fsh include it, so
+// Iris discovers each option once with one default/comment set. Do not duplicate
+// their #define here.
+#include "/environment/effects/fog_options.glsl"
 
 // The raw fog buffer written by /composite.fsh (colortex1, 1/4 resolution by
 // default, 1/1 with VOLUMETRIC_FOG_FULL_RES).

@@ -19,25 +19,31 @@
 // /environment/effects/volumetric_fog.glsl for what that means and
 // BATCH_LOG.md 169 for why.
 
-// One ray per half-resolution pixel, from the eye to whatever the depth buffer
-// shows, accumulating the light the medium scatters towards the eye on the way.
+// One ray per fog texel, from the eye to whatever the depth buffer shows
+// (or to VOLUMETRIC_FOG_DISTANCE, whichever is nearer), accumulating what the
+// medium scatters towards the eye and/or absorbs along the way.
 //
-// It writes the scattered light and nothing else - not the fading of what is
-// behind it. The pack's own fog already owns that, per fragment, in the surface
-// programs; doing it here as well would count it twice, and doing it here
-// instead would mean moving a term that four other things read. See the same
-// note in the settings file.
+// The target is a QUARTER of the frame on each axis by default - 0.25 x 0.25 in
+// shaders.properties, i.e. 0.25^2 = 1/16 of the full-resolution pixels; only
+// VOLUMETRIC_FOG_FULL_RES makes it one texel per pixel. The default march is
+// VOLUMETRIC_FOG_STEPS = 24 steps up to VOLUMETRIC_FOG_DISTANCE = 48 blocks.
+// The result is a wide smooth glow with few edges of its own, which upscaling
+// in composite2.fsh handles best.
 //
-// The one exception is the Nether's plumes, which do fade what is behind
-// them. That fading travels in the fourth channel of this pass's own buffer,
-// which is why the output below is a vec4 and no longer the bare colour it
-// used to be. Every other path leaves the fourth channel at 1.0, so for them
-// the pass is still the addition it has always been - see where absorbance is
-// worked out in main().
+// It writes BOTH the scattered light AND the medium's transmittance:
+// vec4(scatter.rgb, absorbance). In the Overworld, the End and underwater the
+// air (and the rain mist where present) accumulates absorbance through the same
+// per-step transmittance that attenuates the scatter, so this pass DOES fade
+// what is behind it over its own path length - not only the Nether's plumes
+// fade their background any more. The pack's per-fragment fog model still runs
+// in the surface/deferred programs for the longer distance; composite2.fsh
+// applies this buffer as shown = shown * absorbance + scatter.
 //
-// Half resolution, and the result is a wide smooth glow with no edges of its
-// own, which is the case upscaling handles best: the sampling is bilinear and
-// nothing in it needs a sharp boundary kept.
+// The fourth channel is therefore the transmittance of the medium this pass
+// marched through: 1.0 at the eye and wherever no medium was accumulated, and
+// the product of (1 - step extinction) along the ray otherwise. The Nether
+// plume path and the Nether on branch keep their own transmittance in the same
+// channel, unchanged; the Nether air path does the same as the other air.
 //
 // Why this pass, and not the deferred one
 // --------------------------------------
@@ -281,7 +287,11 @@ layout(location = 0) out vec4 fogScatter;
 // those bounds and mixes 10% raw into the bounded history. composite2.fsh then
 // upsamples and composites the resolved value exactly as the old composite1.fsh
 // did. The option definitions live in the shared header
-// environment/effects/fog_temporal_options.glsl, included by both passes.
+// environment/effects/fog_options.glsl. It defines VOLUMETRIC_FOG,
+// VOLUMETRIC_FOG_DENOISE and VOLUMETRIC_FOG_DENOISE_STRENGTH once; this file
+// gets it by including environment/effects/volumetric_fog.glsl, composite1.fsh
+// includes it for its resolve, and composite2.fsh includes it for its upscale
+// and composite. It is the only place any of those macros is defined.
 
 // How strongly the medium scatters light forwards, as the Henyey-Greenstein
 // anisotropy parameter.
@@ -703,20 +713,24 @@ void main() {
 
 	vec3 scatter = vec3(0.0);
 
-	// What the medium lets through to the eye: one everywhere but the Nether,
-	// where every step through a plume takes a bite out of it. It is left
-	// exactly at one on every other path on purpose - what is behind the shafts
-	// is already faded per fragment by the pack's own fog, and fading it a
-	// second time here would count it twice. See the note at the top.
+	// What the medium lets through to the eye: 1.0 at the eye, then multiplied
+	// per step by the shared farWindow on the air/mist path (so Overworld, End
+	// and underwater accumulate it too, since batch 930), and by the plume
+	// extinction in the Nether branch. The pack's per-fragment fog also fades
+	// the far distance; both are present (see the note at the top).
 	float absorbance = 1.0;
 
 	// What the medium's OWN scattered light loses on the way back to the eye, and
 	// it is deliberately NOT the variable above (batch 599). The two look alike and
-	// are not the same question: `absorbance` multiplies what is BEHIND the shafts and
-	// is left at one on purpose, because the pack's per-fragment fog has already faded
-	// that, while this weights the light the march itself gathered - which nothing else
-	// has touched. Keeping them apart is what fixes the far end of an underwater march
-	// without darkening the scene behind it a second time.
+	// are not the same question: `absorbance` multiplies what is BEHIND the shafts,
+	// while this weights the light the march itself gathered - which nothing else
+	// has touched. Keeping them apart is what fixes the far end of an underwater
+	// march without darkening the scene behind it a second time.
+	//
+	// Both are updated by the same farWindow in the shared air/mist branch
+	// (batch 1054), so scatter and the attenuation of what is behind it use the
+	// same far-end window. The mediumTransmittance also picks up WaterAbsorption
+	// under water, which absorbance deliberately does not.
 	//
 	// One in air, and exactly one: the step below multiplies by
 	// WaterAbsorption(0.0), which is exp(0). So above the surface the sum is the same
@@ -1251,8 +1265,12 @@ void main() {
 
 		// The light this step of the medium sends towards the eye: what the
 		// medium is lit by, how much of it the sun reaches, and how much medium
-		// there is. There is no transmittance term in the loop because this pass
-		// adds light rather than replacing any - see the note at the top.
+		// there is. There IS a transmittance term in the loop now: further down,
+		// mediumTransmittance weights the scattered light that reaches the eye
+		// from this step (and mid-step mediumTransmittance is the running
+		// product before this step is added); absorbance accumulates the
+		// transmittance of the scene behind the medium, and both are attenuated
+		// by the same air/mist transmittances and the same farTaper window.
 		//
 		// TWO TERMS because a volume of air has two sources of light, and until
 		// batch 580 there was only the first (batch 580; the audit that found it is
@@ -1343,6 +1361,19 @@ void main() {
 		// deliberately left alone: they already attenuate their own light
 		// (`absorbance`, NETHER_PLUME_EXTINCTION), so their far end is already flat.
 		// This is for the path that had nothing shaping its far end at all.
+		//
+		// SCATTER AND EXTINCTION SHARE THIS WINDOW. farTaper weights both
+		// `scatter += ... * farTaper` terms below, and the same taper is mixed
+		// with the step's transmittance into farWindow =
+		// mix(1.0, airTransmittance * mistTransmittance, farTaper), which now
+		// multiplies BOTH `absorbance` and `mediumTransmittance`. The scatter
+		// weight of a step is therefore (1 - T) * farTaper and its kept
+		// transmittance is T * farTaper + (1 - farTaper) = 1 - (1 - T) * farTaper:
+		// at farTaper = 1, farWindow = T and this is the original expression
+		// exactly; at farTaper = 0, farWindow = 1 and the scatter and the
+		// extinction of that step are both switched off together, so the far
+		// quarter closes down without the "darkening only" mismatch the old
+		// separately-weighted absorbance/mediumTransmittance had.
 		float stepMid = (start + end) * 0.5;
 		float farTaper = 1.0 - smoothstep(
 			VOLUMETRIC_FOG_DISTANCE * (1.0 - VOLUMETRIC_FOG_FAR_TAPER),
@@ -1391,8 +1422,9 @@ void main() {
 		// attenuated by the same optical depth that was just lit. `mistDensity` is exactly 0
 		// outside the band and `exp(-0.0)` is exactly 1.0, so clear weather is untouched in that
 		// term and only gains the air's, which is the point of the batch.
-		absorbance *= airTransmittance * mistTransmittance;
-		mediumTransmittance *= airTransmittance * mistTransmittance;
+		float farWindow = mix(1.0, airTransmittance * mistTransmittance, farTaper);
+		absorbance *= farWindow;
+		mediumTransmittance *= farWindow;
 
 		mediumTransmittance *= WaterAbsorption(
 			isEyeInWaterFog == 1 ? stepLength * (1.0 / 16.0) : 0.0);

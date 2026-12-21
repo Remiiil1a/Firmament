@@ -19,7 +19,7 @@
 // The pack's one linearisation of the scene depth for WEIGHT COMPARISONS.
 //
 // Two passes weigh a difference of view distances: the fog's upscale in
-// composite1.fsh, and the cloud upsample in /program/post/cloud_composite.fsh (run
+// composite2.fsh, and the cloud upsample in /program/post/cloud_composite.fsh (run
 // by deferred2.fsh). Both numbers a weight subtracts have to be the same quantity,
 // so both read this one arithmetic. Until batch 1022 there were two byte-identical
 // copies of it, and two copies of a linearisation drift without anything looking
@@ -36,7 +36,7 @@
 // questions: that one says where the surface is, this one says what value a weight
 // is given.
 //
-// The arithmetic is composite1's, moved here unchanged.
+// The arithmetic is the fog upscale's original composite1 arithmetic, moved here unchanged.
 
 #ifndef FOG_DISTANCE_INCLUDED
 #define FOG_DISTANCE_INCLUDED

@@ -19,25 +19,23 @@
 #version 150 compatibility
 
 // b1046: this file was composite1.fsh until the fog temporal resolve took the
-// composite1 slot. It is now composite2.fsh: the TAA resolve plus the fog
-// upsample/composite, unchanged in behaviour. The raw fog march is still
-// composite.fsh and reads colortex1 as current-frame raw; composite1.fsh is
-// the new fog temporal resolve between them. References below to Bliss's own
-// composite1.fsh / composite2.fsh / composite3.fsh are to the Bliss reference
-// pack and are deliberately not renamed.
+// composite1 slot. It is now composite2.fsh: the TAA resolve, followed by the
+// fog upsample/composite in main(). The raw fog march is still composite.fsh
+// and writes colortex1 as current-frame raw; composite1.fsh is the fog's
+// quarter-resolution temporal resolve between them. Current numeric order:
+// composite = raw march, composite1 = fog temporal resolve, composite2 = this
+// pass (TAA resolve + fog composite), composite3 = light bleed. References below
+// to Bliss's own composite1.fsh / composite2.fsh / composite3.fsh are to the
+// Bliss reference pack and are deliberately not renamed.
 
-// Whether this pass composites the volumetric fog - the pack's master switch for
-// the medium, declared in /environment/effects/volumetric_fog.glsl and written
-// again here.
-//
-// A pass that TESTS an option has to declare it (batch 581). An `#ifdef` on a
-// macro that is not defined anywhere in this translation unit is false, so without
-// this line the fog below would compile out of the frame entirely while every file
-// still looked right. The check that would have caught it is
-// `_check_shader_sources.ps1` rule 2, "an option tested in this program but defined
-// elsewhere in the pack"; /program/post/postprocessing.fsh declares the same option
-// for the same reason.
-#define VOLUMETRIC_FOG
+// Volumetric fog options. The pack's master switch for the medium,
+// VOLUMETRIC_FOG (on by default), and the two temporal options are defined ONCE
+// in the shared header /environment/effects/fog_options.glsl and are NOT
+// redefined here. The include is before every `#ifdef VOLUMETRIC_FOG` in this
+// file, so the fog-only sampler, upscale and bottom composite below all test
+// the same definition. Without a definition in this translation unit an
+// `#ifdef` would be false and compile the fog out of the frame entirely.
+#include "/environment/effects/fog_options.glsl"
 
 // The temporal anti-aliasing resolve.
 //
@@ -154,9 +152,14 @@ uniform sampler2D depthtex0;
 	uniform mat4 dhProjectionInverse;
 #endif
 
-// The volumetric fog, which this pass composites into the frame in front of the
-// resolve. See the note where it is added, near the bottom of the file.
+// The volumetric fog, which this pass composites into the frame AFTER the TAA
+// resolve has produced `resolved`. See the note where it is added, near the
+// bottom of the file. Only the volumetric fog reads this sampler, so it exists
+// only when the medium is switched on: with VOLUMETRIC_FOG off there is no
+// declaration here and no fetch of colortex1 in this program.
+#ifdef VOLUMETRIC_FOG
 uniform sampler2D colortex1;
+#endif
 
 // The sky light at this pixel, written by the surface programs and not touched
 // since. It arrived with the environment reflection in batch 664: the reflection
@@ -202,6 +205,7 @@ const float UNDERWATER_BOUNDARY_GAIN = 2.0;
 // is saturated there; nothing measures it against anything else.
 const float UNDERWATER_BOUNDARY_FULL = 128.0;
 
+#ifdef VOLUMETRIC_FOG
 // VOLUMETRIC FOG BEGIN
 //
 // The fog's upscale, which this pass now owns. It used to live in the final pass,
@@ -438,6 +442,7 @@ vec4 UpsampleVolumetrics(vec2 screenCoord, float depth) {
 }
 
 // VOLUMETRIC FOG END
+#endif
 
 // The one copy of the previous-frame reprojection. See /lib/reproject.glsl, and
 // BATCH_LOG.md 210 for why this is a file and not three.
@@ -1645,13 +1650,18 @@ void main() {
 	// as long as the picture around it. That is the trade Bliss, Sundial and
 	// Vibroscat all make, and the author asked for the accumulation over the trail.
 	//
-	// The fog below is still kept out of the history, and that is not a
-	// contradiction: it has a temporal stage of its own, so writing it here would
+	// The fog below is still kept out of the TAA history, and that is not a
+	// contradiction: the resolve runs first and the history write at the end of
+	// this pass stores `resolved` (and never `shown`), so the volumetric fog
+	// composited into `shown` after the resolve is not in the history. It has a
+	// temporal stage of its own (composite1.fsh), so writing it here would
 	// average it twice.
 
-	// What the screen shows, which is the resolved frame unless the debug view
-	// below is on. The history written underneath is the resolved frame either
-	// way: a diagnostic must not change what it is diagnosing.
+	// What the screen shows: starts as the resolved frame (unless the TAA debug
+	// view below is on), then goes through the water absorption / boundary fog
+	// and finally the volumetric fog composite, all AFTER `resolved` was made.
+	// The history written underneath is `resolved` itself, without any of those
+	// three: a diagnostic must not change what it is diagnosing.
 	vec3 shown = resolved;
 
 	#ifdef TAA_DEBUG
@@ -1774,27 +1784,37 @@ void main() {
 	// frame, over a full-resolution history, at no extra cost because the frame was
 	// going to be resolved anyway.
 	//
-	// It is added AFTER the resolve and BEFORE the history is written, and both
-	// halves of that are load-bearing:
+	// CURRENT ORDER (b1046 and on): the TAA resolve at `resolved = mix(current,
+	// history, historyWeight)` above runs FIRST. Then `shown = resolved` goes
+	// through the water absorption and boundary fog, and the volumetric fog is
+	// composited into `shown` AFTER the resolve, in the guarded block below.
+	// The history written at the bottom is `resolved` - no water absorption, no
+	// boundary fog and NO volumetric fog. The fog is in the current frame's
+	// colortex0 output and so reaches everything downstream (bloom, final), but
+	// it is not part of the TAA resolve or its history.
 	//
 	// * after the resolve, because the fog is not part of the picture the resolve
-	// accumulates. Its own temporal stage lives in the fog pass and runs on a
-	// buffer of its own; feeding fog into this pass's input as well would
+	// accumulates. Its own temporal stage lives in composite1.fsh (the
+	// quarter-resolution fog resolve) and runs on persistent images of its own;
+	// feeding fog into this pass's input as well would
 	// average it twice, at two different resolutions with two different sets of
 	// weights, and the second average would be of a signal the first had already
 	// filtered - which is how a filter turns into a smear;
-	// * before the write below, because the point of the move is that the fog is
-	// then in the frame for everything downstream: the environment reflection
-	// traces over this buffer, the bloom is built from it, and the final pass
-	// reads it. Nothing downstream needs to know the fog is there.
+	// * after the resolve also means it is in `shown` before colortex0 is written
+	// below, so the fog reaches the passes that read the written frame: the
+	// bloom levels are built from it and the final pass reads it. Nothing
+	// downstream needs to know the fog is there. (The environment reflection is
+	// computed earlier in this pass from colortex4 and applied to `current`
+	// before the resolve; it does not read the fog.)
 	//
-	// The history written below is the resolved frame WITHOUT the fog, on purpose.
+	// The history written below is `resolved`, the resolved frame WITHOUT the
+	// volumetric fog (and without the water absorption / boundary fog), on purpose.
 	// The history is what the next frame's resolve accumulates onto, so fog in it
 	// would be re-resolved every frame: a feedback loop whose gain is the TAA
 	// strength, and this pack has already paid once for a loop like that (the
 	// reflection feedback whose symptom was a black blot that grew). Keeping it out
-	// costs nothing - the fog is added afresh every frame from a buffer that does its
-	// own accumulating.
+	// costs nothing - the fog is added afresh every frame from composite1's
+	// temporally resolved colortex1 buffer, which does its own accumulating.
 	#ifdef VOLUMETRIC_FOG
 		// The depth is read here rather than taken from the resolve above: the
 		// resolve's own depth is its anchor's, chosen from a neighbourhood, and this
@@ -1809,7 +1829,9 @@ void main() {
 
 	gl_FragData[0] = vec4(shown, 1.0);
 
-	// The history written here is the resolved image, not the raw frame:
+	// The history written here is `resolved` - the TAA-resolved image, NOT the
+	// raw frame and NOT `shown` (so it excludes the volumetric fog, water
+	// absorption and boundary fog applied to `shown` after the resolve):
 	// accumulating already-resolved frames is what gives the effect its
 	// temporal reach.
 	//
