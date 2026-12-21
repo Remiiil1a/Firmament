@@ -19,22 +19,31 @@
 #version 150 compatibility
 
 // b1046: this file was composite1.fsh until the fog temporal resolve took the
-// composite1 slot. It is now composite2.fsh: the TAA resolve, followed by the
-// fog upsample/composite in main(). The raw fog march is still composite.fsh
+// composite1 slot. It is now composite2.fsh: the TAA resolve and, as of b1055 P1,
+// the volumetric fog upsample/composite - composited into `current` BEFORE the
+// TAA resolve, so the fog is part of the TAA neighbourhood, the variance band and
+// the history this pass writes. The raw fog march is still composite.fsh
 // and writes colortex1 as current-frame raw; composite1.fsh is the fog's
 // quarter-resolution temporal resolve between them. Current numeric order:
 // composite = raw march, composite1 = fog temporal resolve, composite2 = this
-// pass (TAA resolve + fog composite), composite3 = light bleed. References below
+// pass (fog composite + TAA resolve), composite3 = light bleed. References below
 // to Bliss's own composite1.fsh / composite2.fsh / composite3.fsh are to the
 // Bliss reference pack and are deliberately not renamed.
+//
+// History note: b1046 through b1054 composited the fog AFTER the TAA resolve, on
+// `shown`, and the history therefore did not carry fog. b1055 P1 moves the only
+// fog composite to before the resolve: `resolved`, and so gl_FragData[1], now
+// carries the volumetric fog.
 
 // Volumetric fog options. The pack's master switch for the medium,
 // VOLUMETRIC_FOG (on by default), and the two temporal options are defined ONCE
 // in the shared header /environment/effects/fog_options.glsl and are NOT
-// redefined here. The include is before every `#ifdef VOLUMETRIC_FOG` in this
-// file, so the fog-only sampler, upscale and bottom composite below all test
-// the same definition. Without a definition in this translation unit an
-// `#ifdef` would be false and compile the fog out of the frame entirely.
+// redefined here; the shared depth gate FOG_UPSAMPLE_DEPTH_GATE lives there too
+// (b1055 P1 moved it out of this file so composite1 reads the same constant).
+// The include is before every `#ifdef VOLUMETRIC_FOG` in this file, so the
+// fog-only sampler, upscale and pre-TAA composite below all test the same
+// definition. Without a definition in this translation unit an `#ifdef` would be
+// false and compile the fog out of the frame entirely.
 #include "/environment/effects/fog_options.glsl"
 
 // The temporal anti-aliasing resolve.
@@ -152,11 +161,11 @@ uniform sampler2D depthtex0;
 	uniform mat4 dhProjectionInverse;
 #endif
 
-// The volumetric fog, which this pass composites into the frame AFTER the TAA
-// resolve has produced `resolved`. See the note where it is added, near the
-// bottom of the file. Only the volumetric fog reads this sampler, so it exists
-// only when the medium is switched on: with VOLUMETRIC_FOG off there is no
-// declaration here and no fetch of colortex1 in this program.
+// The volumetric fog, which this pass composites into `current` BEFORE the TAA
+// resolve (b1055 P1). See the note where it is added, just after colortex0 is
+// read at the top of main(). Only the volumetric fog reads this sampler, so it
+// exists only when the medium is switched on: with VOLUMETRIC_FOG off there is
+// no declaration here and no fetch of colortex1 in this program.
 #ifdef VOLUMETRIC_FOG
 uniform sampler2D colortex1;
 #endif
@@ -233,23 +242,11 @@ const float UNDERWATER_BOUNDARY_FULL = 128.0;
 // The fog upscale's linearisation, and the ceiling it clamps at, come from the
 // pack's one copy of that arithmetic - shared with deferred2's cloud tap weights;
 // its header records the guarantee and the one question it must not be asked (b1017).
+// The gate itself, FOG_UPSAMPLE_DEPTH_GATE, is the shared constant defined in
+// /environment/effects/fog_options.glsl above (b1055 P1 moved it there from this
+// file so composite1's depth-gated envelope reads the same value). There is no
+// second definition here.
 #include "/lib/fog_distance.glsl"
-
-// How far apart in distance two points have to be before the fog stops sharing
-// between them, in blocks.
-//
-// Absolute rather than a fraction of the distance, and that is geometric: a
-// fence rail one block in front of a wall is one block in front of it whether the
-// player is standing next to it or two hundred blocks away, and a threshold that
-// grew with distance would keep the two blended together in the far field, which
-// is where a soft edge is most visible.
-//
-// Its cost is the far field and it is a real one: a slope crossed by one fog
-// texel changes depth by more than a block, so on distant terrain the gate rejects
-// taps that are legitimately on the same surface. The taps on the pixel's own texel
-// survive - their gap is zero by construction - so the result degrades to the plain
-// read rather than to nothing.
-const float FOG_UPSAMPLE_DEPTH_GATE = 1.0;
 
 // The smallest weight sum the normalisation may divide by. Below it the plain
 // bilinear read is the answer.
@@ -302,8 +299,10 @@ const float FOG_UPSAMPLE_WEIGHT_EPSILON = 1.0e-30;
 // is reached on exactly the pixels where the depth gate rejected every tap - and
 // on a first frame with no valid depth history that is a large region, not a
 // handful of edge pixels. What comes back is a NaN or an infinity, it is
-// multiplied into the picture by `shown = shown * volumetrics.a + volumetrics.rgb`,
-// and the tonemapper draws it as black.
+// multiplied into the picture by `current = current * volumetrics.a + volumetrics.rgb`,
+// and the tonemapper draws it as black. (Until b1054 that line read `shown = shown * ...`
+// and ran after the TAA resolve; b1055 P1 moved the one composite before the resolve
+// onto `current`, which is also the history's input.)
 //
 // It spreads when the camera moves because the fog pass's own history read is
 // reprojected: a bad texel is sampled by its neighbours as the view turns, and
@@ -664,19 +663,58 @@ void main() {
 	vec3 current = texelFetch(colortex0, pixel, 0).rgb;
 
 	// Kept as it arrived, for the debug view below: the repair further down would
-	// otherwise hide exactly what that view exists to show - and since batch 664
-	// the environment reflection is added to `current` after this line, so the
-	// left half of that view is the frame with no reflection in it either.
+	// otherwise hide exactly what that view exists to show. The left half of that
+	// view is the colortex0 value as handed over: since batch 664 the environment
+	// reflection is added to `current` after this line, and since b1055 P1 the
+	// volumetric fog is composited into `current` after this line too - so the
+	// left half carries neither fog nor reflection.
 	//
 	// It does carry the cloud layer composited above, and that is the right answer
 	// for this view: the layer is part of the scene this pass is handed, not a
 	// repair this pass makes to it (batch 1015).
 	vec3 currentRaw = current;
 
-	// Whether what the geometry wrote here is a colour at all.
+	// VOLUMETRIC FOG: THE COMPOSITE (b1055 P1)
+	//
+	// The one fog composite in this pass, and it sits BEFORE the reflection block
+	// and BEFORE the TAA resolve. b1046 through b1054 did it AFTER the resolve, on
+	// `shown`; b1055 P1 moved it here, onto `current`. What follows from that:
+	//
+	//  * `current` carries the fog into the reflection block below (the reflection
+	//    is composited over the fogged frame) and into the resolve;
+	//  * the TAA neighbourhood, variance band and history are built from fogged
+	//    values, and `gl_FragData[1]` (the history) carries fog;
+	//  * after the resolve: the water absorption and the underwater boundary fog
+	//    are painted on `shown`; the End sky repaint replaces `resolved` (and reaches history).
+	//
+	// `volumetrics` is this pixel's fog from composite1's resolved colortex1:
+	// .a is transmittance, .rgb the scattered light between the eye and the
+	// surface. The depth is read here rather than taken from the resolve below:
+	// the resolve's own depth is its anchor's, chosen from a neighbourhood, and
+	// this filter wants THIS pixel's - see FogViewDistance, which both numbers it
+	// compares have to be measured with for the comparison to mean anything.
+	//
+	// With VOLUMETRIC_FOG off the guard compiles nothing: `current` is colortex0 as
+	// it arrived and currentUsable below is its test, exactly as before b1055.
+	#ifdef VOLUMETRIC_FOG
+		float fogOwnDepth = texelFetch(depthtex0, pixel, 0).r;
+		vec4 volumetrics = UpsampleVolumetrics(screenCoord, fogOwnDepth);
+		current = current * volumetrics.a + volumetrics.rgb;
+	#endif
+
+	// The current frame's scene WITH fog and WITHOUT the reflection: the value
+	// right after the guarded composite above and right before the reflection is
+	// applied. The TAA neighbourhood, its variance band and the non-finite repair
+	// are built from this (the eight fetched neighbours are fogged in the loop
+	// below with the centre's `volumetrics`; the centre is this exact value). The
+	// reflection is kept out of the band and widened in by reflectionContribution
+	// instead (b1039). With VOLUMETRIC_FOG off this equals currentRaw.
+	vec3 currentScene = current;
+
+	// Whether what the geometry and the fog made here is a colour at all.
 	//
 	// This is the one place a bad value can be caught before it becomes permanent.
-	// Everything downstream reads this buffer back - the neighbourhood below, the
+	// Everything downstream reads this value back - the neighbourhood below, the
 	// clamp that is built from it, and the history this pass writes - so a pixel
 	// that is not a number does not just spoil one frame: it spoils the average of
 	// everything around it, and then it is written into the history for the next
@@ -686,55 +724,61 @@ void main() {
 	// both zero, and the region holds itself in place until the view turns far
 	// enough for the reprojection to fall off the screen and reset it.
 	//
+	// Tested on `current` AFTER the fog composite (b1055 P1; it used to be tested
+	// on the unfogged colortex0 value here): a fog result that is not finite must
+	// not reach the variance band or the history, and the alpha written to
+	// gl_FragData[1] below is this same test. The reflection is composited after
+	// this line and has its own guards in the reflection block.
+	//
 	// One bound rather than three tests, because a NaN fails every comparison:
 	// "is this inside the range I can use" is false of it, which is why the
 	// negation is the check. See BATCH_LOG.md 131.
 	bool currentUsable = dot(current, current) < 1.0e18;
 
-	// BATCH 758: THE ENVIRONMENT REFLECTION IS COMPUTED HERE AND APPLIED AFTER
-	// THE RESOLVE.
+	// THE ENVIRONMENT REFLECTION IS COMPUTED HERE AND APPLIED TO `current` BEFORE
+	// THE TAA RESOLVE (batch 1039), over the fogged scene (b1055 P1 put the fog
+	// composite in front of it, above). The arrangement has changed several times:
+	// the history below records each turn so that none is undone by accident.
 	//
-	// Batches 664 and 674 are the history of the other arrangement. 664 moved the
-	// reflection into this pass so the history would average its dither; 674
-	// widened the neighbourhood clamp by |reflectionDelta| so the clamp would not
-	// cut the reflected part back out. Both were right about what they solved, and
-	// together they made a reflection live as long as the picture around it -
-	// about 1/(1-0.85) = 6.7 frames at the TAA_STRENGTH of the day. That is
-	// the author's trailing, lagging water reflection.
+	// Batches 664 and 674 are the first arrangement. 664 moved the reflection into
+	// this pass so the history would average its dither; 674 widened the
+	// neighbourhood clamp by |reflectionDelta| so the clamp would not cut the
+	// reflected part back out. Both were right about what they solved, and together
+	// they made a reflection live as long as the picture around it - about
+	// 1/(1-0.85) = 6.7 frames at the TAA_STRENGTH of the day. That is the author's
+	// trailing, lagging water reflection.
 	//
-	// BATCH 778: the default was 0.125 then, a 1.1-frame history, and b1013 moved it
-	// to 0.85 - about 6.7 frames - which is what pushes the swing this note describes
-	// onto whatever rides in that history. The arrangement below is unchanged:
-	// trail this note describes is gone. The arrangement below is unchanged -
-	// the reflection is still composited after the resolve - and that is why the
-	// reflection does not trail. What the short history buys is the swing the
-	// author reported in 777; see the note on TAA_STRENGTH in lib/taa.glsl.
-	//
-	// Neither reference pack puts a reflection in its temporal history. Sundial
+	// BATCH 758 moved the reflection after the resolve and removed the widening:
+	// a reflection added after the resolve is a fresh noisy sample with nothing
+	// downstream to average it, which is exactly why 664 had moved it in; the note
+	// here said the answer was not to put it back but to stop the trace needing a
+	// temporal average. Its observation about the reference packs, kept as history:
+	// neither put a reflection in the temporal history it read - Sundial
 	// composites in Composite0 through Composite3 and resolves in Composite7 and
-	// Composite9; Bliss composites in composite1.fsh and resolves in
-	// composite5.fsh. In both the reflection is an INPUT to the resolve, not part
-	// of its history, so it is never averaged across frames and cannot trail.
+	// Composite9; Bliss composites in composite1.fsh and resolves in composite5.fsh
+	// - and b758 argued the reflection was an INPUT to the resolve there, not part
+	// of its history.
+	//
+	// BATCH 778 recorded that the default history weight was 0.125 then, a
+	// 1.1-frame history, and b1013 moved it to 0.85 - about 6.7 frames - which is
+	// what pushes the swing 777 reported onto whatever rides in that history; see
+	// the note on TAA_STRENGTH in lib/taa.glsl.
+	//
+	// BATCH 1038 froze the trace's frame phase (758 had removed the frame term
+	// from the wrapper; 1035 had brought it back as an eight-frame cycle). That
+	// removed one noise source and not the symptom, because the scene the trace
+	// samples still moves. BATCH 1039 then reversed the 758 order: the reflection
+	// is applied to `current` HERE, before the resolve, and the history carries
+	// it; see the ⚠️ BATCH 1039 note at the composite below. This paragraph has
+	// claimed "`traceDither` is a spatial dither now" since 758, and it was not:
+	// the expression carried `+ float(frameCounter & 7) * 0.125` until 1038
+	// removed it. Read that line before changing it: an offset that changes per
+	// frame is pure flicker here, and the note in lib/raytrace.glsl says why at
+	// the sample.
 	//
 	// So the trace still happens here - it needs this pixel's depth and material,
-	// and it is the same work either way - but the result is applied to `resolved`
-	// below rather than to `current`. The two values are declared outside the
-	// branch so that they survive to that point.
-	//
-	// WHAT THIS COSTS, and why it is not paid in the history. The trace dithers its
-	// ray start, and a reflection applied after the resolve is a fresh noisy sample
-	// with nothing downstream to average it - which is exactly why 664 moved it.
-	// The answer is not to put it back: it is to stop the trace needing a temporal
-	// average.
-	//
-	// ⚠️ AND THAT ANSWER ONLY BECAME TRUE IN BATCH 1038. This paragraph has claimed
-	// "`traceDither` is a spatial dither now" since batch 758, and it was not: the
-	// expression carried `+ float(frameCounter & 7) * 0.125` until 1038 removed it,
-	// so the dither was still moving every frame with nothing to average the move.
-	// What 758 did was remove the clamp widening and the frame term from the OTHER
-	// half - the wrapper - and the phase came back in 1035 wearing an eight-frame
-	// cycle. Read that line before changing it: an offset that changes per frame is
-	// pure flicker here, and the note in lib/raytrace.glsl says why at the sample.
+	// and it is the same work either way - and since 1039 its result is applied to
+	// `current` before the resolve rather than to `resolved` after it.
 	//
 	// One-step rollback: `git -C Firmament revert <this commit>`.
 	vec3 environmentReflection = vec3(0.0);
@@ -801,7 +845,8 @@ void main() {
 		// function as well as the colour it takes: with energy conservation on,
 		// that fraction is what the reflection replaces in the picture rather than
 		// something added to it. Declared above, so that it survives to the point
-		// after the resolve where it is applied.
+		// before the resolve where it is applied (b1039; b758 had applied it after
+		// the resolve, b1055 P1 leaves that history intact).
 
 		// Whether the trace found the world, and how far away what it found was.
 		// Both are read by the reflection debug view below.
@@ -978,7 +1023,7 @@ void main() {
 		// the one thing added AFTER that average - so it was the one thing the jitter
 		// was never averaged out of.
 		//
-		// The history of this exact line, because it has moved three times:
+		// The history of this exact line, because it has moved several times:
 		//   * 664 put the reflection here so the resolve would average its dither;
 		//   * 674 widened the neighbourhood clamp so the clamp would not cut it back
 		//     out, and together they made the reflection live 1/(1-0.85) = 6.7 frames
@@ -990,6 +1035,12 @@ void main() {
 		//     accidental;
 		//   * 1038 froze the trace's frame phase. That removed one noise source and
 		//     not the symptom, because the scene the trace samples still moves.
+		//   * 1039 reversed 758: the reflection is applied to `current` here, before
+		//     the resolve, and the history carries it again. The band is still
+		//     built without the reflection and widened by reflectionContribution.
+		//   * b1055 P1: the fog is composited into `current` before this block, so
+		//     the reflection is composited over the fogged frame. The reflection
+		//     formula below is unchanged.
 		//
 		// So 758-1038 was a decision to trade convergence for trailing, and the
 		// trade was wrong: it compares a reflection averaged over eight jittered
@@ -998,11 +1049,12 @@ void main() {
 		// single-sample one.
 		//
 		// ⚠️ WHAT MAKES IT WORK IS THE CLAMP BYPASS, NOT THIS LINE. The band is built
-		// from colortex0's neighbourhood, which carries no reflection, so a history
-		// that does carry one is out of band every frame and is pulled back to the
-		// reflection-free mean. See the bypass at the clamp below - without it this
-		// line changes nothing, which is exactly what 758 measured and why 1035 had to
-		// take the reflection back out again.
+		// from the fogged colortex0 neighbourhood (currentScene; b1055 P1), which
+		// carries no reflection, so a history that does carry one is out of band
+		// every frame and is pulled back to the reflection-free mean. See the bypass
+		// at the clamp below - without it this line changes nothing, which is
+		// exactly what 758 measured and why 1035 had to take the reflection back
+		// out again.
 		#if PBR_ENERGY_CONSERVATION
 			reflectionContribution = abs(environmentReflection
 				- current * reflectionWeight);
@@ -1154,6 +1206,19 @@ void main() {
 	// Gather the neighbourhood of the current frame, which serves two purposes:
 	// it bounds what the history is allowed to say, and it provides the blurred
 	// version used for sharpening below.
+	//
+	// b1055 P1: the neighbourhood is built from the FOGGED scene without the
+	// reflection. The centre is `currentScene` (exact: colortex0 from the top,
+	// composited with this pixel's own `volumetrics`). Each of the eight fetched
+	// neighbours is fogged inside the loop below with the SAME `volumetrics` - the
+	// centre pixel's upsampled fog - before the finiteness test. That is an
+	// approximation at depth discontinuities and silhouettes, where the neighbour's
+	// own fog genuinely differs from the centre's; it is deliberate: it adds no
+	// upsample fetch for any neighbour (the upscale still runs once per pixel,
+	// at the centre), and for smooth fog the two agree. It is recorded as a P1
+	// on-screen observation item, not hidden. The reflection is not in the band:
+	// it is composited into `current` after `currentScene` was taken, and the band
+	// is widened by reflectionContribution instead (b1039).
 	vec3 neighborhoodSum = vec3(0.0);
 	vec3 neighborhoodSquareSum = vec3(0.0);
 	float neighborhoodCount = 0.0;
@@ -1179,11 +1244,22 @@ void main() {
 				ivec2(0), screenSize - 1);
 			vec3 neighbor = texelFetch(colortex0, offsetPixel, 0).rgb;
 
+			// b1055 P1: the neighbour enters the neighbourhood with the same fog
+			// composite the centre got, using the centre's `volumetrics` (see the
+			// note above the sums). The guard is the same one the centre's composite
+			// is under, so with VOLUMETRIC_FOG off `volumetrics` is not in scope and
+			// this line is not compiled either: `neighbor` is colortex0 as it was.
+			#ifdef VOLUMETRIC_FOG
+				neighbor = neighbor * volumetrics.a + volumetrics.rgb;
+			#endif
+
 			// The same test as on the centre pixel, and for the same reason: one
 			// pixel that is not a number would otherwise make the mean, the
 			// deviation and the clamp that is built from them all NaN, which turns
 			// a single bad pixel into a region of them. A neighbour that cannot be
-			// used is left out of both sums and counted as nothing.
+			// used is left out of both sums and counted as nothing. The test is on
+			// the fogged `neighbor` (b1055 P1), the same quantity and the same
+			// bound that `currentUsable` applies to the fogged centre.
 			if (!(dot(neighbor, neighbor) < 1.0e18)) {
 				continue;
 			}
@@ -1208,24 +1284,32 @@ void main() {
 	// the history is clamped to - can therefore differ in their last few bits.
 	// The maximum is not in that list: colortex0 is R11F_G11F_B10F, an unsigned
 	// format with no negative zero in it, so the largest of the nine is the
-	// largest of the nine whichever order they arrive in.
+	// largest of the nine whichever order they arrive in. The fog composite does
+	// not change that: it is the same monotone affine map in each channel for the
+	// centre and all eight neighbours (same `volumetrics`), so the maximum is
+	// still the largest of the nine whichever order they arrive in (b1055 P1).
 	if (currentUsable) {
-		// currentRaw rather than current, and that is the whole of batch 665: the
-		// eight fetched neighbours have no reflection in them (colortex0 does not
-		// carry one), so the ninth - the centre, folded in here - must not either,
-		// or the bound this band produces is a bound for a different picture than
-		// the one the history holds. See the note on reflectionDelta above.
-		neighborhoodSum += currentRaw;
-		neighborhoodSquareSum += currentRaw * currentRaw;
+		// currentScene rather than current, and the reason is batch 665's carried
+		// through b1055 P1's fog: the eight fetched neighbours have no reflection in
+		// them (they are colortex0 plus the fog composite), so the ninth - the
+		// centre, folded in here - must not have one either, or the bound this band
+		// produces is a bound for a different picture than the one the history
+		// holds. `current` has had the reflection composited into it by now;
+		// `currentScene` is the centre right after its fog composite, before the
+		// reflection. See the note on reflectionContribution above.
+		neighborhoodSum += currentScene;
+		neighborhoodSquareSum += currentScene * currentScene;
 		neighborhoodCount += 1.0;
-		neighborhoodMaximum = max(neighborhoodMaximum, currentRaw);
+		neighborhoodMaximum = max(neighborhoodMaximum, currentScene);
 	}
 
 	// No usable neighbour at all would leave the maximum at its starting
 	// value, which is not a bound a colour can be clamped to. The loop cannot
-	// leave it there: the clamped pixel coordinates make it at least one.
+	// leave it there: the clamped pixel coordinates make it at least one. The
+	// fallback is the fogged, reflection-free centre (`currentScene`) since
+	// b1055 P1, the same value the branch above folds in.
 	if (neighborhoodCount < 1.0) {
-		neighborhoodMaximum = currentRaw;
+		neighborhoodMaximum = currentScene;
 	}
 
 	// Divided by how many neighbours were usable rather than by nine: a skipped
@@ -1384,11 +1468,12 @@ void main() {
 	// ⚠️ BATCH 1039: THE BAND IS WIDENED BY THE REFLECTION'S OWN CONTRIBUTION, AND
 	// ONLY AT THE PIXELS THAT REFLECT.
 	//
-	// The band is built from colortex0's neighbourhood, and colortex0 carries no
-	// reflection: the reflection is composited into `current` in this pass, one
-	// frame at a time. So at a reflective pixel the history holds a value the band
-	// cannot predict, and without this line the reflection is pulled back towards
-	// the reflection-free mean every frame - which is what b1030 named and what
+	// The band is built from the fogged colortex0 neighbourhood (currentScene and
+	// the fogged neighbours; b1055 P1), which carries no reflection: the reflection
+	// is composited into `current` in this pass, one frame at a time. So at a
+	// reflective pixel the history holds a value the band cannot predict, and
+	// without this line the reflection is pulled back towards the
+	// reflection-free mean every frame - which is what b1030 named and what
 	// b1035 answered by taking the reflection out of the history instead.
 	//
 	// The widening is by `reflectionContribution`, the distance between the
@@ -1405,7 +1490,9 @@ void main() {
 	// lone bright pixel's own value is not a stale sample, so the band may not sit
 	// below it. Placed after the widening for the reason the note above the widening
 	// gives - and with the reflection absent (`reflectionContribution` is zero) this
-	// pair is exactly the batch-1038 order again, line for line.
+	// pair is exactly the batch-1038 order again, line for line. `current` here is
+	// the fogged frame WITH the reflection (b1055 P1): the cap still uses the value
+	// this pixel is actually resolved from.
 	historyUpper = max(historyUpper, current);
 
 	// The history as it arrived, kept so that the pull-back below can measure how
@@ -1650,23 +1737,50 @@ void main() {
 	// as long as the picture around it. That is the trade Bliss, Sundial and
 	// Vibroscat all make, and the author asked for the accumulation over the trail.
 	//
-	// The fog below is still kept out of the TAA history, and that is not a
-	// contradiction: the resolve runs first and the history write at the end of
-	// this pass stores `resolved` (and never `shown`), so the volumetric fog
-	// composited into `shown` after the resolve is not in the history. It has a
-	// temporal stage of its own (composite1.fsh), so writing it here would
-	// average it twice.
+	// THE VOLUMETRIC FOG IS IN `resolved` AND IN THE HISTORY TOO, AS OF b1055 P1.
+	// The guarded composite at the top of main() is the one fog composite in this
+	// pass; it runs BEFORE the reflection block and BEFORE the resolve. So the
+	// resolve's `current` is fogged (and then reflected), `resolved` is fogged, and
+	// the history written at the end of this pass - gl_FragData[1], `resolved` and
+	// never `shown` - carries fog. This is a deliberate change from b1046-b1054,
+	// when the fog was composited into `shown` after the resolve and the history
+	// did not carry fog: the fog now shares the TAA resolve's neighbourhood clamp
+	// and full-resolution history, the same machinery as the rest of the frame, in
+	// addition to the fog's own quarter-resolution temporal resolve (composite1.fsh)
+	// feeding colortex1.
+	//
+	// What the history still does NOT carry: the water absorption and the
+	// underwater boundary fog - those are applied to `shown` below, after `resolved`
+	// was made. The End sky repaint is NOT excluded: the #if END_SKY block above may
+	// replace `resolved` for End sky pixels, so those pixels' history is the repainted
+	// value (the same fact the notes at the top of shown and at the history write say).
 
 	// What the screen shows: starts as the resolved frame (unless the TAA debug
-	// view below is on), then goes through the water absorption / boundary fog
-	// and finally the volumetric fog composite, all AFTER `resolved` was made.
-	// The history written underneath is `resolved` itself, without any of those
-	// three: a diagnostic must not change what it is diagnosing.
+	// view below is on). Since b1055 P1 `resolved` already carries the volumetric
+	// fog (composited into `current` before the resolve). On top of it, AFTER the
+	// resolve was made:
+	//   * the End sky repaint above may have replaced `resolved` for End sky pixels;
+	//   * the TAA debug view may replace `shown` wholesale;
+	//   * the water absorption and the underwater boundary fog below act on `shown`;
+	//   * the End sky repaint above has already acted on `resolved`, so it is the
+	//     only one of these four that reaches the history (see the #if END_SKY block).
+	// None of the four is carried into the history except that End sky repaint:
+	// the history holds `resolved` (which may have been repainted for End sky pixels),
+	// without water absorption, boundary fog or the debug swap.
+	// There is NO volumetric fog composite here any more: the old guarded block that
+	// did `shown = shown * volumetrics.a + volumetrics.rgb` was removed in b1055 P1,
+	// and the composite lives at the top of main() only.
+	// The history written underneath is `resolved` itself: with no water absorption
+	// or boundary fog, as a diagnostic must not change what it is diagnosing.
 	vec3 shown = resolved;
 
 	#ifdef TAA_DEBUG
 		// Left half, what this pass was handed; right half, what it made of it.
 		// See the note on TAA_DEBUG in lib/taa.glsl for how to read it.
+		//
+		// b1055 P1: the left half is `currentRaw`, the colortex0 value BEFORE the
+		// fog composite and BEFORE the reflection - no fog and no reflection. The
+		// right half is `resolved`: with fog (and, with TAA on, the reflection).
 		shown = gl_FragCoord.x < viewWidth * 0.5 ? currentRaw : resolved;
 
 		// And the one fact the source cannot settle (batch 635, from the TAA
@@ -1707,8 +1821,9 @@ void main() {
 	// Why HERE. This pass sees everything the frame has: the opaque scene, the
 	// translucents, and the models drawn after the deferred pass - the player's own
 	// body in third person, the held item, armour - which is exactly the set the
-	// per-fragment term got wrong. It is also after the resolve, like the fog below it,
-	// so the absorption is not accumulated into the history.
+	// per-fragment term got wrong. It is also after the resolve, so the absorption
+	// is not accumulated into the history. (The volumetric fog is no longer here:
+	// since b1055 P1 it is composited before the resolve, into `current`.)
 	//
 	// What is deliberately NOT here: the water column above the surface. Upstream
 	// estimated it from the sky light, and that estimate is what broke; a pixel on its
@@ -1771,67 +1886,59 @@ void main() {
 		}
 	#endif
 
-	// VOLUMETRIC FOG: THE COMPOSITE
+	// VOLUMETRIC FOG: WHERE THE COMPOSITE IS NOW (b1055 P1)
 	//
-	// THIS PLACEMENT IS THE WHOLE OF BATCH 581. The fog used to be added in
-	// `final`, the last pass in the frame, so the pack's temporal resolve had never
-	// seen a single pixel of it: every frame's fog was a fresh noisy sample and the
-	// only thing averaging it was the fog pass's own denoise, which works on a
-	// quarter-resolution buffer and cannot use the frame's motion vectors or its
-	// neighbourhood clamp. Bliss composites its fog in `composite3`, well before its
-	// own temporal filter, and that is the structural half of why eight samples look
-	// smooth there: the fog is resolved by the same machinery as the rest of the
-	// frame, over a full-resolution history, at no extra cost because the frame was
-	// going to be resolved anyway.
+	// The one volumetric fog composite in this pass is at the top of main(), in a
+	// `#ifdef VOLUMETRIC_FOG` block right after colortex0 is read and currentRaw is
+	// kept: it upsamples colortex1 at this pixel (`UpsampleVolumetrics(screenCoord,
+	// fogOwnDepth)`) into `volumetrics`, then `current = current * volumetrics.a +
+	// volumetrics.rgb`. That runs BEFORE the reflection block and BEFORE the TAA
+	// resolve. This spot in the pass - after `shown = resolved`, the TAA debug view,
+	// the water absorption and the underwater boundary fog - has NO fog composite
+	// left in it. The old guarded block that used to sit here was removed.
 	//
-	// CURRENT ORDER (b1046 and on): the TAA resolve at `resolved = mix(current,
-	// history, historyWeight)` above runs FIRST. Then `shown = resolved` goes
-	// through the water absorption and boundary fog, and the volumetric fog is
-	// composited into `shown` AFTER the resolve, in the guarded block below.
-	// The history written at the bottom is `resolved` - no water absorption, no
-	// boundary fog and NO volumetric fog. The fog is in the current frame's
-	// colortex0 output and so reaches everything downstream (bloom, final), but
-	// it is not part of the TAA resolve or its history.
+	// History of this placement:
+	//   * BATCH 581 moved the fog out of `final` into this pass. The fog used to be
+	//     added in `final`, the last pass in the frame, so the pack's temporal
+	//     resolve had never seen a single pixel of it: every frame's fog was a fresh
+	//     noisy sample and the only thing averaging it was the fog pass's own
+	//     denoise, which works on a quarter-resolution buffer and cannot use the
+	//     frame's motion vectors or its neighbourhood clamp. Bliss composites its fog
+	//     in `composite3`, well before its own temporal filter, and that is the
+	//     structural half of why eight samples look smooth there.
+	//   * b1046 through b1054: the composite was after the TAA resolve, on `shown`
+	//     (the guarded block at this spot). `resolved` and the history it writes
+	//     did not carry fog; the fog had only its own temporal stage, composite1.fsh.
+	//   * b1055 P1 (this arrangement): the composite is before the TAA resolve, on
+	//     `current`. The TAA neighbourhood, variance band and history now carry fog,
+	//     and the fog shares the TAA resolve's neighbourhood clamp and
+	//     full-resolution history in addition to composite1's quarter-resolution
+	//     history. The 8 fetched neighbours use the centre's `volumetrics` - a
+	//     0-extra-fetch approximation, see the neighbourhood note in the TAA path.
 	//
-	// * after the resolve, because the fog is not part of the picture the resolve
-	// accumulates. Its own temporal stage lives in composite1.fsh (the
-	// quarter-resolution fog resolve) and runs on persistent images of its own;
-	// feeding fog into this pass's input as well would
-	// average it twice, at two different resolutions with two different sets of
-	// weights, and the second average would be of a signal the first had already
-	// filtered - which is how a filter turns into a smear;
-	// * after the resolve also means it is in `shown` before colortex0 is written
-	// below, so the fog reaches the passes that read the written frame: the
-	// bloom levels are built from it and the final pass reads it. Nothing
-	// downstream needs to know the fog is there. (The environment reflection is
-	// computed earlier in this pass from colortex4 and applied to `current`
-	// before the resolve; it does not read the fog.)
+	// What is still applied AFTER the resolve: the End sky repaint (to `resolved`,
+	// for End sky pixels - see the #if END_SKY block above; an existing property,
+	// unchanged), the TAA debug swap, the water absorption, and the underwater
+	// boundary fog (the last three on `shown`). `shown` is written to gl_FragData[0]
+	// / colortex0, so the fog (in `resolved` -> `shown`) reaches the passes that
+	// read the written frame: the bloom levels are built from it and the final pass
+	// reads it. Nothing downstream needs to know.
 	//
-	// The history written below is `resolved`, the resolved frame WITHOUT the
-	// volumetric fog (and without the water absorption / boundary fog), on purpose.
-	// The history is what the next frame's resolve accumulates onto, so fog in it
-	// would be re-resolved every frame: a feedback loop whose gain is the TAA
-	// strength, and this pack has already paid once for a loop like that (the
-	// reflection feedback whose symptom was a black blot that grew). Keeping it out
-	// costs nothing - the fog is added afresh every frame from composite1's
-	// temporally resolved colortex1 buffer, which does its own accumulating.
-	#ifdef VOLUMETRIC_FOG
-		// The depth is read here rather than taken from the resolve above: the
-		// resolve's own depth is its anchor's, chosen from a neighbourhood, and this
-		// filter wants THIS pixel's - see FogViewDistance, which both numbers it
-		// compares have to be measured with for the comparison to mean anything.
-		float fogOwnDepth = texelFetch(depthtex0, pixel, 0).r;
-
-		vec4 volumetrics = UpsampleVolumetrics(screenCoord, fogOwnDepth);
-
-		shown = shown * volumetrics.a + volumetrics.rgb;
-	#endif
+	// The history written below is `resolved`, the resolved frame WITH the
+	// volumetric fog (it is in `current` before the resolve) and WITHOUT the water
+	// absorption / boundary fog. The environment reflection is computed earlier in
+	// this pass from colortex4 and applied to `current` after the fog and before
+	// the resolve; it does not read the fog.
 
 	gl_FragData[0] = vec4(shown, 1.0);
 
-	// The history written here is `resolved` - the TAA-resolved image, NOT the
-	// raw frame and NOT `shown` (so it excludes the volumetric fog, water
-	// absorption and boundary fog applied to `shown` after the resolve):
+	// The history written here is `resolved` - the TAA-resolved image, NOT the raw
+	// frame and NOT `shown`. Since b1055 P1 it CARRIES the volumetric fog
+	// (composited into `current` before the resolve, and after the reflection block
+	// so the reflection is in it too); it excludes only the water absorption and
+	// boundary fog applied to `shown` after the resolve, and the TAA debug swap.
+	// (The End sky repaint in the #if END_SKY block above may have replaced
+	// `resolved` for End sky pixels, an existing property unchanged by b1055 P1.)
 	// accumulating already-resolved frames is what gives the effect its
 	// temporal reach.
 	//

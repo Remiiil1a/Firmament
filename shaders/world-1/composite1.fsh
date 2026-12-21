@@ -1,4 +1,5 @@
-// Firmament — volumetric fog temporal resolve (batch 1046).
+// Firmament — volumetric fog temporal resolve (batch 1046; depth anchor and
+// depth-gated neighbourhood from b1055 P1, 2026-12-22).
 //
 // The fog march in /composite.fsh writes THIS FRAME'S RAW scattering and
 // absorbance into colortex1. This pass is its own quarter-resolution temporal
@@ -6,13 +7,38 @@
 // separately kept history image against the current raw's min/max, and mixes
 // only 10% of the current raw into that bounded history. It then writes the
 // resolved value to colortex1, which composite2.fsh reads for its depth-gated
-// upscale and composites into the frame AFTER its TAA resolve.
+// upscale and composites into the frame BEFORE its TAA resolve (b1055 P1; until
+// b1054 that composite ran after the resolve, on `shown`).
 //
 // Current pass order (Iris dispatches composites in numeric order):
 // composite = raw march, composite1 = this fog temporal resolve, composite2 =
-// TAA resolve followed by the fog upsample/composite, composite3 = light bleed.
+// fog composite followed by the TAA resolve, composite3 = light bleed.
 // Batch 1046 shifted the names into this order; the old names composite1/
 // composite2 were the latter two before that batch.
+//
+// b1055 P1 changes in this pass (temporal attribution):
+//   * DEPTH ANCHOR. When the camera moves, the history is reprojected from an
+//     anchor point on THIS FRAME'S surface at this pixel: the depth is read from
+//     depthtex0 at the fog texel's centre (the same pixel the raw pass marched
+//     with), linearised to blocks by FogViewDistance (from lib/fog_distance.glsl,
+//     the upscale's own arithmetic), and the anchor is placed that many blocks
+//     along the ray. Sky or invalid depth (depth >= 1, NaN) and anything past
+//     FOG_UPSAMPLE_MAX_DISTANCE fall back to the fixed
+//     FOG_DENOISE_ANCHOR_DISTANCE (64 blocks); a clamped distance of 1.0e4 is
+//     never used as an anchor. With the camera still the history coordinate is
+//     this texel's own coordinate, as before (the centre depth is still fetched
+//     for the gate below).
+//   * DEPTH-GATED NEIGHBOURHOOD. The 3x3 raw envelope only admits a neighbour
+//     whose depth distance differs from the centre's by at most
+//     FOG_UPSAMPLE_DEPTH_GATE (the shared constant in fog_options.glsl, the same
+//     value the upscale's tap gate uses), so a near wall and a far mountain do
+//     not blend into one envelope. The raw neighbour texels are still fetched
+//     for all eight neighbours; the gate only decides which of them enter
+//     colMin/colMax. The centre is always in both (initialised to raw).
+//     Depth cost: 1 centre + 8 neighbour depthtex0 fetches per fog texel.
+//   * composite2 now composites the volumetric fog into its `current` BEFORE its
+//     TAA resolve, so the TAA history it writes (gl_FragData[1]) carries fog too.
+//     This pass is still the fog's own quarter-resolution temporal stage.
 //
 // The history is two persistent images (`fog_history` and `fog_history_b` in
 // shaders.properties) rather than the previous contents of colortex1 itself.
@@ -50,6 +76,12 @@
 // The raw fog buffer written by /composite.fsh (colortex1, 1/4 resolution by
 // default, 1/1 with VOLUMETRIC_FOG_FULL_RES).
 uniform sampler2D colortex1;
+// This frame's depth buffer at full view resolution: the linear distance of
+// each fog texel's corresponding pixel is the history anchor and the gate
+// (b1055 P1). Read through FogViewDistance below; declared unconditionally, as
+// are the include and FogViewDistance calls, so this file still compiles with
+// VOLUMETRIC_FOG statically off (Iris skips this pass then).
+uniform sampler2D depthtex0;
 uniform float viewWidth;
 uniform float viewHeight;
 
@@ -85,15 +117,32 @@ layout(rgba16f) uniform image2D fog_history_b;
 // previousCameraPosition, viewWidth and viewHeight in scope.
 #include "/lib/reproject.glsl"
 
+// The pack's one linearisation of scene depth for weight comparisons: provides
+// FogViewDistance(ivec2 pixel, float depth) and FOG_UPSAMPLE_MAX_DISTANCE (1.0e4).
+// It declares no uniforms itself and needs viewWidth, viewHeight and
+// gbufferProjectionInverse in scope, so it follows the declarations above. The
+// guarded header makes a second include harmless; this file had never included
+// it before b1055 P1. Unconditional: the depth anchor and the depth gate both
+// call FogViewDistance, and FOG_UPSAMPLE_DEPTH_GATE (the shared threshold they
+// compare against) comes from /environment/effects/fog_options.glsl included at
+// the top of this file. Neither is inside a VOLUMETRIC_FOG guard.
+#include "/lib/fog_distance.glsl"
+
 // The output is colortex1: its read side is this frame's raw, its write side is
 // the resolved value that composite2 reads next. DRAWBUFFERS:1 names only
 // colortex1; gl_FragData[0] reaches that same attachment.
 /* DRAWBUFFERS:1 */
 
-// The previous frame's history anchor sits a fixed distance along this ray.
-// It has no depth in it, so the point does not flip at a silhouette when the
-// ray passes from a near surface to a distant one; the same value is used while
-// the camera is still or moving.
+// The previous frame's history anchor fallback, a fixed distance along this ray.
+// Until b1055 P1 the anchor ALWAYS sat at this fixed distance: it had no depth
+// in it, so the point did not flip at a silhouette, but it also did not follow
+// the surface under it: a fog texel at the end of the frame, or on a foreground
+// wall, reprojected a point 64 blocks away. b1055 P1 keeps this as the FALLBACK
+// only: the anchor now sits on this frame's surface at the pixel's depth
+// (anchorDistance = centerDistance), and this 64.0 is used when the centre depth
+// is sky/invalid (depthtex0 >= 1.0 or NaN) or its distance reached
+// FOG_UPSAMPLE_MAX_DISTANCE. It is never the anchor for real geometry nearer
+// than that ceiling; a clamped 1.0e4 is never used as the anchor.
 const float FOG_DENOISE_ANCHOR_DISTANCE = 64.0;
 
 #ifdef VOLUMETRIC_FOG_DENOISE
@@ -117,7 +166,28 @@ void main() {
 	vec4 resolved = raw;
 
 	#ifdef VOLUMETRIC_FOG_DENOISE
+		// CENTRE DEPTH AND DISTANCE (b1055 P1): read once per fog texel, used by
+		// BOTH the depth-gated neighbourhood below and the depth anchor further
+		// down. The fog texel at `coord` stands for a full-resolution view pixel:
+		// the centre of the fog texel in UV, mapped to the view pixel whose texel
+		// centre contains it, clamped into the view. `viewSize` is the view in
+		// full-resolution pixels; `fogUv` is this texel's UV in the fog buffer
+		// (texel centre, (coord + 0.5) / fogSize), which is the same UV the raw
+		// pass marched its ray through and the same UV the history reprojection
+		// below uses.
+		// FogViewDistance(pixel, depth) returns the scene distance in blocks and
+		// is guaranteed finite and <= FOG_UPSAMPLE_MAX_DISTANCE (1.0e4). For sky
+		// or any invalid depth (depth >= 1.0, or NaN) it returns that ceiling:
+		// the centre distance of a sky pixel is 1.0e4, never a NaN.
+		ivec2 viewSize = ivec2(viewWidth, viewHeight);
+		vec2 fogUv = (vec2(coord) + 0.5) / max(vec2(fogSize), vec2(1.0));
+		ivec2 depthPixel = clamp(ivec2(fogUv * vec2(viewWidth, viewHeight)),
+			ivec2(0), viewSize - 1);
+		float centerDepth = texelFetch(depthtex0, depthPixel, 0).r;
+		float centerDistance = FogViewDistance(depthPixel, centerDepth);
+
 		// Current-frame raw's centre plus its eight neighbours, in fog texels.
+		// The centre is always in the envelope (colMin and colMax start at raw).
 		vec4 colMin = raw;
 		vec4 colMax = raw;
 		for (int j = -1; j <= 1; j++) {
@@ -125,8 +195,38 @@ void main() {
 				if (i == 0 && j == 0) {
 					continue;
 				}
-				vec4 tap = texelFetch(colortex1,
-					clamp(coord + ivec2(i, j), ivec2(0), fogSize - 1), 0);
+				ivec2 tapCoord = clamp(coord + ivec2(i, j), ivec2(0), fogSize - 1);
+				// The raw neighbour is fetched for ALL EIGHT neighbours, exactly
+				// as before b1055 P1 (the 9 raw colortex1 fetches per fog texel
+				// are unchanged). The depth gate below only decides whether this
+				// neighbour enters colMin/colMax; it never changes the raw fetch
+				// count.
+				vec4 tap = texelFetch(colortex1, tapCoord, 0);
+
+				// DEPTH GATE ON THE NEIGHBOUR (b1055 P1). The neighbour's fog
+				// texel stands for the full-resolution pixel at the centre of
+				// `tapCoord`, mapped the same way as the centre above; its depth
+				// is read from depthtex0 at that pixel and linearised with the
+				// one shared FogViewDistance. FOG_UPSAMPLE_DEPTH_GATE is the
+				// shared constant from fog_options.glsl (1.0 blocks, the same
+				// hard gate the upscale uses; not an exp falloff, not a local
+				// copy). A gap of exactly the gate passes (the rejection is
+				// strict >, so taps within <= the gate are kept). Both distances
+				// are finite and inside FOG_UPSAMPLE_MAX_DISTANCE, so the gap is
+				// finite: two sky taps have the same ceiling and gap 0, a sky tap
+				// against any real surface has a gap above the gate unless the
+				// surface is right at the ceiling. Each admitted neighbour then
+				// updates the envelope; a rejected one is left out of both.
+				// Depth cost: the centre 1 + 8 neighbours = 9 depthtex0 fetches
+				// per fog texel (see the cost note in the b1055 plan).
+				ivec2 tapPixel = clamp(ivec2((vec2(tapCoord) + 0.5) / vec2(fogSize)
+					* vec2(viewWidth, viewHeight)), ivec2(0), viewSize - 1);
+				float tapDistance = FogViewDistance(tapPixel,
+					texelFetch(depthtex0, tapPixel, 0).r);
+				if (abs(tapDistance - centerDistance) > FOG_UPSAMPLE_DEPTH_GATE) {
+					continue;
+				}
+
 				colMin = min(colMin, tap);
 				colMax = max(colMax, tap);
 			}
@@ -135,13 +235,16 @@ void main() {
 		#ifdef IRIS_FEATURE_CUSTOM_IMAGES
 			// Where this fog texel was on the previous frame's screen. When the
 			// camera has not moved or turned this is its own texel; otherwise
-			// reproject an anchor point at a fixed ray distance through the
-			// previous frame's matrices. The ray direction comes through the
-			// transpose of the view rotation so it is in WORLD axes, and the
-			// inverse's translation is the eye offset for bobbing - the same
-			// arithmetic the fog march and old denoise used.
-			vec2 fogCoord = gl_FragCoord.xy;
-			vec2 fogUv = fogCoord / max(vec2(fogSize), vec2(1.0));
+			// reproject an anchor point through the previous frame's matrices.
+			// The anchor is ON THIS FRAME'S SURFACE since b1055 P1: `anchorDistance`
+			// is the centre distance read above (already in blocks along this
+			// ray), except for sky/invalid depth or the ceiling, where it is the
+			// 64-block fallback FOG_DENOISE_ANCHOR_DISTANCE. The ray direction
+			// comes through the transpose of the view rotation so it is in WORLD
+			// axes, and the inverse's translation is the eye offset for bobbing -
+			// the same arithmetic the fog march and old denoise used. `fogUv` is
+			// the one declared above (texel centre UV); it is used for the ray
+			// and for ReprojectWorldPosition.
 			ivec2 historyCoord = coord;
 			bool hasHistoryPosition = true;
 
@@ -152,13 +255,21 @@ void main() {
 				&& all(equal(gbufferModelView[3], gbufferPreviousModelView[3]));
 
 			if (!cameraStill) {
+				// Depth anchor: this frame's surface distance at this fog texel,
+				// or the 64-block fallback for sky/invalid depth (centerDepth not
+				// below 1.0) and for a distance at the ceiling. The two-part test
+				// keeps a clamped 1.0e4 from ever being used as an anchor.
+				float anchorDistance = FOG_DENOISE_ANCHOR_DISTANCE;
+				if (centerDepth < 1.0 && centerDistance < FOG_UPSAMPLE_MAX_DISTANCE) {
+					anchorDistance = centerDistance;
+				}
 				vec2 ndc = fogUv * 2.0 - 1.0;
 				vec4 midPoint = gbufferProjectionInverse * vec4(ndc, 0.0, 1.0);
 				vec3 viewDirection = normalize(midPoint.xyz / midPoint.w);
 				vec3 rayDirection = normalize(transpose(mat3(gbufferModelView)) * viewDirection);
 				vec3 eyeOffset = gbufferModelViewInverse[3].xyz;
 				vec3 anchorWorldPos = cameraPosition + eyeOffset
-					+ rayDirection * FOG_DENOISE_ANCHOR_DISTANCE;
+					+ rayDirection * anchorDistance;
 				Reprojection rep = ReprojectWorldPosition(anchorWorldPos, fogUv);
 				hasHistoryPosition = !rep.offScreen && !rep.behindCamera;
 				if (hasHistoryPosition) {

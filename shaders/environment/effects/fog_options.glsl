@@ -1,16 +1,23 @@
 // The volumetric fog's options, in ONE shared header - the only place this pack
 // defines any of them.
 //
-// This header holds the medium's master switch (VOLUMETRIC_FOG, on by default)
-// and its two temporal options (VOLUMETRIC_FOG_DENOISE and
-// VOLUMETRIC_FOG_DENOISE_STRENGTH). Three programs include it directly:
+// This header holds the medium's master switch (VOLUMETRIC_FOG, on by default),
+// its two temporal options (VOLUMETRIC_FOG_DENOISE and
+// VOLUMETRIC_FOG_DENOISE_STRENGTH), and the one depth gate the fog upscale and
+// the fog resolve share (FOG_UPSAMPLE_DEPTH_GATE, a constant, not an option).
+// Three programs include it directly:
 //
 //  * environment/effects/volumetric_fog.glsl - the raw march's density and
 //    option file, included by program/post/volumetric_fog.fsh; the final pass
 //    (program/post/postprocessing.fsh) gets these options through this include
 //    chain as well;
-//  * composite1.fsh - the fog's own quarter-resolution temporal resolve;
+//  * composite1.fsh - the fog's own quarter-resolution temporal resolve. As of
+//    b1055 P1 it anchors its reprojection on this frame's depth at its pixel
+//    (depthtex0, linearised by FogViewDistance) and gates its 3x3 raw envelope
+//    with the same FOG_UPSAMPLE_DEPTH_GATE constant the upscale uses;
 //  * composite2.fsh - the TAA resolve and the volumetric fog upsample/composite.
+//    As of b1055 P1 the fog is composited into `current` BEFORE the TAA
+//    resolve, so the TAA neighbourhood and the history it writes carry fog.
 //
 // Iris discovers options from every connected source file; defining them in one
 // header keeps the option set unambiguous (duplicate same-name booleans with
@@ -33,8 +40,9 @@
 // ray per texel with step boundaries offset by a per-frame dither, so a raw
 // frame is visibly noisy. The temporal resolve lives in composite1.fsh: it
 // reads the current raw frame from colortex1, takes the min/max of its 3x3 fog-
-// texel neighbourhood (the centre plus its eight neighbours) and clamps the
-// independently stored previous frame's resolved history image between those
+// texel neighbourhood (the centre plus its eight neighbours, each admitted only
+// when its depth is within FOG_UPSAMPLE_DEPTH_GATE of the centre's) and clamps
+// the independently stored previous frame's resolved history image between those
 // bounds, then mixes 10% current raw with 90% of that bounded history. With the
 // option off no resolve is compiled and the raw frame is passed through unchanged.
 #define VOLUMETRIC_FOG_DENOISE
@@ -44,3 +52,25 @@
 // lengthens the history and smooths further; 1.0 would freeze it forever and is
 // deliberately not in the allowed list. The top of the list is 0.95.
 #define VOLUMETRIC_FOG_DENOISE_STRENGTH 0.9 // [0.0 0.5 0.65 0.75 0.85 0.9 0.95]
+
+// How far apart in distance two points have to be before the fog stops sharing
+// between them, in blocks. A constant, not an option: the upscale's tap weight
+// and the temporal resolve's neighbourhood envelope both read this one value, so
+// a tap the upscale drops and a tap the envelope leaves out are the same taps.
+//
+// Absolute rather than a fraction of the distance, and that is geometric: a
+// fence rail one block in front of a wall is one block in front of it whether the
+// player is standing next to it or two hundred blocks away, and a threshold that
+// grew with distance would keep the two blended together in the far field, which
+// is where a soft edge is most visible.
+//
+// Its cost is the far field and it is a real one: a slope crossed by one fog
+// texel changes depth by more than a block, so on distant terrain the gate rejects
+// taps that are legitimately on the same surface. The taps on the pixel's own texel
+// survive - their gap is zero by construction - so the result degrades to the plain
+// read rather than to nothing.
+//
+// composite2.fsh uses it in UpsampleVolumetrics for the upscale (b1055 P1 moved
+// the definition here from that file); composite1.fsh uses it, in force since
+// b1055 P1, as the hard gate on its 3x3 depth-gated neighbourhood envelope.
+const float FOG_UPSAMPLE_DEPTH_GATE = 1.0;
