@@ -407,15 +407,16 @@ vec4 UpsampleVolumetrics(vec2 screenCoord, float depth) {
 			// Each tap's full-resolution centre pixel is derived from its own fog
 			// texel with the same mapping the raw march and composite1 use:
 			// floor((tapTexel + 0.5) / fogSize * viewSize), clamped into the frame.
-			// The old base*4+2 shortcut was exact only when both axes were multiples
-			// of four; at other sizes it could put the depth gate a texel off. At
-			// 1920x1080 this still gives 4*tapTexel+2, so the shipped quarter-res
-			// path is unchanged. Clamped into the depth texture because texelFetch
-			// outside a texture is undefined rather than clamped - a driver may
-			// return anything, including a value that linearises to a NaN - and this
-			// ring reaches past the frame's edges near the border. The distance is
-			// worked out at this same clamped pixel, so the depth and the distance
-			// stay the pair they were.
+			// The old base*4+2 shortcut assumed an exact 4x ratio; float32 rounding
+			// in the writer's (t+0.5)/fogSize*viewSize can still land one pixel lower
+			// (at 1920x1080, 11 of 480x270 texels differ from 4*t+2), and non-multiple
+			// sizes can differ more. This mapping matches the raw march and composite1
+			// exactly, so the depth gate reads the same pixel the fog was built from.
+			// Clamped into the depth texture because texelFetch outside a texture is
+			// undefined rather than clamped - a driver may return anything, including
+			// a value that linearises to a NaN - and this ring reaches past the frame's
+			// edges near the border. The distance is worked out at this same clamped
+			// pixel, so the depth and the distance stay the pair they were.
 			ivec2 tapPixel = clamp(ivec2((vec2(tapTexel) + 0.5) / vec2(fogSize)
 				* vec2(viewWidth, viewHeight)), ivec2(0), fullLast);
 			float tapDepth = texelFetch(depthtex0, tapPixel, 0).r;
