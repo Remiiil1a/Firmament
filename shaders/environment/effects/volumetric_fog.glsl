@@ -413,8 +413,15 @@ vec3 VolumetricFogTint() {
 // Nothing else needs changing to get the flat look back, and nothing in the pack
 // assumes the four are equal: FogTimeDensity is a partition of unity whatever the
 // four values are, which is what day_arc_check.py holds it to.
+//
+// The candidate defaults below are 0.006 / 0.001 / 0.003 / 0.004 (morning / noon /
+// evening / night). Noon moves from 0.0 to the allowed 0.001 step so the unified
+// Overworld air tail is never driven by an identically empty midday medium; the other
+// three keep their previous defaults, and all four are in the existing allowed list.
+// These are offline candidates until the author signs off in game; the three Medium
+// profiles do not pin them, so every preset shares them.
 #define FOG_DENSITY_MORNING 0.006 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
-#define FOG_DENSITY_NOON 0.0 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
+#define FOG_DENSITY_NOON 0.001 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 #define FOG_DENSITY_EVENING 0.003 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 #define FOG_DENSITY_NIGHT 0.004 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 
@@ -422,7 +429,7 @@ vec3 VolumetricFogTint() {
 // multiplying it (2026-11-28, the author's decision).
 //
 // ⚠️ IT USED TO BE A MULTIPLIER ON WHICHEVER OF THE FOUR ABOVE WAS CURRENT, and that had a
-// hole nobody had looked through: `FOG_DENSITY_NOON` is 0.0, so at midday rain multiplied
+// hole nobody had looked through: `FOG_DENSITY_NOON` was 0.0, so at midday rain multiplied
 // zero and the medium did not exist - in the one hour a thunderstorm most wants to be seen,
 // and exactly when the author was looking at it. A fixed density is also the honest shape
 // for the question: the rain does not make the morning thicker, it makes the air its own
@@ -774,6 +781,11 @@ const float VOLUMETRIC_FOG_FAR_TAPER = 0.25;
 // That header is now environment/effects/fog_options.glsl and is the single
 // definition of VOLUMETRIC_FOG as well, plus both temporal options; this file,
 // composite1.fsh and composite2.fsh include it. Do not redefine them here.
+//
+// The same header now also carries the ONE definition of ATMOSPHERE_FOG, the distance
+// air haze switch (it used to live in environment/fog.glsl). This include reaches the
+// raw march in program/post/volumetric_fog.fsh, so its analytic tail and the old
+// FogV2 cubic in fog.glsl read the same option. It is not a profile token.
 #include "/environment/effects/fog_options.glsl"
 
 // The Nether's smoke columns.

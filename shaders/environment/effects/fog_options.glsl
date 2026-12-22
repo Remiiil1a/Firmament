@@ -34,6 +34,25 @@
 // default.
 #define VOLUMETRIC_FOG
 
+// The ONE definition of ATMOSPHERE_FOG, the distance air haze switch.
+//
+// It is included by environment/fog.glsl (the deferred compatible FogV2 and all
+// old Fog / FogV2 callers) and by environment/effects/volumetric_fog.glsl (the raw
+// march and its options), so the old cubic and the new analytic tail read one value.
+// It is a plain #define with no value token and is deliberately NOT a token in any
+// profile: the source default is on, and turning it off in the screen is not written
+// back when a preset is applied.
+//
+// On: for ordinary Overworld native dry opaque background air (not the hand, not
+// translucent foreground), the volumetric march and its analytic tail are one medium;
+// the old cubic and old closed-form rain haze are skipped there.
+// Off: the tail is not compiled, the old cubic is compiled out, and those pixels fall
+// back to the border band and the marched volume with the old farTaper window.
+// BORDER_FOG is separate and stays in environment/fog.glsl. The compatible FogV2 keeps
+// its cubic under this macro with the noon share fixed at 0.5 (the retired
+// noon-strength option is gone).
+#define ATMOSPHERE_FOG
+
 // Whether the fog is denoised over time.
 //
 // The march through the medium is a single-sample estimator per fog texel: one

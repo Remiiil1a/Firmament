@@ -128,6 +128,9 @@ uniform sampler2D colortex9;
 // through an out parameter instead, is not called from here.
 #include "/environment/fog.glsl"
 
+// EndDimension() / NetherDimension() for the border-only hand-off below.
+#include "/environment/dimension.glsl"
+
 // vec3 SkyColor(vec3 worldDir), and SkyDither(vec2 fragCoord, vec3 skyColor)
 #include "/environment/sky.glsl"
 
@@ -211,6 +214,12 @@ uniform sampler2D colortex2;
 uniform sampler2D colortex0;
 uniform sampler2D depthtex1;
 
+// The pre-hand opaque depth, for the hand exclusion below. In deferred, depthtex1
+// is the opaque + hand depth (the solid hand is drawn and writes it), while depthtex2
+// holds the opaque depth BEFORE the hand. A hand pixel has depthtex1 < depthtex2, so
+// `!(depthtex1 < depthtex2)` is hand-free. This build's only depthtex2 declaration.
+uniform sampler2D depthtex2;
+
 // ⚠️ HOW MUCH LIGHT THE STRIKE THROWS (batch 949). The bolt itself is drawn by the pack's own
 // gbuffers_lightning (batch 948); what it never did was light anything. This is that half: a
 // column of light at the strike and a splash where it lands, added to the scene here because this
@@ -249,11 +258,38 @@ vec3 ViewPosFromDepth(mat4 inverseProjection, float depth) {
 	return viewPosH.xyz / viewPosH.w;
 }
 
-vec3 ApplyFog(
+// Guarded native Overworld dry opaque background air. Only in the
+// VOLUMETRIC_FOG && ATMOSPHERE_FOG default-water-absorption compile arm, deferred
+// runs after the solid hand and before translucents. These are the pixels the raw
+// march and its analytic tail unify: Overworld and not End or Nether, eye in dry air,
+// not blind, an opaque background pixel (depthtex1 < 1), and NOT the hand
+// (!(depthtex1 < depthtex2); the solid hand wrote depthtex1, depthtex2 is pre-hand
+// and shallower). Everything else keeps the full old Fog. First-version known edge:
+// deferred cannot know which of these opaque backgrounds translucent water / glass
+// will paint over later, so those backgrounds already drop the old cubic here and
+// take the unified tail; translucent surfaces' own FogV2 calls are untouched, but
+// the pixel as a whole is not claimed to be bit-identical to b1056. P2c will handle
+// the translucents themselves.
+bool ApplyFogBorderOnly(float testDepth) {
+	if (dimension != 0 || EndDimension() || NetherDimension()) {
+		return false;
+	}
+	if (isEyeInWaterFog != 0 || !(blindness <= 0.0001)) {
+		return false;
+	}
+	if (!(testDepth < 1.0)) {
+		return false;
+	}
+	float preHandDepth = texelFetch(depthtex2, ivec2(gl_FragCoord), 0).r;
+	return !(testDepth < preHandDepth);
+}
+
+vec3 ApplyFogCore(
 	mat4 inverseProjection,
 	vec3 fragCoord,
 	vec3 background,
-	float skyLight
+	float skyLight,
+	bool borderOnly
 ) {
 	// Project back to view space from the fragment coordinates
 	vec3 viewPos = ViewPosFromDepth(inverseProjection, fragCoord.z);
@@ -294,9 +330,24 @@ vec3 ApplyFog(
 		abs(cameraRelativePos.y),
 		length(cameraRelativePos.xz)
 	);
-	vec4 fog = Fog(sky, fragDistance, fragDistance, skyLight);
+	// borderOnly keeps the independent edge band and the sky gradient, and skips only
+	// the old closed-form air (cubic + rain haze); every other caller gets old Fog.
+	vec4 fog = borderOnly
+		? FogBorderOnly(sky, fragDistance, fragDistance, skyLight)
+		: Fog(sky, fragDistance, fragDistance, skyLight);
 
 	return background * fog.a + fog.rgb;
+}
+
+// The original public ApplyFog signature and behaviour, unchanged for the DH call
+// and every old path; it routes to ApplyFogCore with borderOnly = false (full old Fog).
+vec3 ApplyFog(
+	mat4 inverseProjection,
+	vec3 fragCoord,
+	vec3 background,
+	float skyLight
+) {
+	return ApplyFogCore(inverseProjection, fragCoord, background, skyLight, false);
 }
 
 
@@ -436,12 +487,34 @@ void main() {
 		// The reflection goes on before the fog, so that a reflection far away
 		// fades into the distance exactly as the surface it is on does.
 
+		// Only the guarded native Overworld dry opaque, non-hand pixel takes the
+		// border-only hand-off; DH, non-default water absorption, VOXY and every other
+		// pixel keep the full old Fog.
+		#if defined(VOLUMETRIC_FOG) && defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
+		if (ApplyFogBorderOnly(depth)) {
+			scene = ApplyFogCore(
+				gbufferProjectionInverse,
+				vec3(gl_FragCoord.xy, depth),
+				scene,
+				skylight,
+				true
+			);
+		} else {
+			scene = ApplyFog(
+				gbufferProjectionInverse,
+				vec3(gl_FragCoord.xy, depth),
+				scene,
+				skylight
+			);
+		}
+		#else
 		scene = ApplyFog(
 			gbufferProjectionInverse,
 			vec3(gl_FragCoord.xy, depth),
 			scene,
 			skylight
 		);
+		#endif
 	} else {
 		// Batch 677: under water there is no sky to be seen. The light arriving
 		// from that direction came through the whole water column, and what is

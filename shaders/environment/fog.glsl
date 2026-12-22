@@ -25,6 +25,11 @@
 // only reader in this file, and the haze is now derived from the coefficients.
 #include "/environment/water/absorption.glsl"
 
+// ATMOSPHERE_FOG now lives in fog_options.glsl, the one place this pack defines its
+// fog options. BORDER_FOG below stays here: the distance haze and the edge band are
+// two separate switches (batch 903), and the raw march only needs the first one.
+#include "/environment/effects/fog_options.glsl"
+
 #if !defined (EXTERNALLY_DEFINED_UNIFORMS)
 	uniform vec3 caveFogColor;
 	uniform float eyeSkylight;
@@ -71,29 +76,49 @@ uniform int isEyeInWaterFog;
 // Whether to enable fog that hides the render distance border.
 #define BORDER_FOG
 
-// Whether to enable the distance haze at all - the term that makes far things fade towards the
-// sky instead of staying crisp to the horizon (batch 903).
+// ATMOSPHERE_FOG: whether the distance air haze is enabled. Defined once in
+// environment/effects/fog_options.glsl (included above) - do not define it here.
 //
-// ⚠️ IT IS A SEPARATE SWITCH FROM `BORDER_FOG` ON PURPOSE, and the two answer different
-// questions. `BORDER_FOG` is the band in the last eight blocks before the render distance: it
-// exists to hide the seam where the loaded world stops, and turning it off is how a viewer says
-// "let me see the edge, I want to see the world stop". The atmosphere is the air itself: it is
-// what makes distance read as distance, and it is the reason the pack looks like it fills the
-// world with fog without marching through it - the term is closed-form. A viewer can want one
-// without the other in both directions, so they are two switches rather than one.
+// It is a SEPARATE switch from `BORDER_FOG` (batch 903). `BORDER_FOG` stays owned by
+// this file: it is the band in the last eight blocks before the render distance that
+// hides the seam where the loaded world stops. ATMOSPHERE_FOG owns the air haze. The
+// two are deliberately independent so a viewer can keep or drop either.
 //
-// The rain haze is NOT in here: it is weather rather than atmosphere, it is gated by
-// `RAIN_FOG_DENSITY`, and setting that to 0.0 turns it off.
-#define ATMOSPHERE_FOG
+// What the switch does now:
+//   * Overworld native dry opaque background air (not the hand, not translucent
+//     foreground; see program/post/volumetric_fog.fsh and program/post/copy_and_fog.fsh):
+//     the volumetric march continues into the analytic tail under this switch, and the
+//     deferred FogBorderOnly hand-off keeps only the independent border band - the old
+//     closed-form cubic and rain haze are not added on top.
+//   * Every other path (underwater / lava / blindness, End, Nether, Voxy, DH, sky and
+//     the translucent pass's own FogV2 calls) still calls the full old FogV2/Fog below:
+//     its cubic and its closed-form rain haze are inside FogCore, with the cubic gated
+//     by #ifdef ATMOSPHERE_FOG. With that switch on, both run there as before.
+//   * ATMOSPHERE_FOG off: the analytic tail is not compiled; the raw march runs its old
+//     farTaper closing window; the old cubic in FogCore compiles out. Ordinary pixels
+//     (now back on FogV2, includeAir=true) keep the border band from BORDER_FOG, the
+//     old closed-form rain haze (weather-gated; RAIN_FOG_DENSITY defaults to 0.0) and
+//     the marched volume with its old farTaper window - not the old cubic. The border
+//     band follows BORDER_FOG alone.
+//   * VOLUMETRIC_FOG off: the old full FogV2 (cubic included when ATMOSPHERE_FOG is on)
+//     still runs for ordinary pixels; Low keeps its old look.
+//
+// The old closed-form rain haze below is weather, not the air switch: it is gated by
+// `RAIN_FOG_DENSITY` (0.0 turns it off) and is weather-driven. It now runs only on the
+// compatibility paths (FogCore with includeAir true), never on the border-only hand-off.
+// The retired noon-strength option's share is the fixed constant 0.5 in FogCore.
 
-// The strength of fog at noon. 
-#define ATMOSPHERE_FOG_STRENGTH_NOON 0.5 // [0.0 0.25 0.33 0.5 0.66 0.75 1.0]
-
-vec4 FogV2(
+// The shared closed-form core. `includeAir` keeps the old atmosphere:
+// true is the original FogV2 (cubic distance haze + rain haze); false is the border-only
+// hand-off used by deferred for Overworld native dry opaque air, where the march and
+// its analytic tail own the air. Both keep the BORDER_FOG band, the sky gradient
+// wrapper, and the blindness / underwater / lava branches.
+vec4 FogCore(
 	out float skyFogStrength,
 	float fragDistance,
 	float borderFragDistance,
-	float skyLightStrength
+	float skyLightStrength,
+	bool includeAir
 ) {
 	// ⚠️ THE DISTANCE IS CLAMPED TO THE BORDER (batch 900), and this is what makes the fog on
 	// level-of-detail terrain behave like the fog on the border rather than saturating on it.
@@ -113,22 +138,20 @@ vec4 FogV2(
 	float reach = min(fragDistance, borderFogDistance);
 	float borderReach = min(borderFragDistance, borderFogDistance);
 
-	// ⚠️ AND ONE SWITCH NOW OWNS THE WHOLE EDGE (batch 900). The cubic term was unconditional --
-	// `ATMOSPHERE_FOG_STRENGTH_NOON` only scales the noon share of it
-	// (`mix(1.0, strength, noonFogProgress)` in shaders.properties), so at any other hour it kept
-	// its full strength and the switch could not clear the edge on any surface, Voxy included.
-	// With both terms under the same `#ifdef`, turning `BORDER_FOG` off removes the distance fog
-	// outright, on every path that asks for it: the deferred pass (which is where vanilla, Voxy
-	// and Distant Horizons terrain all get it), the four AFTER_DEFERRED programs, and the water
-	// reflection.
+	// HISTORY (batch 900): the cubic used to be unconditional, so one switch could not clear
+	// the edge. ATMOSPHERE_FOG_STRENGTH_NOON was retired; the cubic's noon share is the fixed
+	// 0.5 below. The split now: BORDER_FOG owns only the band; ATMOSPHERE_FOG owns the air
+	// (the cubic in this core under #ifdef, and the unified tail in the volumetric pass).
+	// The border band reaches the deferred pass, the four AFTER_DEFERRED programs and the
+	// water reflection; the unified volume+tail is for the raw march's Overworld dry air.
 	//
 	// Bliss does the same thing in one switch (`composite3.fsh:578`, `#if defined BorderFog`),
 	// and it also normalises its band to the LOD render distance when one is in use
 	// (`composite3.fsh:421-424`). The clamp above is the part of that we can have without
 	// knowing Voxy's render distance, which is a per-player setting this pack cannot read.
 	//
-	// NOT under the switch: the rain haze below, which is weather rather than the edge, and the
-	// blindness / underwater / lava branches, which are not distance fog at all.
+	// NOT under the switch: the blindness / underwater / lava branches, which are not
+	// distance fog at all. (Rain haze is under `includeAir` only, as above.)
 	// ⚠️ THE BAND AND THE HAZE ARE TWO DIFFERENT THINGS (batches 900-902).
 	//
 	// b900 put BOTH terms under `BORDER_FOG`. That fixed the LOD saturation, but it made the
@@ -142,15 +165,14 @@ vec4 FogV2(
 	//     that hides the seam where the loaded world stops. `BORDER_FOG` owns it, on every path
 	//     that asks (the deferred pass, where vanilla / Voxy / DH terrain all get their fog, the
 	//     four AFTER_DEFERRED programs, and the water reflection);
-	//   * `atmosphereFog` is the AIR - the haze that makes distance read as distance, and it is
-	//     ALWAYS on. That is what fills the world past the march's reach, and it is how the
-	//     reference packs look like they sample everything when they do not: their atmosphere is
-	//     a closed-form formula, not a raymarch (Bliss: `deferred.fsh:313`'s
-	//     `calculateAtmosphere`, `composite3.fsh:401`'s linear distance fog; its actual marches
-	//     are 32 and 12 blocks long, `composite2.fsh:284,380`).
+	//   * `atmosphereFog` is the AIR - the old closed-form cubic that made distance read as
+	//     distance. It is no longer always on: it is compiled under `#ifdef ATMOSPHERE_FOG`,
+	//     and on the unified Overworld dry air path it is skipped entirely (includeAir false;
+	//     the raw march + analytic tail are that path's air, with farTaper = 1).
+	//     Compatibility paths with the switch on keep it.
 	//
-	// NOT under the switch, either: the rain haze below (weather, not an edge) and the
-	// blindness / underwater / lava branches (not distance fog at all).
+	// NOT under the switch, either: the blindness / underwater / lava branches (not
+	// distance fog at all). Rain haze is under `includeAir` only, as above.
 	float borderFog;
 	float atmosphereFog = 0.0;
 
@@ -163,8 +185,13 @@ vec4 FogV2(
 		borderFog = 0.0;
 	#endif
 
+	// `includeAir` is true for the compatibility paths and false for the
+	// border-only hand-off. The old closed-form cubic and the old rain haze are the
+	// AIR; the independent border band stays for both.
 	#ifdef ATMOSPHERE_FOG
-		atmosphereFog = pow(reach, 3.0) * atmosphereFogCoefficient;
+		if (includeAir) {
+			atmosphereFog = pow(reach, 3.0) * atmosphereFogCoefficient;
+		}
 	#endif
 
 	// Transition the fog color in caves.
@@ -183,8 +210,10 @@ vec4 FogV2(
 	// normalised to the render distance, so at fifty blocks the whole term is a
 	// small fraction of one. atmosphereFogCoefficient is
 	// renderDistanceFogTweak * pow(0.60 / borderFogDistance, 3.0) *
-	// mix(1.0, atmosphereFogStrengthNoon, noonFogProgress) * fogInCaveAdjustment
-	// (shaders.properties), and the term is pow(fragDistance, 3.0) times that, so
+	// 0.5 * fogInCaveAdjustment
+	// (shaders.properties; the noon-strength option is retired, so the old
+	// cubic's noon share is the fixed constant 0.5 that was its default), and the term is
+	// pow(fragDistance, 3.0) times that, so
 	// at fifty blocks it is 125000 * pow(0.60 / D, 3.0) * S with D the border fog
 	// distance in blocks and S the noon strength - about 0.0033 at D = 160 and
 	// S = 0.5, but 0.015 at D = 96. It is not one number, and the figure the
@@ -232,8 +261,10 @@ vec4 FogV2(
 		smoothstep(0.95, 1.00, eyeSkylight));
 	float rainInside = mix(0.30, 1.0, smoothstep(0.67, 0.93, eyeSkylight));
 
-	atmosphereFog += (1.0 - exp(-reach / RAIN_FOG_DISTANCE))
-		* rainFogAmount * rainOpen * rainInside;
+	if (includeAir) {
+		atmosphereFog += (1.0 - exp(-reach / RAIN_FOG_DISTANCE))
+			* rainFogAmount * rainOpen * rainInside;
+	}
 
 	// The End is deliberately not given a fog colour of its own here.
 	//
@@ -327,6 +358,42 @@ vec4 FogV2(
 	return vec4(fogColor, fogFactor);
 }
 
+// The original public FogV2 signature and behaviour. All old callers go
+// through here with includeAir true, so the cubic atmosphere, the rain haze and every
+// non-distance branch are unchanged on the compatibility paths.
+vec4 FogV2(
+	out float skyFogStrength,
+	float fragDistance,
+	float borderFragDistance,
+	float skyLightStrength
+) {
+	return FogCore(
+		skyFogStrength,
+		fragDistance,
+		borderFragDistance,
+		skyLightStrength,
+		true);
+}
+
+// The border-only hand-off. Same signature, same independent BORDER_FOG
+// band, sky gradient wrapper, blindness / underwater / lava branches; it skips the
+// old cubic atmosphere and the old rain haze because the unified volumetric medium
+// and its analytic tail now own the Overworld dry air. Called by program/post/copy_and_fog.fsh
+// only for that guarded native opaque pixel set.
+vec4 FogV2BorderOnly(
+	out float skyFogStrength,
+	float fragDistance,
+	float borderFragDistance,
+	float skyLightStrength
+) {
+	return FogCore(
+		skyFogStrength,
+		fragDistance,
+		borderFragDistance,
+		skyLightStrength,
+		false);
+}
+
 // Kept around while we move over to FogV2
 // TODO: Move everything to FogV2 and just have one Fog function
 //
@@ -342,6 +409,25 @@ vec4 Fog(
 ) {
 	float skyFogStrength = 0.0;
 	vec4 fogv2 = FogV2(
+		skyFogStrength,
+		fragDistance,
+		borderFragDistance,
+		skyLightStrength);
+	fogv2.rgb += skyGradient * skyFogStrength;
+	return vec4(fogv2.rgb * fogv2.a, 1.0 - fogv2.a);
+}
+
+// The border-only wrapper for the old vec4 Fog(skyGradient, ...) form.
+// Returns the same shape as Fog, but hands the core false so no old closed-form air
+// is added; the sky gradient is still added weighted by skyFogStrength, as it always was.
+vec4 FogBorderOnly(
+	vec3 skyGradient,
+	float fragDistance,
+	float borderFragDistance,
+	float skyLightStrength
+) {
+	float skyFogStrength = 0.0;
+	vec4 fogv2 = FogV2BorderOnly(
 		skyFogStrength,
 		fragDistance,
 		borderFragDistance,

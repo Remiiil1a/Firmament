@@ -85,6 +85,23 @@ uniform sampler2D depthtex1;
 // used, and colortex2's alpha for how the mark is made.
 uniform sampler2D depthtex0;
 
+// The pre-hand opaque depth. depthtex1 in this pass already has the solid hand in
+// it, depthtex2 does not; a hand pixel has depthtex1 < depthtex2. Read once per fog
+// texel, before the march, only to keep the unified air tail off the hand. The
+// deferred hand-off in program/post/copy_and_fog.fsh asks the same question there.
+uniform sampler2D depthtex2;
+
+// Blindness, for the unified Overworld dry air predicate below. The raw march does
+// not otherwise need it; declared here because composite's include chain does not
+// reach environment/fog.glsl.
+uniform float blindness;
+
+// The render-distance border, for the analytic tail's far endpoint
+// min(realSurfaceDistance, borderFogDistance). The same uniform deferred's border
+// band and the old cubic read from environment/fog.glsl; composite's include chain
+// does not reach that file, so it is declared here once.
+uniform float borderFogDistance;
+
 // The buffer the world programs write their sky light into - and, in its GREEN
 // channel, the water mask this pass needs.
 //
@@ -217,6 +234,13 @@ uniform sampler2D colortex1;
 // file's callers reach at 15 to 16 blocks. See the note at the use for why the march
 // hands it metres divided by that same 16.
 #include "/environment/water/absorption.glsl"
+
+// WATER_ABSORPTION_METHOD / REFRACTION_ASSISTED. The unified air tail is compiled
+// only for the default refraction-assisted absorption (the same build arm that runs
+// the deferred FogBorderOnly hand-off). absorption.glsl does not declare it; this
+// settings header is guarded by INCLUDE_ENVIRONMENT_WATER_ABSORPTION_SETTINGS, so a
+// second route into it would be harmless.
+#include "/environment/water/absorption_settings.glsl"
 
 // distort(), which the shadow map has to be read through - see the note where it
 // is used. The same include lit.vsh and shadowmap.glsl take.
@@ -394,6 +418,11 @@ void main() {
 
 	float depth = texelFetch(depthtex1, depthPixel, 0).r;
 
+	// The opaque depth as depthtex1 itself reports it, saved before the water mask
+	// below may replace `depth` with depthtex0. `depth` still drives the march and its
+	// stopping step unchanged; `marchOpaqueDepth` is only the unified air classification.
+	float marchOpaqueDepth = depth;
+
 	// ⚠️ THE RAIN GATE, COMPUTED PER PIXEL AND NOT IN shaders.properties (batch 929).
 	//
 	// b928 tried to build it there with `smoothstep`, which the Iris properties language does not
@@ -449,6 +478,30 @@ void main() {
 	if (isEyeInWaterFog == 0 && waterMask > 0.5) {
 		depth = texelFetch(depthtex0, depthPixel, 0).r;
 	}
+
+	// Which pixels the unified medium owns: only Overworld native dry opaque background
+	// air, in the default refraction-assisted absorption build, with ATMOSPHERE_FOG on,
+	// and not in a VOXY build (deferred keeps the full old Fog there, so raw must not
+	// enable the unified prefix/tail in that same compile arm).
+	// `marchOpaqueDepth` is depthtex1 before any water mask swap; depthtex2 is read once here,
+	// before the march, and is the pre-hand opaque depth, so `!(marchOpaqueDepth < preHandDepth)`
+	// excludes the solid hand held in depthtex1. Same set as the deferred hand-off in
+	// program/post/copy_and_fog.fsh asks with its visible buffers. Off / other water
+	// absorption / other dimensions / sky / underwater or lava eye / blindness / hand
+	// pixels keep the full old march and its old farTaper window. The water mask's own
+	// depthtex0 swap above and the march stopping depth are not changed.
+#if defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
+	float preHandDepth = texelFetch(depthtex2, depthPixel, 0).r;
+	bool unifiedAir = dimension == 0
+		&& !EndDimension()
+		&& !NetherDimension()
+		&& isEyeInWaterFog == 0
+		&& blindness <= 0.0001
+		&& marchOpaqueDepth < 1.0
+		&& !(marchOpaqueDepth < preHandDepth);
+#else
+	bool unifiedAir = false;
+#endif
 	//
 	// The ray, in camera-relative space, from the eye to the surface this pixel
 	// shows - or to the far end of the medium, whichever comes first. Working
@@ -480,6 +533,15 @@ void main() {
 	// there, so there is no distance to it. The march below is given the far end
 	// of the medium instead, which is what it already does when it finds nothing.
 	vec3 viewPos;
+
+	// THIS RAY'S OWN SURFACE DISTANCE, un-clamped. `viewPos` below is still pulled up to
+	// the VOLUMETRIC_FOG_DISTANCE ceiling, and the march / surfaceDistance / steps are
+	// unchanged; the analytic tail after the loop needs the real distance to the surface
+	// so the prefix and the tail end on the same point of the same ray. Sky (the
+	// `!(depth < 1.0)` arm) has no surface, so its tail endpoint is D itself. A non-finite
+	// or non-positive length falls back to D (a NaN or infinity fails the finite test
+	// below, since both comparisons are false).
+	float realSurfaceDistance = VOLUMETRIC_FOG_DISTANCE;
 
 	if (!(depth < 1.0)) {
 		// No surface along this ray. The march still runs - the medium in front of
@@ -523,6 +585,12 @@ void main() {
 		// min(), because min() cannot order a NaN - a NaN fails this test and
 		// takes the ceiling. That is what makes the guarantee hold for every input.
 		float distance = length(divided);
+		// Keep the un-clamped surface distance for the analytic tail before viewPos is
+		// clamped. Pathological (non-finite, non-positive or absurdly far) values fall
+		// back to D; the original `distance`, the viewPos clamp and the
+		// `surfaceDistance = length(viewPos)` below are untouched.
+		realSurfaceDistance = (distance > 0.0 && distance < 1.0e9)
+			? distance : VOLUMETRIC_FOG_DISTANCE;
 		viewPos = distance < VOLUMETRIC_FOG_DISTANCE
 			? divided : normalize(divided) * VOLUMETRIC_FOG_DISTANCE;
 	}
@@ -756,6 +824,36 @@ void main() {
 	// water marches through. Underwater keeps the original path below.
 	bool netherAir = inNether && isEyeInWaterFog != 1;
 
+	// The unified medium's own far endpoint and march stop. unifiedTailEnd is this
+	// ray's real surface distance capped at the render-distance border; marchStopDistance
+	// is the existing clamped march stop for every ordinary pixel, and for unified air
+	// it is additionally capped at unifiedTailEnd. Only unified air ever shortens its
+	// final step there (see the end trim inside the loop), so no unified prefix light is
+	// accumulated beyond the real surface or the border, and far rays stop at D instead
+	// of drifting with the dither. Every non-unified pixel keeps marchStopDistance ==
+	// surfaceDistance and is not trimmed at all.
+	float unifiedTailEnd = max(0.0, min(realSurfaceDistance, borderFogDistance));
+	float marchStopDistance = surfaceDistance;
+	if (unifiedAir) {
+		marchStopDistance = min(marchStopDistance, unifiedTailEnd);
+	}
+
+	// The analytic tail's frozen state, captured from the LAST EXECUTED step of the one
+	// march loop below (never a second loop, sample, shadow, density or noise evaluation).
+	// O(1) ALU approximation: the tail holds the last valid step's local densities and
+	// light constant over the remaining distance, rather than re-sampling the procedural
+	// medium or its lighting point by point.
+	// `tailStart` advances to each executed step's `end`; a step skipped by the density <=
+	// 0 continue still counts as executed and clears the frozen sample to zero, so the
+	// tail never inherits an earlier step's sample. Only a break (or no iteration at all
+	// because start >= marchStopDistance) leaves hasLastStep false. None of these names
+	// is the locked `farWindow`.
+	bool hasLastStep = false;
+	float tailStart = 0.0;
+	float tailAirDensity = 0.0;
+	float tailMistDensity = 0.0;
+	vec3 tailLight = vec3(0.0);
+
 	for (int i = 0; i < VOLUMETRIC_FOG_STEPS; i++) {
 		// The steps are spread quadratically rather than evenly: two thirds of
 		// them fall inside the first third of the ray. That is where the medium
@@ -790,9 +888,28 @@ void main() {
 		// Nether portals. depthtex1 is the opaque pass alone, so glass and ice are
 		// treated as the thin air they are for this purpose and the ray runs on to
 		// the first thing that actually blocks light.
-		if (start >= surfaceDistance) {
+		if (start >= marchStopDistance) {
 			break;
 		}
+
+		// O(1) final-step trim for unified air only. The step ladder, t0/t1, start and
+		// the 24-step count are untouched; when the real surface or border lies inside
+		// the last executable step, that one step's end is cut to marchStopDistance and
+		// its Beer-Lambert length follows. stepMid above is evaluated from the trimmed
+		// end, and samplePos below from the trimmed midpoint. This is the necessary
+		// condition for the unified prefix not to march past the surface or border, and
+		// for far rays to stop at D rather than at the dither-dependent end. Non-unified
+		// pixels skip the trim completely and keep their original end / stepLength.
+		if (unifiedAir) {
+			end = min(end, marchStopDistance);
+			stepLength = end - start;
+		}
+
+		// This step is actually executed, so the tail (if this is the last one) starts
+		// where its trimmed end is. A later break leaves this at the last executed
+		// step's `end`, never at the skipped step's.
+		tailStart = end;
+		hasLastStep = true;
 
 		// `eyeOffset` is not decoration (batch 598): everything the march samples is
 		// placed relative to this, so leaving it out displaced every sample by the bob's
@@ -1036,6 +1153,12 @@ void main() {
 		float density = VolumetricFogDensity(cameraPosition + samplePos, mistDensity, rainGate);
 
 		if (density <= 0.0) {
+			// This executed step is empty, so it is the tail's frozen state: both densities
+			// zero, accumulated light drops out of the tail and the tail window is 1.
+			// Never keep an earlier step's sample.
+			tailAirDensity = 0.0;
+			tailMistDensity = 0.0;
+			tailLight = vec3(0.0);
 			continue;
 		}
 
@@ -1310,6 +1433,17 @@ void main() {
 			: (fogAmbientColor * 0.5
 				+ mediumColor * (sunVisibility * lightPhase));
 
+		// Freeze this valid step's sample for the analytic tail. `tailLight` is a copy of
+		// `stepLight` at this point (NOT a reassignment of stepLight); tailAirDensity is
+		// the same air/mist split the step below uses. Only the unified dry Overworld air
+		// reads these after the loop; every later valid step overwrites them. density > 0
+		// was already guaranteed here, and an empty step cleared them above.
+		if (unifiedAir) {
+			tailAirDensity = density - mistDensity;
+			tailMistDensity = mistDensity;
+			tailLight = stepLight;
+		}
+
 		// HOW MUCH OF THIS STEP'S LIGHT ACTUALLY REACHES THE EYE (batch 599).
 		//
 		// Until this existed the fog was added with NOTHING attenuating it: every step
@@ -1380,6 +1514,13 @@ void main() {
 			VOLUMETRIC_FOG_DISTANCE,
 			stepMid);
 
+		// For the unified Overworld dry air only, drop the old closing window
+		// (farTaper = 1) on this step and let the analytic tail continue the
+		// Beer-Lambert accumulation to the real surface / border endpoint. Every other
+		// pixel keeps the taper's original value. The locked declaration and the scatter /
+		// farWindow / WaterAbsorption statements below are textually unchanged.
+		if (unifiedAir) farTaper = 1.0;
+
 		// ⚠️ THE MIST IS LIT AND OCCLUDED ON ITS OWN TERMS (batches 901-902). The medium's
 		// `stepLight` is `fogAmbientColor * 0.5` plus what the sun gets through, which on an
 		// overcast day is a dark grey; a wisp that only brightened by that amount, and then had
@@ -1430,6 +1571,48 @@ void main() {
 			isEyeInWaterFog == 1 ? stepLength * (1.0 / 16.0) : 0.0);
 
 	}
+
+	// THE ANALYTIC TAIL, after the one march loop and before the non-finite guard below.
+	// Only ATMOSPHERE_FOG-on, default-absorption, unified Overworld dry opaque non-hand
+	// pixels take it. It starts at `tailStart`: the end of the last actually executed step
+	// (a skipped step's start >= surfaceDistance break exits before the state update, and
+	// a density <= 0 executed step cleared the frozen sample), and ends at this ray's own
+	// surface, capped at the render-distance border. With the prefix no longer closing
+	// farTaper for unified pixels, prefix and tail are one Beer-Lambert accumulation over
+	// the same ray.
+	//
+	// O(1) APPROXIMATION: the tail is NOT a per-step re-evaluation. It freezes the last
+	// valid step's local air / rain-mist densities and its stepLight and holds them
+	// constant over the remaining length. NO new texture / shadow fetch, NO
+	// VolumetricFogDensity or VolumetricFogNoise / phase / shadow sample, NO new
+	// WaterAbsorption call (dry air is its exact no-op), and no second loop.
+	//
+	// The endpoint is min(realSurfaceDistance, borderFogDistance). The old border band is
+	// drawn separately by deferred's FogBorderOnly under BORDER_FOG, not applied here
+	// again. A non-finite or absurd length fails the positive, bounded test and leaves the
+	// prefix alone; the original non-finite guard below still protects raw.
+#if defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED
+	if (unifiedAir && hasLastStep) {
+		float tailEnd = min(realSurfaceDistance, borderFogDistance);
+		float tailLength = max(0.0, tailEnd - tailStart);
+		if (tailLength > 0.0 && tailLength < 1.0e9) {
+			float tailAirT = exp(-tailAirDensity * tailLength);
+			float tailMistT = tailMistDensity > 0.0
+				? exp(-tailMistDensity * tailLength * RAIN_MIST_EXTINCTION)
+				: 1.0;
+			// Same order as one step: the air's scattered light first, then the rain
+			// mist's own brightness-weighted share, each weighted by what the prefix lets
+			// reach the eye; then the same window attenuates what is behind and the
+			// medium's own scattered light.
+			scatter += tailLight * (1.0 - tailAirT) * mediumTransmittance;
+			scatter += tailLight * RAIN_MIST_BRIGHTNESS * (1.0 - tailMistT)
+				* mediumTransmittance;
+			float tailWindow = tailAirT * tailMistT;
+			absorbance *= tailWindow;
+			mediumTransmittance *= tailWindow;
+		}
+	}
+#endif
 
 	// ⚠️ A NON-FINITE STEP MUST NOT REACH THE HISTORY (batch 931). A lightning strike was putting an
 	// inf/NaN through this march, and the temporal denoise then smeared it across the frame as the
