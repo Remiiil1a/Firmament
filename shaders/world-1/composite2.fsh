@@ -25,20 +25,37 @@
 
 // b1046: this file was composite1.fsh until the fog temporal resolve took the
 // composite1 slot. It is now composite2.fsh: the TAA resolve and, as of b1055 P1,
-// the volumetric fog upsample/composite - composited into `current` BEFORE the
-// TAA resolve, so the fog is part of the TAA neighbourhood, the variance band and
-// the history this pass writes. The raw fog march is still composite.fsh
+// the volumetric fog upsample/composite. b1056: the pass applies the fog at two
+// places, to two different sets of pixels, and no more:
+//   * ONE composite into `current` BEFORE the TAA resolve, in its own #ifdef
+//     VOLUMETRIC_FOG arm at the top of main(). That fog is part of the TAA
+//     neighbourhood, the variance band and the history this pass writes;
+//   * ONE guarded patch on `resolved` AFTER the resolve, inside the End sky
+//     repaint's `if (EndDimension() && nothingDrawn)` block and right after
+//     SkyDither: `resolved = resolved * volumetrics.a + volumetrics.rgb;` under
+//     #ifdef VOLUMETRIC_FOG. It gives the fog back ONCE to exactly the End sky
+//     pixels the repaint replaced with an unfogged sky. `shown = resolved;`, the
+//     history write and the screen therefore carry fog for End sky pixels too.
+// Non-sky pixels are not patched: their `resolved` came from the resolve (TAA on)
+// or the copy of `current` (TAA off), which already carry fog. The TAA variance
+// band is still built from the fogged colortex0 neighbourhood (`currentScene` and
+// the fogged neighbours), never from the repainted sky. With VOLUMETRIC_FOG off
+// neither the top composite nor the End sky patch is compiled.
+// The raw fog march is still composite.fsh
 // and writes colortex1 as current-frame raw; composite1.fsh is the fog's
 // quarter-resolution temporal resolve between them. Current numeric order:
 // composite = raw march, composite1 = fog temporal resolve, composite2 = this
-// pass (fog composite + TAA resolve), composite3 = light bleed. References below
-// to Bliss's own composite1.fsh / composite2.fsh / composite3.fsh are to the
-// Bliss reference pack and are deliberately not renamed.
+// pass (fog composite + TAA resolve + fogged End sky repaint), composite3 = light bleed.
+// References below to Bliss's own composite1.fsh / composite2.fsh / composite3.fsh
+// are to the Bliss reference pack and are deliberately not renamed.
 //
 // History note: b1046 through b1054 composited the fog AFTER the TAA resolve, on
-// `shown`, and the history therefore did not carry fog. b1055 P1 moves the only
-// fog composite to before the resolve: `resolved`, and so gl_FragData[1], now
-// carries the volumetric fog.
+// `shown`, and the history therefore did not carry fog. b1055 P1 moved the fog
+// composite to before the resolve, so `resolved`, and so gl_FragData[1], carried
+// the volumetric fog of the resolved pixels. b1055 left the End sky repaint
+// overwriting `resolved` with an unfogged SkyDither sky, so End sky lost the fog
+// in `shown` and in the history; b1056 adds the guarded patch inside the repaint
+// so the repainted `resolved` carries fog again.
 
 // Volumetric fog options. The pack's master switch for the medium,
 // VOLUMETRIC_FOG (on by default), and the two temporal options are defined ONCE
@@ -46,9 +63,10 @@
 // redefined here; the shared depth gate FOG_UPSAMPLE_DEPTH_GATE lives there too
 // (b1055 P1 moved it out of this file so composite1 reads the same constant).
 // The include is before every `#ifdef VOLUMETRIC_FOG` in this file, so the
-// fog-only sampler, upscale and pre-TAA composite below all test the same
-// definition. Without a definition in this translation unit an `#ifdef` would be
-// false and compile the fog out of the frame entirely.
+// fog-only sampler, the upscale, the pre-TAA composite and the guarded End sky
+// patch (b1056) below all test the same definition. Without a definition in this
+// translation unit an `#ifdef` would be false and compile the fog out of the
+// frame entirely.
 #include "/environment/effects/fog_options.glsl"
 
 // The temporal anti-aliasing resolve.
@@ -167,10 +185,12 @@ uniform sampler2D depthtex0;
 #endif
 
 // The volumetric fog, which this pass composites into `current` BEFORE the TAA
-// resolve (b1055 P1). See the note where it is added, just after colortex0 is
-// read at the top of main(). Only the volumetric fog reads this sampler, so it
-// exists only when the medium is switched on: with VOLUMETRIC_FOG off there is
-// no declaration here and no fetch of colortex1 in this program.
+// resolve (b1055 P1), and whose resolved `volumetrics` it adds once more to the
+// repainted End sky `resolved` (b1056). See the note where it is added, just
+// after colortex0 is read at the top of main(). Only the volumetric fog reads
+// this sampler (through UpsampleVolumetrics), so it exists only when the medium
+// is switched on: with VOLUMETRIC_FOG off there is no declaration here and no
+// fetch of colortex1 in this program.
 #ifdef VOLUMETRIC_FOG
 uniform sampler2D colortex1;
 #endif
@@ -306,8 +326,9 @@ const float FOG_UPSAMPLE_WEIGHT_EPSILON = 1.0e-30;
 // handful of edge pixels. What comes back is a NaN or an infinity, it is
 // multiplied into the picture by `current = current * volumetrics.a + volumetrics.rgb`,
 // and the tonemapper draws it as black. (Until b1054 that line read `shown = shown * ...`
-// and ran after the TAA resolve; b1055 P1 moved the one composite before the resolve
-// onto `current`, which is also the history's input.)
+// and ran after the TAA resolve; b1055 P1 moved that composite before the resolve
+// onto `current`, which is also the history's input. b1056 adds only the guarded
+// patch on the repainted End sky `resolved`, from the same `volumetrics`.)
 //
 // It spreads when the camera moves because the fog pass's own history read is
 // reprojected: a bad texel is sampled by its neighbours as the view turns, and
@@ -679,9 +700,9 @@ void main() {
 	// repair this pass makes to it (batch 1015).
 	vec3 currentRaw = current;
 
-	// VOLUMETRIC FOG: THE COMPOSITE (b1055 P1)
+	// VOLUMETRIC FOG: THE COMPOSITE (b1055 P1, extended by b1056)
 	//
-	// The one fog composite in this pass, and it sits BEFORE the reflection block
+	// This is the PRE-RESOLVE fog composite. It sits BEFORE the reflection block
 	// and BEFORE the TAA resolve. b1046 through b1054 did it AFTER the resolve, on
 	// `shown`; b1055 P1 moved it here, onto `current`. What follows from that:
 	//
@@ -690,7 +711,22 @@ void main() {
 	//  * the TAA neighbourhood, variance band and history are built from fogged
 	//    values, and `gl_FragData[1]` (the history) carries fog;
 	//  * after the resolve: the water absorption and the underwater boundary fog
-	//    are painted on `shown`; the End sky repaint replaces `resolved` (and reaches history).
+	//    are painted on `shown`. The End sky repaint replaces `resolved` (and
+	//    reaches the history) with an UNFOGGED SkyDither sky, so b1056 adds a
+	//    second application of this pixel's fog, right after that repaint's
+	//    SkyDither assignment and inside its `if (EndDimension() && nothingDrawn)`
+	//    block: under `#ifdef VOLUMETRIC_FOG`,
+	//    `resolved = resolved * volumetrics.a + volumetrics.rgb;`. It uses THIS
+	//    block's `volumetrics`, with no second upscale and no fogOwnDepth read.
+	//    The repaint's sky is fogged once; the repainted `resolved`, `shown` and
+	//    the history all carry that fog. Only the End sky pixels the repaint
+	//    replaced are patched (non-sky pixels are not), and the patch is one
+	//    application to the freshly repainted sky: the repaint discarded the fog
+	//    the resolve had carried, so this gives it back once, not a second layer
+	//    over an already fogged value.
+	//    The TAA variance band is still built from the fogged colortex0
+	//    neighbourhood (`currentScene` and the fogged neighbours), NOT from the
+	//    repainted sky.
 	//
 	// `volumetrics` is this pixel's fog from composite1's resolved colortex1:
 	// .a is transmittance, .rgb the scattered light between the eye and the
@@ -700,7 +736,9 @@ void main() {
 	// compares have to be measured with for the comparison to mean anything.
 	//
 	// With VOLUMETRIC_FOG off the guard compiles nothing: `current` is colortex0 as
-	// it arrived and currentUsable below is its test, exactly as before b1055.
+	// it arrived and currentUsable below is its test, exactly as before b1055. The
+	// guarded End sky patch below is not compiled either, so the repaint then
+	// writes the plain SkyDither * max(0.0, 1.0 - 10.0 * blindness) sky.
 	#ifdef VOLUMETRIC_FOG
 		float fogOwnDepth = texelFetch(depthtex0, pixel, 0).r;
 		vec4 volumetrics = UpsampleVolumetrics(screenCoord, fogOwnDepth);
@@ -1695,6 +1733,27 @@ void main() {
 				&& texelFetch(dhDepthTex0, pixel, 0).r >= 1.0;
 		#endif
 
+		// b1056: THE REPAINT COVERS THE FOGGED RESULT, NOT AN UNFOGGED SKY. The
+		// SkyDither assignment below replaces `resolved` (which for a nothingDrawn
+		// End pixel already came out of the fogged resolve) with the analytic sky,
+		// so b1055 shipped an unfogged sky here while every other pixel kept its
+		// fog. b1056 adds one guarded patch inside the same `if (EndDimension() &&
+		// nothingDrawn)` block, right after the SkyDither assignment:
+		//   #ifdef VOLUMETRIC_FOG
+		//       resolved = resolved * volumetrics.a + volumetrics.rgb;
+		//   #endif
+		// Only these repainted End sky pixels are patched - exactly the batch the
+		// repaint already replaced - and they get the same pixel's fog back once
+		// (`volumetrics` from the one UpsampleVolumetrics at the top of main; no
+		// second upscale, no fogOwnDepth here, no write to `current` or `neighbor`).
+		// This is the only fog application after the TAA resolve. `shown = resolved;`
+		// and the history `gl_FragData[1]` are taken after it, so the repainted sky
+		// reaches both already fogged. Pixels outside the `if` are not patched:
+		// non-sky pixels keep the fog the resolve already carried through `current`.
+		// The TAA variance band was built from the fogged colortex0 neighbourhood
+		// (`currentScene` and the fogged neighbours) and is NOT rebuilt from this
+		// repainted sky. With VOLUMETRIC_FOG off the guarded block is not compiled
+		// and the repaint is the plain SkyDither sky.
 		if (EndDimension() && nothingDrawn) {
 			vec3 ndcPos = vec3(screenCoord * 2.0 - 1.0, 1.0);
 			vec4 viewVecH = gbufferProjectionInverse * vec4(ndcPos, 1.0);
@@ -1720,6 +1779,9 @@ void main() {
 			resolved = SkyDither(gl_FragCoord.xy,
 				SkyColorWithEndAxis(worldDir, giantAxisExact))
 				* max(0.0, 1.0 - 10.0 * blindness);
+			#ifdef VOLUMETRIC_FOG
+				resolved = resolved * volumetrics.a + volumetrics.rgb;
+			#endif
 		}
 	#endif
 
@@ -1742,9 +1804,9 @@ void main() {
 	// as long as the picture around it. That is the trade Bliss, Sundial and
 	// Vibroscat all make, and the author asked for the accumulation over the trail.
 	//
-	// THE VOLUMETRIC FOG IS IN `resolved` AND IN THE HISTORY TOO, AS OF b1055 P1.
-	// The guarded composite at the top of main() is the one fog composite in this
-	// pass; it runs BEFORE the reflection block and BEFORE the resolve. So the
+	// THE VOLUMETRIC FOG IS IN `resolved` AND IN THE HISTORY TOO, AS OF b1055 P1,
+	// AND IN THE REPAINTED END SKY AS OF b1056. The guarded composite at the top of
+	// main() runs BEFORE the reflection block and BEFORE the resolve, so the
 	// resolve's `current` is fogged (and then reflected), `resolved` is fogged, and
 	// the history written at the end of this pass - gl_FragData[1], `resolved` and
 	// never `shown` - carries fog. This is a deliberate change from b1046-b1054,
@@ -1752,29 +1814,41 @@ void main() {
 	// did not carry fog: the fog now shares the TAA resolve's neighbourhood clamp
 	// and full-resolution history, the same machinery as the rest of the frame, in
 	// addition to the fog's own quarter-resolution temporal resolve (composite1.fsh)
-	// feeding colortex1.
+	// feeding colortex1. The End sky repaint above replaces `resolved` with
+	// SkyDither; b1056 patches that repainted value once with the same pixel's fog,
+	// inside the repaint's `if` and under #ifdef VOLUMETRIC_FOG, so the repainted
+	// End sky also carries fog into `shown` and into the history. Only that
+	// repainted End sky batch gets the patch (one fog application to the freshly
+	// repainted sky); no other pixel is patched again, and the patch never adds
+	// fog on top of a value that already carries it.
 	//
 	// What the history still does NOT carry: the water absorption and the
 	// underwater boundary fog - those are applied to `shown` below, after `resolved`
 	// was made. The End sky repaint is NOT excluded: the #if END_SKY block above may
-	// replace `resolved` for End sky pixels, so those pixels' history is the repainted
-	// value (the same fact the notes at the top of shown and at the history write say).
+	// replace `resolved` for End sky pixels, and since b1056 the guarded patch
+	// inside that block puts the same pixel's fog back into the repainted value, so
+	// those pixels' history is the fogged, repainted sky (the same fact the notes at
+	// the top of shown and at the history write say).
 
 	// What the screen shows: starts as the resolved frame (unless the TAA debug
 	// view below is on). Since b1055 P1 `resolved` already carries the volumetric
-	// fog (composited into `current` before the resolve). On top of it, AFTER the
-	// resolve was made:
-	//   * the End sky repaint above may have replaced `resolved` for End sky pixels;
+	// fog (composited into `current` before the resolve), and since b1056 the
+	// repainted End sky `resolved` carries its one guarded fog application too. On
+	// top of it, AFTER the resolve was made:
+	//   * the End sky repaint above may have replaced `resolved` for End sky pixels
+	//     (with the fogged sky: the patch is part of that repaint);
 	//   * the TAA debug view may replace `shown` wholesale;
 	//   * the water absorption and the underwater boundary fog below act on `shown`;
 	//   * the End sky repaint above has already acted on `resolved`, so it is the
 	//     only one of these four that reaches the history (see the #if END_SKY block).
 	// None of the four is carried into the history except that End sky repaint:
-	// the history holds `resolved` (which may have been repainted for End sky pixels),
-	// without water absorption, boundary fog or the debug swap.
-	// There is NO volumetric fog composite here any more: the old guarded block that
-	// did `shown = shown * volumetrics.a + volumetrics.rgb` was removed in b1055 P1,
-	// and the composite lives at the top of main() only.
+	// the history holds `resolved` (which may have been repainted, with fog, for
+	// End sky pixels), without water absorption, boundary fog or the debug swap.
+	// There is NO volumetric fog composite here on `shown`: the old guarded block
+	// that did `shown = shown * volumetrics.a + volumetrics.rgb` was removed in
+	// b1055 P1. The fog applications in this pass are only the pre-resolve one on
+	// `current` at the top of main() and the guarded b1056 patch on `resolved`
+	// inside the End sky repaint; neither touches `shown` or `current` here.
 	// The history written underneath is `resolved` itself: with no water absorption
 	// or boundary fog, as a diagnostic must not change what it is diagnosing.
 	vec3 shown = resolved;
@@ -1891,16 +1965,37 @@ void main() {
 		}
 	#endif
 
-	// VOLUMETRIC FOG: WHERE THE COMPOSITE IS NOW (b1055 P1)
+	// VOLUMETRIC FOG: WHERE THE FOG IS APPLIED (b1055 P1, extended by b1056)
 	//
-	// The one volumetric fog composite in this pass is at the top of main(), in a
-	// `#ifdef VOLUMETRIC_FOG` block right after colortex0 is read and currentRaw is
-	// kept: it upsamples colortex1 at this pixel (`UpsampleVolumetrics(screenCoord,
-	// fogOwnDepth)`) into `volumetrics`, then `current = current * volumetrics.a +
-	// volumetrics.rgb`. That runs BEFORE the reflection block and BEFORE the TAA
-	// resolve. This spot in the pass - after `shown = resolved`, the TAA debug view,
-	// the water absorption and the underwater boundary fog - has NO fog composite
-	// left in it. The old guarded block that used to sit here was removed.
+	// There are exactly two fog applications in this pass, both under
+	// `#ifdef VOLUMETRIC_FOG` and both using the one `volumetrics` upsampled at the
+	// top of main() with UpsampleVolumetrics(screenCoord, fogOwnDepth). The raw
+	// march and the fog temporal resolve stay in composite.fsh and composite1.fsh:
+	//   1. the PRE-RESOLVE composite at the top of main(), in its own
+	//      `#ifdef VOLUMETRIC_FOG` block right after colortex0 is read and
+	//      currentRaw is kept: `current = current * volumetrics.a + volumetrics.rgb;`
+	//      runs BEFORE the reflection block and BEFORE the TAA resolve. Every
+	//      pixel goes through it (TAA on or off); with TAA on its result builds the
+	//      TAA neighbourhood, the variance band (`currentScene` and the fogged
+	//      neighbours from colortex0) and the history.
+	//   2. the guarded END SKY PATCH inside the repaint's
+	//      `if (EndDimension() && nothingDrawn)` block above, right after
+	//      SkyDither wrote the unfogged sky into `resolved`:
+	//      `resolved = resolved * volumetrics.a + volumetrics.rgb;` wrapped in
+	//      `#ifdef VOLUMETRIC_FOG ... #endif`. It runs ONCE for exactly the End sky
+	//      pixels the repaint just replaced, giving back the fog the repaint
+	//      discarded, so the repainted `resolved` reaches `shown = resolved;`, the
+	//      history write and the screen with fog. No non-sky pixel is patched, and
+	//      there is no second upscale, no fogOwnDepth read after the resolve and no
+	//      write to `shown`, `current` or `neighbor`. The TAA variance band was
+	//      still built from the fogged colortex0 neighbourhood (`currentScene` and
+	//      the fogged neighbours), not from the repainted sky.
+	//
+	// This spot in the pass - after `shown = resolved`, the TAA debug view, the
+	// water absorption and the underwater boundary fog - still has NO fog
+	// composite: the old guarded block that composited fog into `shown` here was
+	// removed in b1055 P1 and must not come back. Water absorption and boundary
+	// fog act on `shown` only and never reach the history.
 	//
 	// History of this placement:
 	//   * BATCH 581 moved the fog out of `final` into this pass. The fog used to be
@@ -1914,26 +2009,37 @@ void main() {
 	//   * b1046 through b1054: the composite was after the TAA resolve, on `shown`
 	//     (the guarded block at this spot). `resolved` and the history it writes
 	//     did not carry fog; the fog had only its own temporal stage, composite1.fsh.
-	//   * b1055 P1 (this arrangement): the composite is before the TAA resolve, on
-	//     `current`. The TAA neighbourhood, variance band and history now carry fog,
-	//     and the fog shares the TAA resolve's neighbourhood clamp and
-	//     full-resolution history in addition to composite1's quarter-resolution
-	//     history. The 8 fetched neighbours use the centre's `volumetrics` - a
-	//     0-extra-fetch approximation, see the neighbourhood note in the TAA path.
+	//   * b1055 P1: the composite is before the TAA resolve, on `current`. The TAA
+	//     neighbourhood, variance band and history carry fog, and the fog shares
+	//     the TAA resolve's neighbourhood clamp and full-resolution history in
+	//     addition to composite1's quarter-resolution history. The 8 fetched
+	//     neighbours use the centre's `volumetrics` - a 0-extra-fetch
+	//     approximation, see the neighbourhood note in the TAA path.
+	//   * b1056 (this revision): b1055's resolve-side fog was right for surface
+	//     pixels, but the End sky repaint after the resolve overwrote `resolved`
+	//     with an unfogged SkyDither sky, so `shown` and the history lost the fog
+	//     on End sky pixels. b1056 adds the one guarded
+	//     `resolved = resolved * volumetrics.a + volumetrics.rgb;` patch inside
+	//     the repaint's `if (EndDimension() && nothingDrawn)` block, right after
+	//     SkyDither. It applies the fog once to that same End sky batch only; the
+	//     TAA variance band is unchanged and still comes from the fogged
+	//     colortex0 neighbourhood, not from this repaint.
 	//
 	// What is still applied AFTER the resolve: the End sky repaint (to `resolved`,
-	// for End sky pixels - see the #if END_SKY block above; an existing property,
-	// unchanged), the TAA debug swap, the water absorption, and the underwater
+	// for End sky pixels, with its b1056 guarded fog patch - see the #if END_SKY
+	// block above), the TAA debug swap, the water absorption, and the underwater
 	// boundary fog (the last three on `shown`). `shown` is written to gl_FragData[0]
 	// / colortex0, so the fog (in `resolved` -> `shown`) reaches the passes that
 	// read the written frame: the bloom levels are built from it and the final pass
 	// reads it. Nothing downstream needs to know.
 	//
 	// The history written below is `resolved`, the resolved frame WITH the
-	// volumetric fog (it is in `current` before the resolve) and WITHOUT the water
-	// absorption / boundary fog. The environment reflection is computed earlier in
-	// this pass from colortex4 and applied to `current` after the fog and before
-	// the resolve; it does not read the fog.
+	// volumetric fog (it is in `current` before the resolve, and for End sky pixels
+	// the repaint's guarded patch re-adds it before the history write) and WITHOUT
+	// the water absorption / boundary fog. The environment reflection is computed
+	// earlier in this pass from colortex4 and applied to `current` after the fog
+	// and before the resolve; it does not read the fog. The End sky repaint does
+	// not carry the reflection either; its guarded patch only adds the fog.
 
 	gl_FragData[0] = vec4(shown, 1.0);
 
@@ -1943,7 +2049,9 @@ void main() {
 	// so the reflection is in it too); it excludes only the water absorption and
 	// boundary fog applied to `shown` after the resolve, and the TAA debug swap.
 	// (The End sky repaint in the #if END_SKY block above may have replaced
-	// `resolved` for End sky pixels, an existing property unchanged by b1055 P1.)
+	// `resolved` for End sky pixels; since b1056 the guarded patch inside that
+	// repaint adds the fog back once, so the history carries fog for End sky
+	// pixels too - see the notes above.)
 	// accumulating already-resolved frames is what gives the effect its
 	// temporal reach.
 	//
