@@ -372,18 +372,6 @@ vec4 UpsampleVolumetrics(vec2 screenCoord, float depth) {
 	ivec2 fogLast = fogSize - 1;
 	ivec2 fullLast = ivec2(viewWidth, viewHeight) - 1;
 
-	// The full-resolution pixel that stands at the centre of the fog texel at
-	// `base`, which is the point its fog was built from.
-	//
-	// The 4 is the ratio between the two sizes at the quarter this pack ships the
-	// buffer at, which is the only scale this branch can be reached with. Where the
-	// allocation is the exact quarter of the frame that is the writer's own depth
-	// pixel for this texel; a frame whose width or height is not a multiple of four
-	// can leave the loader an integer allocation a fraction off the quarter, which
-	// puts this a texel out at most - and a texel of error in a depth GATE is not a
-	// texel of error in the fog.
-	ivec2 fullTexel = base * 4 + ivec2(2);
-
 	float fragmentDistance = FogViewDistance(ivec2(gl_FragCoord.xy), depth);
 
 	vec4 sum = vec4(0.0);
@@ -411,13 +399,20 @@ vec4 UpsampleVolumetrics(vec2 screenCoord, float depth) {
 			// along the fragment's ray instead tilts it and makes the taps disagree
 			// with a surface they are standing on.
 			//
-			// Clamped into the depth texture, because texelFetch outside a texture
-			// is undefined rather than clamped - a driver may return anything,
-			// including a value that linearises to a NaN - and this ring reaches past
-			// the frame's edges near the border. The distance is worked out at this
-			// same clamped pixel, so the depth and the distance stay the pair they
-			// were.
-			ivec2 tapPixel = clamp(fullTexel + ivec2(i, j) * 4, ivec2(0), fullLast);
+			// Each tap's full-resolution centre pixel is derived from its own fog
+			// texel with the same mapping the raw march and composite1 use:
+			// floor((tapTexel + 0.5) / fogSize * viewSize), clamped into the frame.
+			// The old base*4+2 shortcut was exact only when both axes were multiples
+			// of four; at other sizes it could put the depth gate a texel off. At
+			// 1920x1080 this still gives 4*tapTexel+2, so the shipped quarter-res
+			// path is unchanged. Clamped into the depth texture because texelFetch
+			// outside a texture is undefined rather than clamped - a driver may
+			// return anything, including a value that linearises to a NaN - and this
+			// ring reaches past the frame's edges near the border. The distance is
+			// worked out at this same clamped pixel, so the depth and the distance
+			// stay the pair they were.
+			ivec2 tapPixel = clamp(ivec2((vec2(tapTexel) + 0.5) / vec2(fogSize)
+				* vec2(viewWidth, viewHeight)), ivec2(0), fullLast);
 			float tapDepth = texelFetch(depthtex0, tapPixel, 0).r;
 
 			float tapDistance = FogViewDistance(tapPixel, tapDepth);

@@ -360,6 +360,13 @@ const float FOG_PHASE_G = 0.4;
 // the sun, which reads as the fog switching itself off behind the player.
 const float FOG_PHASE_G_BACK = -0.2;
 
+// b1058: the analytic tail extrapolates the last marched step's frozen density over
+// the remaining distance to the surface or border. b1057 used that density unscaled,
+// so the far field reached 1.6-2.4x the old b1056 optical depth and the bright orange
+// stepLight dominated the terrain/sky silhouette. Scale only the tail's frozen
+// density; the 0-48 prefix, old-cubic retirement and the four density defaults stay.
+const float UNIFIED_TAIL_DENSITY_SCALE = 0.25;
+
 void main() {
 	// Where this fragment is on the screen. Asked of the target this pass is
 	// rendering into, and not worked out from viewWidth and the scale in
@@ -1596,9 +1603,9 @@ void main() {
 		float tailEnd = min(realSurfaceDistance, borderFogDistance);
 		float tailLength = max(0.0, tailEnd - tailStart);
 		if (tailLength > 0.0 && tailLength < 1.0e9) {
-			float tailAirT = exp(-tailAirDensity * tailLength);
+			float tailAirT = exp(-tailAirDensity * UNIFIED_TAIL_DENSITY_SCALE * tailLength);
 			float tailMistT = tailMistDensity > 0.0
-				? exp(-tailMistDensity * tailLength * RAIN_MIST_EXTINCTION)
+				? exp(-tailMistDensity * UNIFIED_TAIL_DENSITY_SCALE * tailLength * RAIN_MIST_EXTINCTION)
 				: 1.0;
 			// Same order as one step: the air's scattered light first, then the rain
 			// mist's own brightness-weighted share, each weighted by what the prefix lets
