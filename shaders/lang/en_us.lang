@@ -119,7 +119,7 @@ screen.FOG_SETTINGS = Fog
 option.BORDER_FOG = Border fog
 option.BORDER_FOG.comment = Fades the far edge of the render distance into the sky colour, so the world does not end at a hard line. Covers Distant Horizons gaps.
 option.ATMOSPHERE_FOG = Distance air haze
-option.ATMOSPHERE_FOG.comment = Air haze. On: dry Overworld opaque air shared by march + analytic tail to surface/border; old cubic and formula rain haze off, mist stays. Off: cubic and tail off; border, volume, old rain haze and mist stay. Other paths keep old fog.
+option.ATMOSPHERE_FOG.comment = Air haze. On: dry Overworld/End terrain air shared by march + analytic tail to surface/border; old cubic and formula rain haze off, mist stays. Off: cubic and tail off; border, volume, old rain haze and mist stay. Other paths keep old fog.
 
 screen.NETHER_SETTINGS = The Nether
 option.NETHER_PLUMES = Nether plumes
@@ -765,7 +765,7 @@ value.SURFACE_COLORS.NONE = None (whiteworld)
 value.SURFACE_COLORS.VERTEX_COLOR = Vertex color (foliage)
 value.SURFACE_COLORS.WORLD_POSITION = World position
 value.SURFACE_COLORS.WORLD_NORMAL = World normal
-option.PBR_DEBUG = Material debug view [build 1058]
+option.PBR_DEBUG = Material debug view [build 1059]
 option.PBR_DEBUG.comment = Draws the resource pack's material data instead of the picture. Flat grey or white means the pack supplies nothing; black in tangent normal means a texel outside the sprite.
 value.PBR_DEBUG.PBR_DEBUG_NONE = Off
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = Height channel

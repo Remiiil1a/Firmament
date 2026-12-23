@@ -85,12 +85,13 @@ uniform int isEyeInWaterFog;
 // two are deliberately independent so a viewer can keep or drop either.
 //
 // What the switch does now:
-//   * Overworld native dry opaque background air (not the hand, not translucent
-//     foreground; see program/post/volumetric_fog.fsh and program/post/copy_and_fog.fsh):
+//   * Overworld and End native dry opaque background air (not the hand, not
+//     translucent foreground; see program/post/volumetric_fog.fsh and program/post/copy_and_fog.fsh):
 //     the volumetric march continues into the analytic tail under this switch, and the
 //     deferred FogBorderOnly hand-off keeps only the independent border band - the old
-//     closed-form cubic and rain haze are not added on top.
-//   * Every other path (underwater / lava / blindness, End, Nether, Voxy, DH, sky and
+//     closed-form cubic and rain haze are not added on top. The End keeps its existing
+//     EndPaletteColor lighting; the sky is unmigrated.
+//   * Every other path (underwater / lava / blindness, Nether, Voxy, DH, sky and
 //     the translucent pass's own FogV2 calls) still calls the full old FogV2/Fog below:
 //     its cubic and its closed-form rain haze are inside FogCore, with the cubic gated
 //     by #ifdef ATMOSPHERE_FOG. With that switch on, both run there as before.

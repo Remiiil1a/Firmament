@@ -486,21 +486,22 @@ void main() {
 		depth = texelFetch(depthtex0, depthPixel, 0).r;
 	}
 
-	// Which pixels the unified medium owns: only Overworld native dry opaque background
-	// air, in the default refraction-assisted absorption build, with ATMOSPHERE_FOG on,
-	// and not in a VOXY build (deferred keeps the full old Fog there, so raw must not
-	// enable the unified prefix/tail in that same compile arm).
+	// Which pixels the unified medium owns: native dry opaque background air of the
+	// Overworld and the End, in the default refraction-assisted absorption build, with
+	// ATMOSPHERE_FOG on, and not in a VOXY build (deferred keeps the full old Fog there,
+	// so raw must not enable the unified prefix/tail in that same compile arm). The End
+	// keeps its existing EndPaletteColor lighting: mediumColor still multiplies the
+	// direct term by VolumetricFogTint(), and stepLight below is not given an End branch.
 	// `marchOpaqueDepth` is depthtex1 before any water mask swap; depthtex2 is read once here,
 	// before the march, and is the pre-hand opaque depth, so `!(marchOpaqueDepth < preHandDepth)`
 	// excludes the solid hand held in depthtex1. Same set as the deferred hand-off in
 	// program/post/copy_and_fog.fsh asks with its visible buffers. Off / other water
-	// absorption / other dimensions / sky / underwater or lava eye / blindness / hand
-	// pixels keep the full old march and its old farTaper window. The water mask's own
-	// depthtex0 swap above and the march stopping depth are not changed.
+	// absorption / the Nether and other dimensions / sky / underwater or lava eye /
+	// blindness / hand pixels keep the full old march and its old farTaper window. The
+	// water mask's own depthtex0 swap above and the march stopping depth are not changed.
 #if defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
 	float preHandDepth = texelFetch(depthtex2, depthPixel, 0).r;
-	bool unifiedAir = dimension == 0
-		&& !EndDimension()
+	bool unifiedAir = (dimension == 0 || dimension == 1)
 		&& !NetherDimension()
 		&& isEyeInWaterFog == 0
 		&& blindness <= 0.0001
@@ -1580,8 +1581,8 @@ void main() {
 	}
 
 	// THE ANALYTIC TAIL, after the one march loop and before the non-finite guard below.
-	// Only ATMOSPHERE_FOG-on, default-absorption, unified Overworld dry opaque non-hand
-	// pixels take it. It starts at `tailStart`: the end of the last actually executed step
+	// Only ATMOSPHERE_FOG-on, default-absorption, unified Overworld/End dry opaque
+	// non-hand pixels take it. It starts at `tailStart`: the end of the last actually executed step
 	// (a skipped step's start >= surfaceDistance break exits before the state update, and
 	// a density <= 0 executed step cleared the frozen sample), and ends at this ray's own
 	// surface, capped at the render-distance border. With the prefix no longer closing

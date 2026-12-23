@@ -258,10 +258,10 @@ vec3 ViewPosFromDepth(mat4 inverseProjection, float depth) {
 	return viewPosH.xyz / viewPosH.w;
 }
 
-// Guarded native Overworld dry opaque background air. Only in the
+// Guarded native Overworld and End dry opaque background air. Only in the
 // VOLUMETRIC_FOG && ATMOSPHERE_FOG default-water-absorption compile arm, deferred
 // runs after the solid hand and before translucents. These are the pixels the raw
-// march and its analytic tail unify: Overworld and not End or Nether, eye in dry air,
+// march and its analytic tail unify: Overworld or End and not the Nether, eye in dry air,
 // not blind, an opaque background pixel (depthtex1 < 1), and NOT the hand
 // (!(depthtex1 < depthtex2); the solid hand wrote depthtex1, depthtex2 is pre-hand
 // and shallower). Everything else keeps the full old Fog. First-version known edge:
@@ -271,7 +271,7 @@ vec3 ViewPosFromDepth(mat4 inverseProjection, float depth) {
 // the pixel as a whole is not claimed to be bit-identical to b1056. P2c will handle
 // the translucents themselves.
 bool ApplyFogBorderOnly(float testDepth) {
-	if (dimension != 0 || EndDimension() || NetherDimension()) {
+	if ((dimension != 0 && dimension != 1) || NetherDimension()) {
 		return false;
 	}
 	if (isEyeInWaterFog != 0 || !(blindness <= 0.0001)) {

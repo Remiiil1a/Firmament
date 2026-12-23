@@ -43,7 +43,7 @@
 // profile: the source default is on, and turning it off in the screen is not written
 // back when a preset is applied.
 //
-// On: for ordinary Overworld native dry opaque background air (not the hand, not
+// On: for ordinary Overworld and End native dry opaque background air (not the hand, not
 // translucent foreground), the volumetric march and its analytic tail are one medium;
 // the old cubic and old closed-form rain haze are skipped there.
 // Off: the tail is not compiled, the old cubic is compiled out, and those pixels fall
