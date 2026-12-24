@@ -48,7 +48,9 @@
 // entities/clrwl - while the hand, DH, Voxy and the special eyes do not take part),
 // the volumetric march and its analytic tail are one medium; the old cubic and old
 // closed-form rain haze are skipped there. The native translucent programs skip their
-// old FogV2 and fog their terrain reflection border-only instead.
+// old FogV2 and fog their terrain reflection border-only instead. A thin pane with
+// only sky behind it is not an air endpoint: raw marches on to the depthtex1 sky far
+// end, and unifiedAir still owns the pixel through translucentForeground (b1061).
 // Off: the tail is not compiled, the old cubic is compiled out, and every pixel falls
 // back to the border band and the marched volume with the old farTaper window; native
 // translucents keep their old FogV2.

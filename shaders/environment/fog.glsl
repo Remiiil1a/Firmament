@@ -126,11 +126,14 @@ uniform int isEyeInWaterFog;
 //     (not the hand; see program/post/volumetric_fog.fsh and program/post/copy_and_fog.fsh)
 //     AND native translucent foreground pixels - gbuffers_water (water, ice, glass,
 //     stained glass, portals), gbuffers_entities_translucent and
-//     clrwl_gbuffers_translucent. Their visible surface is what the raw pass marches to
-//     (water and marked entity translucents stop at their own surface; ice/glass over
-//     opaque terrain still walk on to that terrain; ice/glass against sky stop at the
-//     pane), the march continues into the analytic tail under this switch, and the air
-//     is applied once in composite2. The deferred hand-off keeps only the independent
+//     clrwl_gbuffers_translucent. The raw march still stops only at a marked boundary:
+//     water and marked entity translucents stop at their own surface. Ice/glass over
+//     opaque terrain walk on to that terrain; ice/glass with only sky behind walk on
+//     to the depthtex1 sky far end (b1061: a pane against sky is not an air endpoint).
+//     A native translucent foreground is unifiedAir through translucentForeground;
+//     the march continues into the analytic tail under this switch where the endpoint
+//     lies beyond it, and the air is applied once in composite2. The deferred hand-off
+//     keeps only the independent
 //     border band (FogBorderOnly); the native translucent programs skip their old
 //     FogV2 (lit.fsh, guarded by FOG_NATIVE_TRANSLUCENT_TAKEOVER / _DRY_AIR defined
 //     below) and the terrain reflection uses FogBorderOnly instead of the old Fog

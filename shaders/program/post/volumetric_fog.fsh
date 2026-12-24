@@ -80,10 +80,12 @@ uniform sampler2D depthtex1;
 // The depth WITH the translucent pass in it: the surface the pixel actually shows.
 //
 // Read once per fog texel (batch 593; widened in batch 1060). It is the endpoint of
-// the air ray where the foreground is a boundary: a marked native translucent
-// surface (water, native entity translucent programs - see colortex2.g) when the eye
-// is dry, or a thin unmarked translucent over sky. Elsewhere the opaque depth
-// depthtex1 remains the endpoint, exactly as before. colortex2.g says which.
+// the air ray only where the foreground is a marked boundary: water and the native
+// AFTER_DEFERRED entity translucents that wrote colortex2.g (see lit.fsh), when the eye
+// is dry. Elsewhere the opaque depth depthtex1 remains the endpoint, exactly as before
+// - including behind an unmarked thin pane (b1061: a pane against sky is NOT a stop;
+// the ray runs on to the depthtex1 sky far end, and unifiedAir still owns the pixel
+// because translucentForeground is true). colortex2.g says which.
 uniform sampler2D depthtex0;
 
 // The pre-hand opaque depth. depthtex1 in this pass already has the solid hand in
@@ -483,43 +485,34 @@ void main() {
 	// the camera IS under water the medium being marched is the water itself, which
 	// is exactly what should happen, and stopping at the surface would delete it.
 	// BATCH 1060 (P2c module 1): colortex2.g is now the MEDIUM BOUNDARY MARK, written
-	// by the native translucent programs themselves (lit.fsh). Two ways a native
-	// translucent foreground becomes the end of the air ray:
-	//   * marked boundary (1.0): WATER and the native AFTER_DEFERRED entity programs
-	//     (gbuffers_entities_translucent, clrwl_gbuffers_translucent) that wrote 1.0
-	//     in the same takeover state that skips their old FogV2. Stop at depthtex0,
-	//     the visible surface - never under a wet eye, where underwater keeps its
-	//     own medium.
-	//   * unmarked thin translucent over SKY (marchOpaqueDepth >= 1 and depthtex0 < 1):
-	//     ice, glass, stained glass and portals with no opaque surface behind them.
-	//     The old unified set required depthtex1 < 1, so without this they would lose
-	//     their analytic tail after the old FogV2 is taken away. Stop at the pane.
-	//     With an opaque surface behind, the old rule already keeps marching through
-	//     the thin translucent to that surface and the fog behind stays visible (b590).
+	// by the native translucent programs themselves (lit.fsh). One way a native
+	// translucent foreground becomes the end of the air ray: a MARKED boundary (1.0) -
+	// WATER and the native AFTER_DEFERRED entity programs (gbuffers_entities_translucent,
+	// clrwl_gbuffers_translucent) that wrote 1.0 in the same takeover state that skips
+	// their old FogV2. Stop at depthtex0, the visible surface - never under a wet eye,
+	// where underwater keeps its own medium.
 	//
-	// BATCH 1060, second correction: that panes-over-sky rule is NEW, so it applies
-	// ONLY while the raw pass is in the native takeover arm and at runtime in the
-	// same dry air as FOG_NATIVE_TRANSLUCENT_DRY_AIR. In every fallback (Nether or
-	// another dimension, blindness, wet/lava eye; ATMOSPHERE_FOG or VOLUMETRIC_FOG
-	// off, other absorption, VOXY) the native program still runs its full old FogV2,
-	// and raw must keep the complete old endpoint: the old b593 mask rule stops only
-	// WATER / marked media under a dry eye, exactly as before. Stopping an unmarked
-	// pane there would shorten the old march to the pane while old FogV2 still fogs
-	// the whole fragment - a new fog on a path that has to stay untouched.
-	// The mask rule is kept verbatim (old isEyeInWaterFog == 0 only). The over-sky
-	// term is compiled out outside the takeover arm and is false at runtime unless
-	// this is dry native air. One depthtex0 fetch serves both; the saved opaque
-	// snapshot is not touched.
+	// BATCH 1061 (author feedback A): the b1060 "unmarked thin translucent over SKY
+	// stops at the pane" term is REMOVED. It swapped depth to depthtex0 at ice, glass,
+	// stained glass and portals against sky and cut the march to the pane, so the air
+	// behind the glass was never integrated; the unified tail could not give it back
+	// either (realSurfaceDistance == the pane distance, so the tail length was 0).
+	// That was the b1060 regression. An unmarked thin translucent is treated as air
+	// again: the ray keeps depthtex1 as its endpoint and marches on to the opaque
+	// surface behind, or to the sky far end (depthtex1 == 1.0) when only sky is
+	// behind. A pane against sky is NOT an air endpoint. The pixel is still classified
+	// as unified air by unifiedAir below whenever that predicate holds, because
+	// translucentForeground (depthtex0 < marchOpaqueDepth) is true; in fallback
+	// states the predicate itself is false and unifiedAir stays false. That is a
+	// classification only; it changes no endpoint.
+	//
+	// The mask rule is kept verbatim (old isEyeInWaterFog == 0 only): only WATER /
+	// marked media stop at depthtex0, and only under a dry eye. One depthtex0 fetch
+	// serves the classification; the saved opaque snapshot is not touched.
 	float mediumStopMask = texelFetch(colortex2, depthPixel, 0).g;
 	float foregroundDepth = texelFetch(depthtex0, depthPixel, 0).r;
 	bool translucentForeground = foregroundDepth < marchOpaqueDepth;
-#if defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
-	bool nativeTakeoverArm = true;
-#else
-	bool nativeTakeoverArm = false;
-#endif
-	bool translucentOverSky = nativeTakeoverArm && (dimension == 0 || dimension == 1) && !NetherDimension() && isEyeInWaterFog == 0 && blindness <= 0.0001 && marchOpaqueDepth >= 1.0 && foregroundDepth < 1.0;
-	if (isEyeInWaterFog == 0 && (mediumStopMask > 0.5 || translucentOverSky)) {
+	if (isEyeInWaterFog == 0 && mediumStopMask > 0.5) {
 		depth = foregroundDepth;
 	}
 
@@ -534,18 +527,22 @@ void main() {
 	// BATCH 1060: the set is now (a) the old dry opaque background air, unchanged,
 	// OR (b) a native translucent foreground at depthtex0 that is strictly nearer than
 	// that opaque background (water, ice, glass, stained glass, portals, entities,
-	// clrwl). For (b) the endpoint already sits where the boundary/over-sky rule above
-	// placed it: water and marked entities at their
-	// own surface, thin unmarked translucents at the opaque surface behind or at the
-	// pane itself over sky. `marchOpaqueDepth` is depthtex1 before the swap; depthtex2
+	// clrwl). For (b) the endpoint is the one the mask rule above leaves: water and
+	// marked entities stop at their own surface; unmarked thin translucents keep
+	// marching to the opaque surface behind, or - b1061 - to the depthtex1 sky far
+	// end when only sky is behind (a pane against sky is NOT an endpoint). The march
+	// stopping depth is therefore still untouched by this classification.
+	// `marchOpaqueDepth` is depthtex1 before the swap; depthtex2
 	// is read once here, before the march, and is the pre-hand opaque depth, so
 	// `!(marchOpaqueDepth < preHandDepth)` excludes the solid hand; a hand-drawn
 	// translucent foreground has depthtex0 == depthtex1, so it is not in (b) either.
 	// Off / other water absorption / the Nether and other dimensions / underwater
 	// or lava eye / blindness keep the full old march and its old farTaper window.
 	// The runtime terms equal FOG_NATIVE_TRANSLUCENT_DRY_AIR in environment/fog.glsl;
-	// the guard asserts both spellings together. The march stopping depth itself is
-	// left untouched here.
+	// the guard asserts both spellings together. `translucentForeground` is true for
+	// a thin pane against sky, so in the takeover arm unifiedAir is true for it
+	// (-> translucentForeground) while its endpoint is still chosen by the
+	// mediumStopMask rule alone; in a runtime fallback unifiedAir is false.
 #if defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
 	float preHandDepth = texelFetch(depthtex2, depthPixel, 0).r;
 	bool unifiedAir = (dimension == 0 || dimension == 1)

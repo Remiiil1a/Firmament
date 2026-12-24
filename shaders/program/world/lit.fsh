@@ -2905,8 +2905,10 @@ void main() {
 	// BATCH 1060 (P2c module 1, native translucent takeover). A native translucent
 	// program still compiles APPLY_FOG (lit.fsh:169-171), but in the dry air of the
 	// Overworld and the End the volumetric pass now owns that air: raw marches to
-	// this surface (or through ice and glass to the opaque one behind, or to the
-	// pane itself against sky), carries the same analytic tail and is applied once
+	// this surface (or through ice and glass to the opaque one behind, or - b1061 -
+	// on to the depthtex1 sky far end when only sky is behind the pane; a pane is
+	// never the air endpoint), unifies the pixel as unifiedAir through
+	// translucentForeground and is applied once
 	// in composite2 (current * volumetrics.a + volumetrics.rgb). Calling the old
 	// FogV2 here as well would count the air twice, so it is skipped for those
 	// pixels only. The policy and the raw pass's matching predicate live in
@@ -3136,8 +3138,10 @@ void main() {
 	// fog switched off, Voxy/DH build - they write 0.0 and keep the old path exactly
 	// as before. Ice, glass, stained glass and Nether portals are deliberately left
 	// at zero: light passes through them and the air fog behind them should remain
-	// visible (raw walks on to the opaque surface behind, or stops at the pane
-	// itself only when the background is sky).
+	// visible (raw walks on to the opaque surface behind, or - b1061 - to the
+	// depthtex1 sky far end when there is only sky behind the pane; a pane against
+	// sky is not an air endpoint, and unifiedAir still owns it through
+	// translucentForeground).
 	//
 	// BATCH 803: BLUE IS THE MATERIAL ID ITSELF, and it is here because the mark
 	// above says whether the air stops here and nothing answered "what is this". The two are
@@ -3158,8 +3162,9 @@ void main() {
 	// which write 1.0 only in the exact takeover state their old FogV2 is skipped in.
 	// In every other state they keep 0.0, so the raw pass keeps its old opaque-behind
 	// march there. Ice, glass, stained glass and portals remain 0.0: the air behind
-	// them is still part of the picture and raw walks on to it (or to the pane itself
-	// when there is only sky behind). DH/Voxy programs are explicitly excluded so
+	// them is still part of the picture and raw walks on to it (or to the depthtex1
+	// sky far end when there is only sky behind; b1061: the pane is not an endpoint).
+	// DH/Voxy programs are explicitly excluded so
 	// module 2 owns their path unchanged.
 	float mediumBoundary = materialID == WATER ? 1.0 : 0.0;
 	#if defined(AFTER_DEFERRED) && !defined(TRANSLUCENT) && !defined(DH_TERRAIN) && !defined(EXTERNALLY_DEFINED_UNIFORMS)

@@ -1,5 +1,6 @@
 // Firmament — volumetric fog temporal resolve (batch 1046; depth anchor and
-// depth-gated neighbourhood from b1055 P1, 2026-12-22).
+// depth-gated neighbourhood from b1055 P1, 2026-12-22; b1061 camera-still
+// position test and far fallback anchor).
 //
 // The fog march in /composite.fsh writes THIS FRAME'S RAW scattering and
 // absorbance into colortex1. This pass is its own quarter-resolution temporal
@@ -23,11 +24,20 @@
 //     with), linearised to blocks by FogViewDistance (from lib/fog_distance.glsl,
 //     the upscale's own arithmetic), and the anchor is placed that many blocks
 //     along the ray. Sky or invalid depth (depth >= 1, NaN) and anything past
-//     FOG_UPSAMPLE_MAX_DISTANCE fall back to the fixed
-//     FOG_DENOISE_ANCHOR_DISTANCE (64 blocks); a clamped distance of 1.0e4 is
-//     never used as an anchor. With the camera still the history coordinate is
-//     this texel's own coordinate, as before (the centre depth is still fetched
-//     for the gate below).
+//     FOG_UPSAMPLE_MAX_DISTANCE fall back to the far fallback
+//     FOG_DENOISE_ANCHOR_DISTANCE (1.0e5 blocks, b1061); a clamped distance of
+//     1.0e4 is never used as an anchor. With the camera still the history
+//     coordinate is this texel's own coordinate, as before (the centre depth is
+//     still fetched for the gate below). b1061: still means BOTH the pose
+//     matrix and cameraPosition are unchanged. The matrix carries the view
+//     rotation and view bobbing, not the camera translation, so four equal
+//     columns alone also held for walking straight with bobbing off and kept
+//     stale history at the same screen texel. Pure translation now reprojects;
+//     with bobbing on the matrix changes while walking, so it still reprojects;
+//     only a fully unchanged camera (matrix and position equal) takes the
+//     own-texel path. The previous-frame matrix already carries the previous
+//     frame's bob translation, so ReprojectWorldPosition needs no extra
+//     eye-offset term.
 //   * DEPTH-GATED NEIGHBOURHOOD. The 3x3 raw envelope only admits a neighbour
 //     whose depth distance differs from the centre's by at most
 //     FOG_UPSAMPLE_DEPTH_GATE (the shared constant in fog_options.glsl, the same
@@ -128,17 +138,22 @@ layout(rgba16f) uniform image2D fog_history_b;
 // colortex1; gl_FragData[0] reaches that same attachment.
 /* DRAWBUFFERS:1 */
 
-// The previous frame's history anchor fallback, a fixed distance along this ray.
-// Until b1055 P1 the anchor ALWAYS sat at this fixed distance: it had no depth
-// in it, so the point did not flip at a silhouette, but it also did not follow
-// the surface under it: a fog texel at the end of the frame, or on a foreground
-// wall, reprojected a point 64 blocks away. b1055 P1 keeps this as the FALLBACK
-// only: the anchor now sits on this frame's surface at the pixel's depth
-// (anchorDistance = centerDistance), and this 64.0 is used when the centre depth
-// is sky/invalid (depthtex0 >= 1.0 or NaN) or its distance reached
-// FOG_UPSAMPLE_MAX_DISTANCE. It is never the anchor for real geometry nearer
-// than that ceiling; a clamped 1.0e4 is never used as the anchor.
-const float FOG_DENOISE_ANCHOR_DISTANCE = 64.0;
+// The far fallback anchor distance, a fixed distance along this ray for pixels
+// with no usable surface depth. Until b1055 P1 the anchor ALWAYS sat at a fixed
+// distance: it had no depth in it, so the point did not flip at a silhouette,
+// but it also did not follow the surface under it: a fog texel at the end of
+// the frame, or on a foreground wall, reprojected a point 64 blocks away.
+// b1055 P1 keeps this as the FALLBACK only: the anchor now sits on this frame's
+// surface at the pixel's depth (anchorDistance = centerDistance), and this
+// constant is used when the centre depth is sky/invalid (depthtex0 >= 1.0 or
+// NaN) or its distance reached FOG_UPSAMPLE_MAX_DISTANCE. It is never the anchor
+// for real geometry nearer than that ceiling; a clamped 1.0e4 is never used as
+// the anchor. b1061 moves the fallback from 64 blocks to 1.0e5 blocks: sky fog
+// is directional and has no finite anchor surface, while a 64-block world point
+// slides under translation and view bobbing (up to about 8 px at 0.4 blocks of
+// travel, 1920x1080). At 1.0e5 blocks the fallback behaves as a direction: the
+// same sweep is below 0.01 px (denoise_model.py, offline model only).
+const float FOG_DENOISE_ANCHOR_DISTANCE = 1.0e5;
 
 #ifdef VOLUMETRIC_FOG_DENOISE
 // An image is created zero-filled and is zero-filled again on a resize; the
@@ -234,26 +249,40 @@ void main() {
 			// The anchor is ON THIS FRAME'S SURFACE since b1055 P1: `anchorDistance`
 			// is the centre distance read above (already in blocks along this
 			// ray), except for sky/invalid depth or the ceiling, where it is the
-			// 64-block fallback FOG_DENOISE_ANCHOR_DISTANCE. The ray direction
-			// comes through the transpose of the view rotation so it is in WORLD
-			// axes, and the inverse's translation is the eye offset for bobbing -
-			// the same arithmetic the fog march and old denoise used. `fogUv` is
-			// the one declared above (texel centre UV); it is used for the ray
-			// and for ReprojectWorldPosition.
+			// far fallback FOG_DENOISE_ANCHOR_DISTANCE (1.0e5 blocks, b1061).
+			// The ray direction comes through the transpose of the view
+			// rotation so it is in WORLD axes, and the inverse's translation is
+			// the eye offset for bobbing - the same arithmetic the fog march and
+			// old denoise used. `fogUv` is the one declared above (texel centre
+			// UV); it is used for the ray and for ReprojectWorldPosition.
 			ivec2 historyCoord = coord;
 			bool hasHistoryPosition = true;
 
+			// b1061: a still camera must be unchanged in BOTH pose and world
+			// position. gbufferModelView holds the view rotation and the view
+			// bobbing, not the camera translation (that is cameraPosition), so
+			// the four matrix columns alone are equal while walking straight
+			// with bobbing off. That pure translation used to take the
+			// own-texel path and kept history in place while the world moved;
+			// it now reprojects. With bobbing on the matrix changes while
+			// walking, so it still reprojects. The previous
+			// matrix already contains the previous frame's bob translation, so
+			// ReprojectWorldPosition's previousCameraPosition subtraction is
+			// already the previous view-space origin; do not subtract an eye
+			// offset again.
 			bool cameraStill =
 				all(equal(gbufferModelView[0], gbufferPreviousModelView[0]))
 				&& all(equal(gbufferModelView[1], gbufferPreviousModelView[1]))
 				&& all(equal(gbufferModelView[2], gbufferPreviousModelView[2]))
-				&& all(equal(gbufferModelView[3], gbufferPreviousModelView[3]));
+				&& all(equal(gbufferModelView[3], gbufferPreviousModelView[3]))
+				&& all(equal(cameraPosition, previousCameraPosition));
 
 			if (!cameraStill) {
 				// Depth anchor: this frame's surface distance at this fog texel,
-				// or the 64-block fallback for sky/invalid depth (centerDepth not
-				// below 1.0) and for a distance at the ceiling. The two-part test
-				// keeps a clamped 1.0e4 from ever being used as an anchor.
+				// or the far fallback FOG_DENOISE_ANCHOR_DISTANCE for sky/invalid
+				// depth (centerDepth not below 1.0) and for a distance at the
+				// ceiling. The two-part test keeps a clamped 1.0e4 from ever
+				// being used as an anchor.
 				float anchorDistance = FOG_DENOISE_ANCHOR_DISTANCE;
 				if (centerDepth < 1.0 && centerDistance < FOG_UPSAMPLE_MAX_DISTANCE) {
 					anchorDistance = centerDistance;
