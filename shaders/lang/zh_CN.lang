@@ -119,7 +119,7 @@ screen.FOG_SETTINGS = 雾
 option.BORDER_FOG = 边缘远景雾
 option.BORDER_FOG.comment = 把渲染距离的远端渐隐进天空颜色，让世界不会在一条硬线上突然截断，同时补上 Distant Horizons 地形本来会留下的空档。
 option.ATMOSPHERE_FOG = 远景空气雾
-option.ATMOSPHERE_FOG.comment = 空气雾开关。开：干的主世界/末地地形背景由步进和解析尾延续到表面或边缘雾距离；旧三次方与旧雨雾停用，体积雨雾保留。关：尾与旧三次项关闭，边缘带、步进体积、旧雨雾与体积雨雾均保留。其他路径仍走旧雾（含末地天空）。
+option.ATMOSPHERE_FOG.comment = 空气雾。开：主世界/末地干空气（不透明和原生半透明）同走步进与解析尾到表面或边缘，旧三次项与旧雨雾关闭，体积雨雾保留。关：尾和三次项关闭，原生半透明回旧雾；边缘带、步进、旧雨雾、体积雨雾保留。下界、水下、失明、岩浆、DH、Voxy、手不变。
 
 screen.NETHER_SETTINGS = 下界
 option.NETHER_PLUMES = 下界烟柱
@@ -766,7 +766,7 @@ value.SURFACE_COLORS.NONE = 关闭（纯白世界）
 value.SURFACE_COLORS.VERTEX_COLOR = 顶点色（保留植被颜色）
 value.SURFACE_COLORS.WORLD_POSITION = 世界位置
 value.SURFACE_COLORS.WORLD_NORMAL = 世界正常
-option.PBR_DEBUG = 材质调试视图 [build 1059]
+option.PBR_DEBUG = 材质调试视图 [build 1060]
 option.PBR_DEBUG.comment = 用材质通道的可视化替换画面；均匀的灰或白说明资源包对该方块没有这项数据。
 value.PBR_DEBUG.PBR_DEBUG_NONE = 关闭
 value.PBR_DEBUG.PBR_DEBUG_HEIGHT = 高度通道

@@ -30,6 +30,35 @@
 // two separate switches (batch 903), and the raw march only needs the first one.
 #include "/environment/effects/fog_options.glsl"
 
+// BATCH 1060 (P2c module 1, native translucent takeover). Who owns the air fog
+// of a native translucent fragment. One source for the two callers that can act on
+// it: the old FogV2 call in program/world/lit.fsh and the reflection Fog call in
+// environment/lighting/translucent.glsl. The raw march in
+// program/post/volumetric_fog.fsh cannot include this file, so its own compile arm
+// and runtime terms repeat the same set and _check_reflection_paths.ps1 7h-10
+// pins both spellings together.
+//
+// Compile guard: the march and the analytic tail exist (VOLUMETRIC_FOG),
+// the switch that owns the air is on (ATMOSPHERE_FOG), the default refraction-
+// assisted absorption build is in force (both macros must be defined: another
+// translation unit including this file without absorption_settings.glsl must not
+// read two undefined identifiers as equal zeroes), and the program is a native
+// one - not Distant Horizons terrain (DH_TERRAIN, which includes dh_water and
+// keeps its old path until module 2), not a VOXY build and not a Voxy external-
+// uniform translation unit. Voxy includes this file for its own fog, so without
+// the exclusions it would inherit a macro it cannot use.
+//
+// Runtime guard: Overworld or End (not the Nether), dry eye, no blindness. The
+// shaders only expand this where fog.glsl's uniforms and sky.glsl's dimension /
+// NetherDimension() are already in scope (lit.fsh main and its translucent
+// include), never in a declaration or in a Voxy/DH arm. With the guard false
+// (wet or lava eye, blindness, Nether, other dimension) the old FogV2 and the old
+// Fog stay as they were.
+//
+// The raw pass owns these same pixels: native dry air whose visible surface is
+// opaque, or native translucent foreground over any background. Its unifiedAir
+// excludes the same eyes, dimension, blindness, switched-off arms and Voxy.
+
 #if !defined (EXTERNALLY_DEFINED_UNIFORMS)
 	uniform vec3 caveFogColor;
 	uniform float eyeSkylight;
@@ -52,6 +81,14 @@ uniform int isEyeInWaterFog;
 	// EXTERNALLY_DEFINED_UNIFORMS and declares the pack's custom uniforms itself
 	// - see BATCH_LOG.md 178.
 	uniform float rainFogAmount;
+#endif
+#if defined(ATMOSPHERE_FOG) && defined(VOLUMETRIC_FOG)
+	#if defined(WATER_ABSORPTION_METHOD) && defined(REFRACTION_ASSISTED) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED
+		#if !defined(DH_TERRAIN) && !defined(VOXY) && !defined(EXTERNALLY_DEFINED_UNIFORMS)
+#define FOG_NATIVE_TRANSLUCENT_TAKEOVER
+#define FOG_NATIVE_TRANSLUCENT_DRY_AIR ((dimension == 0 || dimension == 1) && !NetherDimension() && isEyeInWaterFog == 0 && blindness <= 0.0001)
+		#endif
+	#endif
 #endif
 
 // The rain's own "is the sky really overhead" gate (batch 929): 0 indoors, 1 in the open.
@@ -84,25 +121,40 @@ uniform int isEyeInWaterFog;
 // hides the seam where the loaded world stops. ATMOSPHERE_FOG owns the air haze. The
 // two are deliberately independent so a viewer can keep or drop either.
 //
-// What the switch does now:
-//   * Overworld and End native dry opaque background air (not the hand, not
-//     translucent foreground; see program/post/volumetric_fog.fsh and program/post/copy_and_fog.fsh):
-//     the volumetric march continues into the analytic tail under this switch, and the
-//     deferred FogBorderOnly hand-off keeps only the independent border band - the old
-//     closed-form cubic and rain haze are not added on top. The End keeps its existing
-//     EndPaletteColor lighting; the sky is unmigrated.
-//   * Every other path (underwater / lava / blindness, Nether, Voxy, DH, sky and
-//     the translucent pass's own FogV2 calls) still calls the full old FogV2/Fog below:
-//     its cubic and its closed-form rain haze are inside FogCore, with the cubic gated
-//     by #ifdef ATMOSPHERE_FOG. With that switch on, both run there as before.
+// What the switch does now (as of batch 1060, P2c module 1):
+//   * Native dry air of the Overworld and the End: ordinary opaque background pixels
+//     (not the hand; see program/post/volumetric_fog.fsh and program/post/copy_and_fog.fsh)
+//     AND native translucent foreground pixels - gbuffers_water (water, ice, glass,
+//     stained glass, portals), gbuffers_entities_translucent and
+//     clrwl_gbuffers_translucent. Their visible surface is what the raw pass marches to
+//     (water and marked entity translucents stop at their own surface; ice/glass over
+//     opaque terrain still walk on to that terrain; ice/glass against sky stop at the
+//     pane), the march continues into the analytic tail under this switch, and the air
+//     is applied once in composite2. The deferred hand-off keeps only the independent
+//     border band (FogBorderOnly); the native translucent programs skip their old
+//     FogV2 (lit.fsh, guarded by FOG_NATIVE_TRANSLUCENT_TAKEOVER / _DRY_AIR defined
+//     below) and the terrain reflection uses FogBorderOnly instead of the old Fog
+//     (environment/lighting/translucent.glsl). The old closed-form cubic and rain
+//     haze are not added on top there. The End keeps its existing EndPaletteColor
+//     lighting; the sky is unmigrated.
+//   * Every other path still calls the full old FogV2/Fog below: underwater / lava /
+//     blindness, Nether and other dimensions, Voxy, DH (including dh_water and the
+//     deferred DH ApplyFog), sky, the hand and held items, other water absorption
+//     modes, and every node when VOLUMETRIC_FOG or this switch is off. The cubic and
+//     the closed-form rain haze are inside FogCore, with the cubic gated by
+//     #ifdef ATMOSPHERE_FOG. With this switch on, both run there as before.
 //   * ATMOSPHERE_FOG off: the analytic tail is not compiled; the raw march runs its old
-//     farTaper closing window; the old cubic in FogCore compiles out. Ordinary pixels
-//     (now back on FogV2, includeAir=true) keep the border band from BORDER_FOG, the
+//     farTaper closing window; the old cubic in FogCore compiles out; the takeover
+//     macro below is not defined, so native translucents are back on old FogV2. All
+//     pixels (back on FogV2, includeAir=true) keep the border band from BORDER_FOG, the
 //     old closed-form rain haze (weather-gated; RAIN_FOG_DENSITY defaults to 0.0) and
 //     the marched volume with its old farTaper window - not the old cubic. The border
 //     band follows BORDER_FOG alone.
-//   * VOLUMETRIC_FOG off: the old full FogV2 (cubic included when ATMOSPHERE_FOG is on)
-//     still runs for ordinary pixels; Low keeps its old look.
+//   * VOLUMETRIC_FOG off: the raw pass and its resolve are disabled by the properties and
+//     the takeover macro is not defined; the old full FogV2 (cubic included when
+//     ATMOSPHERE_FOG is on) still runs for ordinary and native translucent pixels; Low
+//     keeps its old look.
+//
 //
 // The old closed-form rain haze below is weather, not the air switch: it is gated by
 // `RAIN_FOG_DENSITY` (0.0 turns it off) and is weather-driven. It now runs only on the
@@ -111,9 +163,10 @@ uniform int isEyeInWaterFog;
 
 // The shared closed-form core. `includeAir` keeps the old atmosphere:
 // true is the original FogV2 (cubic distance haze + rain haze); false is the border-only
-// hand-off used by deferred for Overworld native dry opaque air, where the march and
-// its analytic tail own the air. Both keep the BORDER_FOG band, the sky gradient
-// wrapper, and the blindness / underwater / lava branches.
+// hand-off used by deferred for Overworld/End native dry air and by the native translucent
+// reflection for the far band, where the march and its analytic tail own the air. Both
+// keep the BORDER_FOG band, the sky gradient wrapper, and the blindness / underwater /
+// lava branches. FogCore's bodies are unchanged by batch 1060.
 vec4 FogCore(
 	out float skyFogStrength,
 	float fragDistance,

@@ -74,7 +74,8 @@ const int colortex4Format = R11F_G11F_B10F;
 // copy whether or not the loader wiped it first.
 const bool colortex4Clear = false;
 // RGBA8 and not RG8 (batch 803). The RED channel is the sky light and the GREEN
-// channel is the water mask, both as before; BLUE is the material ID the fragment
+// channel is the medium boundary mark (water; since batch 1060 also handed-off native
+// translucent entities, see program/world/lit.fsh), as before; BLUE is the material ID the fragment
 // was shaded with, which is what the diagnostic view below reads.
 //
 // The material ID is written because it is the one thing about a translucent

@@ -2902,41 +2902,68 @@ void main() {
 		);
 	#endif
 
+	// BATCH 1060 (P2c module 1, native translucent takeover). A native translucent
+	// program still compiles APPLY_FOG (lit.fsh:169-171), but in the dry air of the
+	// Overworld and the End the volumetric pass now owns that air: raw marches to
+	// this surface (or through ice and glass to the opaque one behind, or to the
+	// pane itself against sky), carries the same analytic tail and is applied once
+	// in composite2 (current * volumetrics.a + volumetrics.rgb). Calling the old
+	// FogV2 here as well would count the air twice, so it is skipped for those
+	// pixels only. The policy and the raw pass's matching predicate live in
+	// environment/fog.glsl (FOG_NATIVE_TRANSLUCENT_TAKEOVER / _DRY_AIR).
+	//
+	// Everyone else keeps the full old block below exactly as it was: wet or lava
+	// eye, blindness, Nether and other dimensions, WATER_ABSORPTION_METHOD other
+	// than REFRACTION_ASSISTED, VOLUMETRIC_FOG or ATMOSPHERE_FOG off, VOXY and
+	// EXTERNALLY_DEFINED_UNIFORMS, DH_TERRAIN (dh_water waits for module 2), the
+	// hand and opaque programs. Weather does not define APPLY_FOG.
 	#if defined(APPLY_FOG)
-		// Determining the fragment distance for fog
-		float fogDistance = max(
-			abs(cameraRelativePos.y),
-			length(cameraRelativePos.xz));
+		bool nativeFogHandedOff = false;
+		#if defined(FOG_NATIVE_TRANSLUCENT_TAKEOVER)
+			nativeFogHandedOff = FOG_NATIVE_TRANSLUCENT_DRY_AIR;
+		#endif
+		if (!nativeFogHandedOff) {
+			// Determining the fragment distance for fog
+			float fogDistance = max(
+				abs(cameraRelativePos.y),
+				length(cameraRelativePos.xz));
 
-		// FogV2 does not immediately require the sky color, which enables an
-		// optimization where we skip the atmospheric fog (requiring the sky
-		// color) at low fog strengths.
-		float skyFogStrength;
-		vec4 fog = FogV2(skyFogStrength, fogDistance, fogDistance, skyLight);
+			// FogV2 does not immediately require the sky color, which enables an
+			// optimization where we skip the atmospheric fog (requiring the sky
+			// color) at low fog strengths.
+			float skyFogStrength;
+			vec4 fog = FogV2(skyFogStrength, fogDistance, fogDistance, skyLight);
 
-		fragmentColor.rgb = mix(fragmentColor.rgb, fog.rgb, fog.a);
+			fragmentColor.rgb = mix(fragmentColor.rgb, fog.rgb, fog.a);
 
-		// FogV2 instead just tells us the amount of sky color to add in to the
-		// final fogged fragment color, so we can skip computing the sky color
-		// when we do not need to add in any of the sky color.
-		//
-		// This can actually be quite impactful with the new Minishita sky model
-		// and when looking at a lot of water, since we have to compute the sky
-		// color twice (once for reflection, once for fog) otherwise and this
-		// is basically as if the sky color calculation was twice as fast.
-		skyFogStrength *= fog.a;
+			// FogV2 instead just tells us the amount of sky color to add in to the
+			// final fogged fragment color, so we can skip computing the sky color
+			// when we do not need to add in any of the sky color.
+			//
+			// This can actually be quite impactful with the new Minishita sky model
+			// and when looking at a lot of water, since we have to compute the sky
+			// color twice (once for reflection, once for fog) otherwise and this
+			// is basically as if the sky color calculation was twice as fast.
+			skyFogStrength *= fog.a;
 
-		if (skyFogStrength > 0.0) {
-			vec3 sky = SkyDither(
-				gl_FragCoord.xy, 
-				SkyColor(normalize(cameraRelativePos)));
-			fragmentColor.rgb += sky * skyFogStrength;
+			if (skyFogStrength > 0.0) {
+				vec3 sky = SkyDither(
+					gl_FragCoord.xy, 
+					SkyColor(normalize(cameraRelativePos)));
+				fragmentColor.rgb += sky * skyFogStrength;
+			}
+
+			// We also fade away the background (effectively, because we need to
+			// blend it with the fog, too) based on the same factor used to fade
+			// away the fragment color.
+			fragmentColor.a = mix(fragmentColor.a, 1.0, fog.a);
+
+		// The old alpha fade above is deliberately not applied any more for handed-off
+		// fragments: it pushed the translucent's own alpha towards 1 so the blend would
+		// expose fog instead of the scene behind it. The raw pass now composites the air
+		// over the already blended pixel in composite2, so the fragment keeps the alpha
+		// its own path chose (premultiplied water, srcAlpha of stained glass).
 		}
-
-		// We also fade away the background (effectively, because we need to
-		// blend it with the fog, too) based on the same factor used to fade
-		// away the fragment color.
-		fragmentColor.a = mix(fragmentColor.a, 1.0, fog.a);
 	#endif
 
 	#if defined(PBR_SURFACE) && PBR_DEBUG != PBR_DEBUG_NONE
@@ -3081,31 +3108,39 @@ void main() {
 
 	gl_FragData[0] = fragmentColor;
 
-	// The GREEN channel of this buffer is a WATER MASK (batch 593, corrected in
-	// batch 595). Red is the sky light and stays what it always was; readers take
-	// `.r`, and the mask went into `.g` after an attempt to put it in the ALPHA failed
-	// for a reason worth recording: colortex2 used to be R8, a single-channel format
-	// with no alpha at all, so the write was silently dropped and every read of `.a`
-	// returned 1.0 - making every pixel in the frame look like water and undoing the
-	// batch-590 fix for glass. The buffer is RGBA8 now; see the note on its format in
+	// The GREEN channel of this buffer is the MEDIUM BOUNDARY MARK (batch 593,
+	// corrected in batch 595; widened for native translucents in batch 1060). Red is
+	// the sky light and stays what it always was; readers take `.r`, and the mark went
+	// into `.g` after an attempt to put it in the ALPHA failed for a reason worth
+	// recording: colortex2 used to be R8, a single-channel format with no alpha at
+	// all, so the write was silently dropped and every read of `.a` returned 1.0 -
+	// making every pixel in the frame look like water and undoing the batch-590 fix
+	// for glass. The buffer is RGBA8 now; see the note on its format in
 	// /program/post/copy_and_fog.fsh.
 	//
-	// Why a mask is needed at all: a post stage can tell that a surface is
+	// Why a mark is needed at all: a post stage can tell that a surface is
 	// translucent from the depth buffers but not WHAT it is translucent of, because
 	// the material is decoded here from the block's own attributes and never reaches
-	// a buffer. The volumetric fog has to know, because a ray that crosses glass
-	// should carry on and a ray that crosses the water's surface should stop - water
-	// is a medium of its own, and the air's fog has no business being inside it.
+	// a buffer. The volumetric fog has to know where the air medium ends: water is a
+	// medium of its own and the air's fog has no business being inside it, while the
+	// native translucent entity programs draw a visible surface (player outer skin,
+	// armour, dropped items, slimes, colourwheel layers) that the air should stop at.
 	//
 	// This is how Bliss Shader marks its water too, and its fog reads the mark the
 	// same way - see the note at the read in /program/post/volumetric_fog.fsh.
 	//
-	// Only WATER is marked. Ice, glass, stained glass and Nether portals are
-	// translucent too and are deliberately left at zero, because light does pass
-	// through them and the fog behind them should be visible.
+	// What is marked, and what is not: WATER is always 1.0. The two native entity
+	// translucent programs write 1.0 only when their old FogV2 is handed off to the
+	// raw pass (the same takeover state as environment/fog.glsl's macro below); in a
+	// fallback state - wet or lava eye, blindness, Nether, another absorption mode,
+	// fog switched off, Voxy/DH build - they write 0.0 and keep the old path exactly
+	// as before. Ice, glass, stained glass and Nether portals are deliberately left
+	// at zero: light passes through them and the air fog behind them should remain
+	// visible (raw walks on to the opaque surface behind, or stops at the pane
+	// itself only when the background is sky).
 	//
-	// BATCH 803: BLUE IS THE MATERIAL ID ITSELF, and it is here because the mask
-	// above answers "is this water" and nothing answered "what is this". The two are
+	// BATCH 803: BLUE IS THE MATERIAL ID ITSELF, and it is here because the mark
+	// above says whether the air stops here and nothing answered "what is this". The two are
 	// not the same question and the difference is the whole of the batch: a pane
 	// shaded as GLASS writes 0.0 to green and 6 to blue, while one that has been
 	// handed the water material writes 1.0 and 4. The diagnostic view in
@@ -3116,9 +3151,27 @@ void main() {
 	// small integer: 4 arrives as 4/255, which the view multiplies back. The
 	// division is written here rather than there so that the buffer holds the ID
 	// itself and any other reader can take it the same way.
+	// BATCH 1060: the green channel is the MEDIUM BOUNDARY mark the raw pass reads.
+	// 1.0 where the visible native translucent foreground is a surface the air fog
+	// should stop at: WATER (always, as before), and the native AFTER_DEFERRED
+	// entity programs (gbuffers_entities_translucent, clrwl_gbuffers_translucent),
+	// which write 1.0 only in the exact takeover state their old FogV2 is skipped in.
+	// In every other state they keep 0.0, so the raw pass keeps its old opaque-behind
+	// march there. Ice, glass, stained glass and portals remain 0.0: the air behind
+	// them is still part of the picture and raw walks on to it (or to the pane itself
+	// when there is only sky behind). DH/Voxy programs are explicitly excluded so
+	// module 2 owns their path unchanged.
+	float mediumBoundary = materialID == WATER ? 1.0 : 0.0;
+	#if defined(AFTER_DEFERRED) && !defined(TRANSLUCENT) && !defined(DH_TERRAIN) && !defined(EXTERNALLY_DEFINED_UNIFORMS)
+		#if defined(FOG_NATIVE_TRANSLUCENT_TAKEOVER)
+			if (FOG_NATIVE_TRANSLUCENT_DRY_AIR) {
+				mediumBoundary = 1.0;
+			}
+		#endif
+	#endif
 	gl_FragData[1] = vec4(
 		skyLight,
-		materialID == WATER ? 1.0 : 0.0,
+		mediumBoundary,
 		float(materialID) / 255.0,
 		// ⚠️ "MAY THIS PIXEL TAKE THE RAIN'S WET SHARE" (batch 943). Written as a hard zero until
 		// there was anything to put here; the reader is PbrReflectionWeight's fourth argument, by

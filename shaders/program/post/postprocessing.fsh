@@ -563,9 +563,13 @@ void main() {
 	#if DEBUG == DEBUG_WATERFLAG
 		// What the three interesting channels hold at this pixel.
 		//
-		// Red:   1.0 where the fragment that wrote this pixel was shaded as WATER
-		//        (colortex2.g). A hand, a held item or a player model lit as water
-		//        is the black-silhouette, refracting look of the reported bug.
+		// Red:   colortex2.g, the MEDIUM BOUNDARY MARK (see lit.fsh and
+		//        volumetric_fog.fsh). Since batch 1060 it is 1.0 where the visible
+		//        native translucent foreground is WATER (a hand, held item or player
+		//        model lit as water is the black-silhouette bug) OR a native
+		//        AFTER_DEFERRED entity program (gbuffers_entities_translucent,
+		//        clrwl_gbuffers_translucent) when dry air hands its fog to raw.
+		//        Opaque terrain and thin ice/glass/stained glass write 0.0.
 		// Green: the sky light that fragment wrote (colortex2.r). Zero means no
 		//        program that shades a surface has written this pixel at all -
 		//        which is what a pixel looks like before the passes that run
@@ -573,9 +577,10 @@ void main() {
 		// Blue:  1.0 where the opaque depth buffer has nothing here, i.e. the sky
 		//        and everything drawn after that snapshot.
 		//
-		// So: red is a water-shaded fragment, yellow is ordinary world geometry,
-		// green is something drawn after the deferred pass, blue is sky, black is
-		// a pixel nothing has drawn in.
+		// So: red is a marked medium-boundary fragment (water, or a handed-off native
+		// translucent entity), yellow is ordinary world geometry, green is something
+		// drawn after the deferred pass, blue is sky, black is a pixel nothing has
+		// drawn in.
 		vec4 waterFlag = texelFetch(colortex2, ivec2(gl_FragCoord.xy), 0);
 		float depthHere = texelFetch(depthtex1, ivec2(gl_FragCoord.xy), 0).r;
 

@@ -43,11 +43,15 @@
 // profile: the source default is on, and turning it off in the screen is not written
 // back when a preset is applied.
 //
-// On: for ordinary Overworld and End native dry opaque background air (not the hand, not
-// translucent foreground), the volumetric march and its analytic tail are one medium;
-// the old cubic and old closed-form rain haze are skipped there.
-// Off: the tail is not compiled, the old cubic is compiled out, and those pixels fall
-// back to the border band and the marched volume with the old farTaper window.
+// On: for native dry Overworld/End air (batch 1060: ordinary opaque backgrounds AND
+// native translucent foregrounds - water, ice/glass/stained glass, native translucent
+// entities/clrwl - while the hand, DH, Voxy and the special eyes do not take part),
+// the volumetric march and its analytic tail are one medium; the old cubic and old
+// closed-form rain haze are skipped there. The native translucent programs skip their
+// old FogV2 and fog their terrain reflection border-only instead.
+// Off: the tail is not compiled, the old cubic is compiled out, and every pixel falls
+// back to the border band and the marched volume with the old farTaper window; native
+// translucents keep their old FogV2.
 // BORDER_FOG is separate and stays in environment/fog.glsl. The compatible FogV2 keeps
 // its cubic under this macro with the noon share fixed at 0.5 (the retired
 // noon-strength option is gone).

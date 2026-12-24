@@ -1563,11 +1563,39 @@ vec4 TranslucentLighting(
 				// are reflecting - this could look odd with caves reflecting, but
 				// I have not noticed any issue and loading the sky light
 				// texture would not be free.
-				vec4 fogForWater = Fog(
-					skyReflection,
-					fragDistanceW,
-					fragDistanceW,
-					skyLight);
+				//
+				// BATCH 1060 (P2c module 1, native translucent takeover). For a native dry
+				// water (and every other native translucent that reaches this path) the air
+				// is now owned by the raw volumetric march + analytic tail and is applied
+				// once to the whole pixel in composite2. The old full Fog here would add
+				// its cubic and closed-form rain haze to the reflection a second time, so
+				// the native takeover state uses FogBorderOnly instead: it keeps the
+				// BORDER_FOG far band, the skyReflection gradient and the blindness /
+				// underwater / lava branches of the shared FogCore and nothing else.
+				// DH (DH_TERRAIN) and Voxy (EXTERNALLY_DEFINED_UNIFORMS) do not compile the
+				// takeover macro and keep the original Fog call below in full; so do
+				// wet/lava eye, blindness, Nether/other dimensions, other absorption modes,
+				// VOLUMETRIC_FOG or ATMOSPHERE_FOG off (FOG_NATIVE_TRANSLUCENT_DRY_AIR false).
+				vec4 fogForWater;
+				#if defined(FOG_NATIVE_TRANSLUCENT_TAKEOVER)
+					fogForWater = FOG_NATIVE_TRANSLUCENT_DRY_AIR
+						? FogBorderOnly(
+							skyReflection,
+							fragDistanceW,
+							fragDistanceW,
+							skyLight)
+						: Fog(
+							skyReflection,
+							fragDistanceW,
+							fragDistanceW,
+							skyLight);
+				#else
+					fogForWater = Fog(
+						skyReflection,
+						fragDistanceW,
+						fragDistanceW,
+						skyLight);
+				#endif
 
 				// We apply fog to the terrain reflection, but critically, the
 				// fog we are applying is from the standpoint of the reflected

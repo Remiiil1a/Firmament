@@ -79,10 +79,11 @@ uniform sampler2D depthtex1;
 
 // The depth WITH the translucent pass in it: the surface the pixel actually shows.
 //
-// Read for one purpose only (batch 593), and never to stop at blindly: where the
-// water program has marked this pixel as water and the camera is not under water,
-// this is the water's surface and the march ends there. See where the two depths are
-// used, and colortex2's alpha for how the mark is made.
+// Read once per fog texel (batch 593; widened in batch 1060). It is the endpoint of
+// the air ray where the foreground is a boundary: a marked native translucent
+// surface (water, native entity translucent programs - see colortex2.g) when the eye
+// is dry, or a thin unmarked translucent over sky. Elsewhere the opaque depth
+// depthtex1 remains the endpoint, exactly as before. colortex2.g says which.
 uniform sampler2D depthtex0;
 
 // The pre-hand opaque depth. depthtex1 in this pass already has the solid hand in
@@ -103,7 +104,8 @@ uniform float blindness;
 uniform float borderFogDistance;
 
 // The buffer the world programs write their sky light into - and, in its GREEN
-// channel, the water mask this pass needs.
+// channel, the medium boundary mark this pass reads (water and hand-off native
+// translucent entities; see /program/world/lit.fsh for what writes it).
 //
 // GREEN and not ALPHA: this buffer was R8 when the mask was first added, a
 // single-channel format with no alpha at all, so the write was dropped and every read
@@ -425,9 +427,9 @@ void main() {
 
 	float depth = texelFetch(depthtex1, depthPixel, 0).r;
 
-	// The opaque depth as depthtex1 itself reports it, saved before the water mask
-	// below may replace `depth` with depthtex0. `depth` still drives the march and its
-	// stopping step unchanged; `marchOpaqueDepth` is only the unified air classification.
+	// The opaque depth as depthtex1 itself reports it, saved before the medium-boundary
+	// swap below may replace `depth`. `depth` still drives the march and its stopping
+	// step; `marchOpaqueDepth` is only the classification snapshot.
 	float marchOpaqueDepth = depth;
 
 	// ⚠️ THE RAIN GATE, COMPUTED PER PIXEL AND NOT IN shaders.properties (batch 929).
@@ -480,33 +482,78 @@ void main() {
 	// `isEyeInWaterFog == 0` is kept from that attempt and is not decoration: when
 	// the camera IS under water the medium being marched is the water itself, which
 	// is exactly what should happen, and stopping at the surface would delete it.
-	float waterMask = texelFetch(colortex2, depthPixel, 0).g;
-
-	if (isEyeInWaterFog == 0 && waterMask > 0.5) {
-		depth = texelFetch(depthtex0, depthPixel, 0).r;
+	// BATCH 1060 (P2c module 1): colortex2.g is now the MEDIUM BOUNDARY MARK, written
+	// by the native translucent programs themselves (lit.fsh). Two ways a native
+	// translucent foreground becomes the end of the air ray:
+	//   * marked boundary (1.0): WATER and the native AFTER_DEFERRED entity programs
+	//     (gbuffers_entities_translucent, clrwl_gbuffers_translucent) that wrote 1.0
+	//     in the same takeover state that skips their old FogV2. Stop at depthtex0,
+	//     the visible surface - never under a wet eye, where underwater keeps its
+	//     own medium.
+	//   * unmarked thin translucent over SKY (marchOpaqueDepth >= 1 and depthtex0 < 1):
+	//     ice, glass, stained glass and portals with no opaque surface behind them.
+	//     The old unified set required depthtex1 < 1, so without this they would lose
+	//     their analytic tail after the old FogV2 is taken away. Stop at the pane.
+	//     With an opaque surface behind, the old rule already keeps marching through
+	//     the thin translucent to that surface and the fog behind stays visible (b590).
+	//
+	// BATCH 1060, second correction: that panes-over-sky rule is NEW, so it applies
+	// ONLY while the raw pass is in the native takeover arm and at runtime in the
+	// same dry air as FOG_NATIVE_TRANSLUCENT_DRY_AIR. In every fallback (Nether or
+	// another dimension, blindness, wet/lava eye; ATMOSPHERE_FOG or VOLUMETRIC_FOG
+	// off, other absorption, VOXY) the native program still runs its full old FogV2,
+	// and raw must keep the complete old endpoint: the old b593 mask rule stops only
+	// WATER / marked media under a dry eye, exactly as before. Stopping an unmarked
+	// pane there would shorten the old march to the pane while old FogV2 still fogs
+	// the whole fragment - a new fog on a path that has to stay untouched.
+	// The mask rule is kept verbatim (old isEyeInWaterFog == 0 only). The over-sky
+	// term is compiled out outside the takeover arm and is false at runtime unless
+	// this is dry native air. One depthtex0 fetch serves both; the saved opaque
+	// snapshot is not touched.
+	float mediumStopMask = texelFetch(colortex2, depthPixel, 0).g;
+	float foregroundDepth = texelFetch(depthtex0, depthPixel, 0).r;
+	bool translucentForeground = foregroundDepth < marchOpaqueDepth;
+#if defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
+	bool nativeTakeoverArm = true;
+#else
+	bool nativeTakeoverArm = false;
+#endif
+	bool translucentOverSky = nativeTakeoverArm && (dimension == 0 || dimension == 1) && !NetherDimension() && isEyeInWaterFog == 0 && blindness <= 0.0001 && marchOpaqueDepth >= 1.0 && foregroundDepth < 1.0;
+	if (isEyeInWaterFog == 0 && (mediumStopMask > 0.5 || translucentOverSky)) {
+		depth = foregroundDepth;
 	}
 
-	// Which pixels the unified medium owns: native dry opaque background air of the
-	// Overworld and the End, in the default refraction-assisted absorption build, with
-	// ATMOSPHERE_FOG on, and not in a VOXY build (deferred keeps the full old Fog there,
-	// so raw must not enable the unified prefix/tail in that same compile arm). The End
-	// keeps its existing EndPaletteColor lighting: mediumColor still multiplies the
-	// direct term by VolumetricFogTint(), and stepLight below is not given an End branch.
-	// `marchOpaqueDepth` is depthtex1 before any water mask swap; depthtex2 is read once here,
-	// before the march, and is the pre-hand opaque depth, so `!(marchOpaqueDepth < preHandDepth)`
-	// excludes the solid hand held in depthtex1. Same set as the deferred hand-off in
-	// program/post/copy_and_fog.fsh asks with its visible buffers. Off / other water
-	// absorption / the Nether and other dimensions / sky / underwater or lava eye /
-	// blindness / hand pixels keep the full old march and its old farTaper window. The
-	// water mask's own depthtex0 swap above and the march stopping depth are not changed.
+	// Which pixels the unified medium owns: native dry surfaces of the Overworld
+	// and the End, in the default refraction-assisted absorption build, with
+	// ATMOSPHERE_FOG on, and not in a VOXY build (deferred keeps the full old Fog
+	// there, so raw must not enable the unified prefix/tail in that same compile
+	// arm). The End keeps its existing EndPaletteColor lighting: mediumColor still
+	// multiplies the direct term by VolumetricFogTint(), and stepLight below is not
+	// given an End branch.
+	//
+	// BATCH 1060: the set is now (a) the old dry opaque background air, unchanged,
+	// OR (b) a native translucent foreground at depthtex0 that is strictly nearer than
+	// that opaque background (water, ice, glass, stained glass, portals, entities,
+	// clrwl). For (b) the endpoint already sits where the boundary/over-sky rule above
+	// placed it: water and marked entities at their
+	// own surface, thin unmarked translucents at the opaque surface behind or at the
+	// pane itself over sky. `marchOpaqueDepth` is depthtex1 before the swap; depthtex2
+	// is read once here, before the march, and is the pre-hand opaque depth, so
+	// `!(marchOpaqueDepth < preHandDepth)` excludes the solid hand; a hand-drawn
+	// translucent foreground has depthtex0 == depthtex1, so it is not in (b) either.
+	// Off / other water absorption / the Nether and other dimensions / underwater
+	// or lava eye / blindness keep the full old march and its old farTaper window.
+	// The runtime terms equal FOG_NATIVE_TRANSLUCENT_DRY_AIR in environment/fog.glsl;
+	// the guard asserts both spellings together. The march stopping depth itself is
+	// left untouched here.
 #if defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
 	float preHandDepth = texelFetch(depthtex2, depthPixel, 0).r;
 	bool unifiedAir = (dimension == 0 || dimension == 1)
 		&& !NetherDimension()
 		&& isEyeInWaterFog == 0
 		&& blindness <= 0.0001
-		&& marchOpaqueDepth < 1.0
-		&& !(marchOpaqueDepth < preHandDepth);
+		&& (translucentForeground
+			|| (marchOpaqueDepth < 1.0 && !(marchOpaqueDepth < preHandDepth)));
 #else
 	bool unifiedAir = false;
 #endif
