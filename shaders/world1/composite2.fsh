@@ -348,6 +348,26 @@ vec4 FogOrNothing(vec4 fog) {
 	return fog;
 }
 
+// b1063 N2: the distance of one full-resolution pixel for the fog weights, with
+// the right projection for the depth's owner. Native depth (depthtex0/depthtex1
+// copy) uses gbufferProjectionInverse; a Distant Horizons depth uses
+// dhProjectionInverse. On DH pixels depthtex0 is at the far plane, so the native
+// branch falls through to dhDepthTex0 (WITH DH translucents) and returns the
+// DH surface distance; only a pixel with neither depth is sky and takes the
+// ceiling. Both branches end in a finite value inside FOG_UPSAMPLE_MAX_DISTANCE.
+float FogSampleDistance(ivec2 pixel, float nativeDepth) {
+	if (nativeDepth < 1.0) {
+		return FogViewDistance(pixel, nativeDepth);
+	}
+	#ifdef DISTANT_HORIZONS
+		float dhDepth = texelFetch(dhDepthTex0, pixel, 0).r;
+		if (dhDepth < 1.0) {
+			return FogViewDistanceDistant(pixel, dhDepth);
+		}
+	#endif
+	return FOG_UPSAMPLE_MAX_DISTANCE;
+}
+
 vec4 UpsampleVolumetrics(vec2 screenCoord, float depth) {
 	ivec2 fogSize = textureSize(colortex1, 0);
 
@@ -377,7 +397,7 @@ vec4 UpsampleVolumetrics(vec2 screenCoord, float depth) {
 	ivec2 fogLast = fogSize - 1;
 	ivec2 fullLast = ivec2(viewWidth, viewHeight) - 1;
 
-	float fragmentDistance = FogViewDistance(ivec2(gl_FragCoord.xy), depth);
+	float fragmentDistance = FogSampleDistance(ivec2(gl_FragCoord.xy), depth);
 
 	vec4 sum = vec4(0.0);
 	float weightSum = 0.0;
@@ -421,7 +441,7 @@ vec4 UpsampleVolumetrics(vec2 screenCoord, float depth) {
 				* vec2(viewWidth, viewHeight)), ivec2(0), fullLast);
 			float tapDepth = texelFetch(depthtex0, tapPixel, 0).r;
 
-			float tapDistance = FogViewDistance(tapPixel, tapDepth);
+			float tapDistance = FogSampleDistance(tapPixel, tapDepth);
 
 			// The gap needs no guard of its own, which is the point of the bound
 			// FogViewDistance holds: both distances are finite and inside
@@ -1186,8 +1206,31 @@ void main() {
 		}
 	}
 
+	// b1063 N2: a Distant Horizons pixel has depthtex0 at the far plane, so the 3x3
+	// loop above can find no native surface (anchorDepth stays 1.0) even though the
+	// pixel shows DH terrain or DH water. When the pixel's own native depth is the
+	// far plane and the loop found no native surface, anchor on the pixel's own DH
+	// depth instead, with dhProjectionInverse and the screenCoord anchor - never the
+	// native far-plane point of gbufferProjectionInverse.
+	bool anchorDistant = false;
+	#ifdef DISTANT_HORIZONS
+		if (!(depth < 1.0) && !(anchorDepth < 1.0)) {
+			float dhOwnDepth = texelFetch(dhDepthTex0, pixel, 0).r;
+			if (dhOwnDepth < 1.0) {
+				anchorDepth = dhOwnDepth;
+				anchorCoord = screenCoord;
+				anchorDistant = true;
+			}
+		}
+	#endif
+
 	vec3 anchorNdc = vec3(anchorCoord * 2.0 - 1.0, anchorDepth * 2.0 - 1.0);
-	vec4 anchorViewH = gbufferProjectionInverse * vec4(anchorNdc, 1.0);
+	#ifdef DISTANT_HORIZONS
+		vec4 anchorViewH = (anchorDistant ? dhProjectionInverse : gbufferProjectionInverse)
+			* vec4(anchorNdc, 1.0);
+	#else
+		vec4 anchorViewH = gbufferProjectionInverse * vec4(anchorNdc, 1.0);
+	#endif
 	vec3 anchorViewPos = anchorViewH.xyz / anchorViewH.w;
 	vec3 anchorWorldPos =
 		(gbufferModelViewInverse * vec4(anchorViewPos, 1.0)).xyz + cameraPosition;
@@ -1227,7 +1270,7 @@ void main() {
 	bool handPixel = texelFetch(depthtex0, handTexel, 0).r
 		< texelFetch(depthtex2, handTexel, 0).r;
 
-	vec3 reprojectFrom = anchorDepth > TAA_HAND_DEPTH
+	vec3 reprojectFrom = (anchorDistant || anchorDepth > TAA_HAND_DEPTH)
 		? anchorWorldPos
 		: anchorWorldPos + (previousCameraPosition - cameraPosition);
 

@@ -42,11 +42,13 @@
 // the switch that owns the air is on (ATMOSPHERE_FOG), the default refraction-
 // assisted absorption build is in force (both macros must be defined: another
 // translation unit including this file without absorption_settings.glsl must not
-// read two undefined identifiers as equal zeroes), and the program is a native
-// one - not Distant Horizons terrain (DH_TERRAIN, which includes dh_water and
-// keeps its old path until module 2), not a VOXY build and not a Voxy external-
-// uniform translation unit. Voxy includes this file for its own fog, so without
-// the exclusions it would inherit a macro it cannot use.
+// read two undefined identifiers as equal zeroes), and the program is not a VOXY
+// build and not a Voxy external-uniform translation unit. Voxy includes this
+// file for its own fog, so without the exclusions it would inherit a macro it
+// cannot use. Since b1063 N2 the Distant Horizons programs (DH_TERRAIN:
+// dh_water, and dh_terrain which does not define APPLY_FOG) are inside the
+// takeover: dh_water skips its old FogV2 in dry air and its reflection uses
+// FogBorderOnly, like the native translucents.
 //
 // Runtime guard: Overworld or End (not the Nether), dry eye, no blindness. The
 // shaders only expand this where fog.glsl's uniforms and sky.glsl's dimension /
@@ -84,7 +86,7 @@ uniform int isEyeInWaterFog;
 #endif
 #if defined(ATMOSPHERE_FOG) && defined(VOLUMETRIC_FOG)
 	#if defined(WATER_ABSORPTION_METHOD) && defined(REFRACTION_ASSISTED) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED
-		#if !defined(DH_TERRAIN) && !defined(VOXY) && !defined(EXTERNALLY_DEFINED_UNIFORMS)
+		#if !defined(VOXY) && !defined(EXTERNALLY_DEFINED_UNIFORMS)
 #define FOG_NATIVE_TRANSLUCENT_TAKEOVER
 #define FOG_NATIVE_TRANSLUCENT_DRY_AIR ((dimension == 0 || dimension == 1) && !NetherDimension() && isEyeInWaterFog == 0 && blindness <= 0.0001)
 		#endif
@@ -140,10 +142,14 @@ uniform int isEyeInWaterFog;
 //     (environment/lighting/translucent.glsl). The old closed-form cubic and rain
 //     haze are not added on top there. The End keeps its existing EndPaletteColor
 //     lighting; the sky is unmigrated.
+//   * Since b1063 N2 DH is inside the takeover as well: dh_water is a native
+//     AFTER_DEFERRED/DH_TERRAIN/TRANSLUCENT program, so in dry Overworld/End air
+//     it skips the old FogV2 like the native translucents and its reflection uses
+//     FogBorderOnly; deferred uses ApplyFogBorderOnlyDistant for DH pixels, and
+//     raw marches DH pixels with dhDepthTex0/dhDepthTex1 and dhProjectionInverse.
 //   * Every other path still calls the full old FogV2/Fog below: underwater / lava /
-//     blindness, Nether and other dimensions, Voxy, DH (including dh_water and the
-//     deferred DH ApplyFog), sky, the hand and held items, other water absorption
-//     modes, and every node when VOLUMETRIC_FOG or this switch is off. The cubic and
+//     blindness, Nether and other dimensions, Voxy, sky, the hand and held items,
+//     other water absorption modes, and every node when VOLUMETRIC_FOG or this switch is off. The cubic and
 //     the closed-form rain haze are inside FogCore, with the cubic gated by
 //     #ifdef ATMOSPHERE_FOG. With this switch on, both run there as before.
 //   * ATMOSPHERE_FOG off: the analytic tail is not compiled; the raw march runs its old
@@ -436,7 +442,9 @@ vec4 FogV2(
 // band, sky gradient wrapper, blindness / underwater / lava branches; it skips the
 // old cubic atmosphere and the old rain haze because the unified volumetric medium
 // and its analytic tail now own the Overworld dry air. Called by program/post/copy_and_fog.fsh
-// only for that guarded native opaque pixel set.
+// for that guarded native opaque pixel set and for the deferred DH hand-off
+// (ApplyFogBorderOnlyDistant / ApplyFogCore borderOnly=true), and by
+// environment/lighting/translucent.glsl for the native and DH translucent reflections.
 vec4 FogV2BorderOnly(
 	out float skyFogStrength,
 	float fragDistance,
@@ -477,6 +485,7 @@ vec4 Fog(
 // The border-only wrapper for the old vec4 Fog(skyGradient, ...) form.
 // Returns the same shape as Fog, but hands the core false so no old closed-form air
 // is added; the sky gradient is still added weighted by skyFogStrength, as it always was.
+// b1063 N2: the deferred DH hand-off also reaches this through FogBorderOnly.
 vec4 FogBorderOnly(
 	vec3 skyGradient,
 	float fragDistance,

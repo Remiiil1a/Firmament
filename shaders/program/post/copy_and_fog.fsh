@@ -285,6 +285,23 @@ bool ApplyFogBorderOnly(float testDepth) {
 	return !(testDepth < preHandDepth);
 }
 
+// b1063 N2: the Distant Horizons terrain/water background hand-off. Same guards as
+// ApplyFogBorderOnly (Overworld/End, not Nether, dry, non-blind, a real surface below
+// 1.0) but WITHOUT the native pre-hand comparison: on DH pixels depthtex2 is 1.0
+// while the DH depth is below 1.0, so the native hand term would reject every DH
+// pixel. A native hand pixel has depthtex1 from the hand, so it never reaches this
+// branch's else-arm; the DH depth behind a hand is drawn with the DH projection and
+// the native hand keeps its old Fog.
+bool ApplyFogBorderOnlyDistant(float testDepth) {
+	if ((dimension != 0 && dimension != 1) || NetherDimension()) {
+		return false;
+	}
+	if (isEyeInWaterFog != 0 || !(blindness <= 0.0001)) {
+		return false;
+	}
+	return testDepth < 1.0;
+}
+
 vec3 ApplyFogCore(
 	mat4 inverseProjection,
 	vec3 fragCoord,
@@ -340,8 +357,10 @@ vec3 ApplyFogCore(
 	return background * fog.a + fog.rgb;
 }
 
-// The original public ApplyFog signature and behaviour, unchanged for the DH call
-// and every old path; it routes to ApplyFogCore with borderOnly = false (full old Fog).
+// The original public ApplyFog signature and behaviour, unchanged for every old
+// fallback path; it routes to ApplyFogCore with borderOnly = false (full old Fog).
+// b1063 N2: the DH dry-air hand-off uses ApplyFogCore(..., true) via
+// ApplyFogBorderOnlyDistant; the remaining callers keep this wrapper.
 vec3 ApplyFog(
 	mat4 inverseProjection,
 	vec3 fragCoord,
@@ -489,8 +508,9 @@ void main() {
 		// fades into the distance exactly as the surface it is on does.
 
 		// Only the guarded native Overworld dry opaque, non-hand pixel takes the
-		// border-only hand-off; DH, non-default water absorption, VOXY and every other
-		// pixel keep the full old Fog.
+		// border-only hand-off; non-default water absorption, VOXY and every other
+		// pixel keep the full old Fog. Since b1063 N2 the DH pixels below take the
+		// same border-only hand-off with their own predicate and projection.
 		#if defined(VOLUMETRIC_FOG) && defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
 		if (ApplyFogBorderOnly(depth)) {
 			scene = ApplyFogCore(
@@ -551,12 +571,35 @@ void main() {
 		#ifdef DISTANT_HORIZONS
 			depth = texelFetch(dhDepthTex0, ivec2(gl_FragCoord), 0).r;
 			if (depth < 1.0) {
+				// b1063 N2: DH pixels (native depthtex0/1 are at the far plane here)
+				// follow the native hand-off in dry Overworld/End air; every other
+				// state (ATMOSPHERE_FOG/VOLUMETRIC_FOG off, other absorption, VOXY,
+				// wet eye, blindness, Nether, other dim) keeps the full old Fog.
+				#if defined(VOLUMETRIC_FOG) && defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
+				if (ApplyFogBorderOnlyDistant(depth)) {
+					scene = ApplyFogCore(
+						dhProjectionInverse,
+						vec3(gl_FragCoord.xy, depth),
+						scene,
+						skylight,
+						true
+					);
+				} else {
+					scene = ApplyFog(
+						dhProjectionInverse,
+						vec3(gl_FragCoord.xy, depth),
+						scene,
+						skylight
+					);
+				}
+				#else
 				scene = ApplyFog(
 					dhProjectionInverse,
 					vec3(gl_FragCoord.xy, depth),
 					scene,
 					skylight
 				);
+				#endif
 			}
 		#endif
 	}

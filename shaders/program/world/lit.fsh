@@ -2917,8 +2917,10 @@ void main() {
 	// Everyone else keeps the full old block below exactly as it was: wet or lava
 	// eye, blindness, Nether and other dimensions, WATER_ABSORPTION_METHOD other
 	// than REFRACTION_ASSISTED, VOLUMETRIC_FOG or ATMOSPHERE_FOG off, VOXY and
-	// EXTERNALLY_DEFINED_UNIFORMS, DH_TERRAIN (dh_water waits for module 2), the
-	// hand and opaque programs. Weather does not define APPLY_FOG.
+	// EXTERNALLY_DEFINED_UNIFORMS, the hand and opaque programs. Weather does not
+	// define APPLY_FOG. Since b1063 N2 DH_TERRAIN (dh_water) is no longer excluded:
+	// it compiles the takeover macro and its old FogV2 is skipped in dry Overworld/
+	// End air exactly like the native translucents; the raw pass owns DH air too.
 	#if defined(APPLY_FOG)
 		bool nativeFogHandedOff = false;
 		#if defined(FOG_NATIVE_TRANSLUCENT_TAKEOVER)

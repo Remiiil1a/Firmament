@@ -64,6 +64,8 @@ const float FOG_UPSAMPLE_MAX_DISTANCE = 1.0e4;
 // The same linearisation the fog pass itself applies to the depth it stopped at,
 // because both numbers the weights compare have to be the same quantity; a distance
 // worked out any other way would be a different measurement of the same pixel.
+// Native depths use gbufferProjectionInverse here; a Distant Horizons depth uses
+// FogViewDistanceDistant below (b1063 N2) with dhProjectionInverse.
 //
 // And one guarantee: what comes back is always a finite number, inside
 // FOG_UPSAMPLE_MAX_DISTANCE, for any depth at all. Every weight is a difference of
@@ -100,5 +102,24 @@ float FogViewDistance(ivec2 pixel, float depth) {
 	return viewDistance < FOG_UPSAMPLE_MAX_DISTANCE
 		? viewDistance : FOG_UPSAMPLE_MAX_DISTANCE;
 }
+
+#ifdef DISTANT_HORIZONS
+// b1063 N2: the same weight-comparison distance for a Distant Horizons depth.
+// dhDepthTex0/dhDepthTex1 are written with the DH projection (its near/far pair,
+// same fov/aspect as the gbuffer projection), so the unprojection MUST use
+// dhProjectionInverse. The caller declares dhProjectionInverse (and viewWidth /
+// viewHeight) in scope; composite1, composite2 and cloud_composite all do.
+float FogViewDistanceDistant(ivec2 pixel, float depth) {
+	if (!(depth < 1.0)) {
+		return FOG_UPSAMPLE_MAX_DISTANCE;
+	}
+	depth = max(depth, 0.0);
+	vec2 ndc = vec2(pixel) * 2.0 / vec2(viewWidth, viewHeight) - 1.0;
+	vec4 viewPosH = dhProjectionInverse * vec4(ndc, depth * 2.0 - 1.0, 1.0);
+	float viewDistance = length(viewPosH.xyz / viewPosH.w);
+	return viewDistance < FOG_UPSAMPLE_MAX_DISTANCE
+		? viewDistance : FOG_UPSAMPLE_MAX_DISTANCE;
+}
+#endif
 
 #endif /* FOG_DISTANCE_INCLUDED */

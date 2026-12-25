@@ -94,6 +94,17 @@ uniform sampler2D depthtex0;
 // deferred hand-off in program/post/copy_and_fog.fsh asks the same question there.
 uniform sampler2D depthtex2;
 
+// b1063 N2: Distant Horizons depth and its own projection. DH draws into its own
+// FBO, so depthtex0/1/2 stay at the far plane on DH pixels: depthtex1 is the DH
+// opaque layer (WITHOUT DH translucents = dhDepthTex1) and depthtex0 the layer
+// WITH DH translucents (dhDepthTex0). Both are sampled with dhProjectionInverse,
+// never gbufferProjectionInverse. The #ifdef keeps every non-DH program unchanged.
+#ifdef DISTANT_HORIZONS
+uniform sampler2D dhDepthTex0;
+uniform sampler2D dhDepthTex1;
+uniform mat4 dhProjectionInverse;
+#endif
+
 // Blindness, for the unified Overworld dry air predicate below. The raw march does
 // not otherwise need it; declared here because composite's include chain does not
 // reach environment/fog.glsl.
@@ -427,11 +438,23 @@ void main() {
 	ivec2 depthPixel = clamp(ivec2(screenCoord * vec2(fullSize)),
 		ivec2(0), fullSize - 1);
 
+	// b1063 N2: which projection inverse linearises the final `depth` (classification
+	// marker). True = native gbuffer projection, false = DH dhProjectionInverse.
 	float depth = texelFetch(depthtex1, depthPixel, 0).r;
+	bool nativeOpaqueDepth = depth < 1.0;
+	#ifdef DISTANT_HORIZONS
+		if (!nativeOpaqueDepth) {
+			float dhOpaqueDepth = texelFetch(dhDepthTex1, depthPixel, 0).r;
+			if (dhOpaqueDepth < 1.0) {
+				depth = dhOpaqueDepth;
+			}
+		}
+	#endif
 
-	// The opaque depth as depthtex1 itself reports it, saved before the medium-boundary
-	// swap below may replace `depth`. `depth` still drives the march and its stopping
-	// step; `marchOpaqueDepth` is only the classification snapshot.
+	// The opaque depth as depthtex1 (or dhDepthTex1 on DH pixels) reports it, saved
+	// before the medium-boundary swap below may replace `depth`. `depth` still drives
+	// the march and its stopping step; `marchOpaqueDepth` is only the classification
+	// snapshot.
 	float marchOpaqueDepth = depth;
 
 	// ⚠️ THE RAIN GATE, COMPUTED PER PIXEL AND NOT IN shaders.properties (batch 929).
@@ -509,15 +532,31 @@ void main() {
 	// The mask rule is kept verbatim (old isEyeInWaterFog == 0 only): only WATER /
 	// marked media stop at depthtex0, and only under a dry eye. One depthtex0 fetch
 	// serves the classification; the saved opaque snapshot is not touched.
+	// b1063 N2: on DH pixels (native depthtex0 at the far plane) the foreground is
+	// dhDepthTex0, the DH layer WITH translucents (DH water); the same marked stop
+	// applies and nativeDepth records which projection family the stopped `depth`
+	// now belongs to.
 	float mediumStopMask = texelFetch(colortex2, depthPixel, 0).g;
 	float foregroundDepth = texelFetch(depthtex0, depthPixel, 0).r;
+	bool nativeForegroundDepth = foregroundDepth < 1.0;
+	#ifdef DISTANT_HORIZONS
+		if (!nativeForegroundDepth) {
+			float dhForegroundDepth = texelFetch(dhDepthTex0, depthPixel, 0).r;
+			if (dhForegroundDepth < 1.0) {
+				foregroundDepth = dhForegroundDepth;
+			}
+		}
+	#endif
 	bool translucentForeground = foregroundDepth < marchOpaqueDepth;
+	bool nativeDepth = nativeOpaqueDepth;
 	if (isEyeInWaterFog == 0 && mediumStopMask > 0.5) {
 		depth = foregroundDepth;
+		nativeDepth = nativeForegroundDepth;
 	}
 
 	// Which pixels the unified medium owns: native dry surfaces of the Overworld
-	// and the End, in the default refraction-assisted absorption build, with
+	// and the End (and since b1063 N2 the Distant Horizons dry surfaces of those
+	// dimensions too), in the default refraction-assisted absorption build, with
 	// ATMOSPHERE_FOG on, and not in a VOXY build (deferred keeps the full old Fog
 	// there, so raw must not enable the unified prefix/tail in that same compile
 	// arm). The End keeps its existing EndPaletteColor lighting: mediumColor still
@@ -538,13 +577,26 @@ void main() {
 	// translucent foreground has depthtex0 == depthtex1, so it is not in (b) either.
 	// Off / other water absorption / the Nether and other dimensions / underwater
 	// or lava eye / blindness keep the full old march and its old farTaper window.
-	// The runtime terms equal FOG_NATIVE_TRANSLUCENT_DRY_AIR in environment/fog.glsl;
+	// critical term equal FOG_NATIVE_TRANSLUCENT_DRY_AIR in environment/fog.glsl;
 	// the guard asserts both spellings together. `translucentForeground` is true for
 	// a thin pane against sky, so in the takeover arm unifiedAir is true for it
 	// (-> translucentForeground) while its endpoint is still chosen by the
 	// mediumStopMask rule alone; in a runtime fallback unifiedAir is false.
+	// b1063 N2: DH pixels are inside the same predicate. Their opaque endpoint is
+	// dhDepthTex1 and their foreground dhDepthTex0, so an unmarked DH glass pane
+	// marches on to the DH opaque layer and DH water stops at its own surface.
+	// The hand exclusion below must NOT compare a DH depth with native depthtex2:
+	// on DH pixels that buffer is 1.0, which would reject every DH pixel. When no
+	// native opaque depth exists the pre-hand reference is the DH opaque snapshot
+	// itself, so the non-hand opaque term passes for DH terrain; a native hand
+	// pixel still has its native depthtex2 and keeps the old exclusion.
 #if defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
 	float preHandDepth = texelFetch(depthtex2, depthPixel, 0).r;
+	#ifdef DISTANT_HORIZONS
+		if (!nativeOpaqueDepth) {
+			preHandDepth = marchOpaqueDepth;
+		}
+	#endif
 	bool unifiedAir = (dimension == 0 || dimension == 1)
 		&& !NetherDimension()
 		&& isEyeInWaterFog == 0
@@ -628,7 +680,14 @@ void main() {
 		// the game happens to produce.
 		depth = max(depth, 0.0);
 
-		vec4 viewPosH = gbufferProjectionInverse
+		// b1063 N2: a DH depth is in dhProjectionInverse's near/far range, not the
+		// native gbuffer's; linearise it with its own inverse projection.
+		#ifdef DISTANT_HORIZONS
+			mat4 fogInverseProjection = nativeDepth ? gbufferProjectionInverse : dhProjectionInverse;
+		#else
+			mat4 fogInverseProjection = gbufferProjectionInverse;
+		#endif
+		vec4 viewPosH = fogInverseProjection
 			* (vec4(screenCoord * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0));
 		vec3 divided = viewPosH.xyz / viewPosH.w;
 

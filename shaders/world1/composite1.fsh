@@ -104,6 +104,14 @@ uniform mat4 gbufferProjectionInverse;
 uniform vec3 cameraPosition;
 uniform vec3 previousCameraPosition;
 
+// b1063 N2: Distant Horizons depth (WITH DH translucents) and its projection. DH
+// pixels have depthtex0 at the far plane; the DH depth is linearised with
+// dhProjectionInverse through FogViewDistanceDistant from /lib/fog_distance.glsl.
+#ifdef DISTANT_HORIZONS
+uniform sampler2D dhDepthTex0;
+uniform mat4 dhProjectionInverse;
+#endif
+
 // Frame counter for parity between the two history images. Iris declares this
 // in the composite stage; guard with the pack's usual marker so a second
 // declaration from another include cannot collide.
@@ -199,7 +207,21 @@ void main() {
 		ivec2 depthPixel = clamp(ivec2(fogUv * vec2(viewWidth, viewHeight)),
 			ivec2(0), viewSize - 1);
 		float centerDepth = texelFetch(depthtex0, depthPixel, 0).r;
+		bool centerDistant = false;
+		#ifdef DISTANT_HORIZONS
+			if (!(centerDepth < 1.0)) {
+				float dhCenterDepth = texelFetch(dhDepthTex0, depthPixel, 0).r;
+				if (dhCenterDepth < 1.0) {
+					centerDepth = dhCenterDepth;
+					centerDistant = true;
+				}
+			}
+		#endif
+		#ifdef DISTANT_HORIZONS
+		float centerDistance = centerDistant ? FogViewDistanceDistant(depthPixel, centerDepth) : FogViewDistance(depthPixel, centerDepth);
+		#else
 		float centerDistance = FogViewDistance(depthPixel, centerDepth);
+		#endif
 
 		// Current-frame raw's centre plus its eight neighbours, in fog texels.
 		// The centre is always in the envelope (colMin and colMax start at raw).
@@ -236,8 +258,22 @@ void main() {
 				// per fog texel (see the cost note in the b1055 plan).
 				ivec2 tapPixel = clamp(ivec2((vec2(tapCoord) + 0.5) / vec2(fogSize)
 					* vec2(viewWidth, viewHeight)), ivec2(0), viewSize - 1);
-				float tapDistance = FogViewDistance(tapPixel,
-					texelFetch(depthtex0, tapPixel, 0).r);
+				float tapDepth = texelFetch(depthtex0, tapPixel, 0).r;
+				bool tapDistant = false;
+				#ifdef DISTANT_HORIZONS
+					if (!(tapDepth < 1.0)) {
+						float dhTapDepth = texelFetch(dhDepthTex0, tapPixel, 0).r;
+						if (dhTapDepth < 1.0) {
+							tapDepth = dhTapDepth;
+							tapDistant = true;
+						}
+					}
+				#endif
+				#ifdef DISTANT_HORIZONS
+				float tapDistance = tapDistant ? FogViewDistanceDistant(tapPixel, tapDepth) : FogViewDistance(tapPixel, tapDepth);
+				#else
+				float tapDistance = FogViewDistance(tapPixel, tapDepth);
+				#endif
 				if (abs(tapDistance - centerDistance) > FOG_UPSAMPLE_DEPTH_GATE) {
 					continue;
 				}
