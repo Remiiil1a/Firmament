@@ -1187,6 +1187,10 @@ float RainMistHeight(vec3 worldPosition) {
 // be a branch in every term. This is a separate medium, so it is written beside it and added
 // at the end.
 float RainMistDensity(vec3 worldPosition, in float rainGate) {
+	#ifndef FOG_VOLUME_MIST
+		return 0.0; // b1064: the ground-mist switch is off
+	#endif
+
 	// The option and the cave are both checked before anything is fetched, and both fold away
 	// when they are constants: with the mist switched off this function compiles to a return,
 	// so turning it off costs nothing at all AND (see the branch in VolumetricFogDensity) puts
@@ -1294,7 +1298,7 @@ float RainMistDensity(vec3 worldPosition, in float rainGate) {
 // its base rather than below it: at and under VOLUMETRIC_FOG_BASE the density is the
 // full value and it falls off upwards from there, so the caves under the base do not
 // end up with the thickest fog in the world.
-float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float rainGate) {
+float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, out float tailSourceAirDensity, in float rainGate) {
 	// ONE BRANCH PER DIMENSION, and each of the three has a reason to be its own
 	// because the three places are not the same medium (batch 590):
 	//
@@ -1320,10 +1324,20 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 	// RAIN_MIST_EXTINCTION.
 	mistDensity = 0.0;
 
+	// b1064: the analytic tail's source air, before the near-field switches are
+	// applied. It is the density the tail would freeze if the near field were on:
+	// time-of-day/End air is always inside it, and the rain source is inside it
+	// only when FOG_VOLUME_RAIN is on. tailSourceAirDensity = sourceTailAir * layer
+	// * mix(1.0, patches, VOLUMETRIC_FOG_NOISE), the same shaping as the near air,
+	// without the mist. With every switch at its default this is exactly
+	// `density - mistDensity`.
+	float sourceTailAir = 0.0;
+
 	if (isEyeInWaterFog == 1) {
 		baseDensity = FOG_DENSITY_UNDERWATER;
 	} else if (EndDimension()) {
 		baseDensity = FOG_DENSITY_END;
+		sourceTailAir = baseDensity;
 	} else if (NetherDimension()) {
 		baseDensity = FOG_DENSITY_NETHER;
 	} else {
@@ -1351,9 +1365,15 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 		//
 		// Stacked rather than handed over, the two are 0.026 per block at ground level, an
 		// e-folding of 38 blocks: see RAIN_MIST for why that is a wall.
-		float handover = RAIN_MIST > 0.0
-			? FOG_MIST_WEIGHT * RainMistHeight(worldPosition)
-			: 0.0;
+		#ifdef FOG_VOLUME_MIST
+			float handover = RAIN_MIST > 0.0
+				? FOG_MIST_WEIGHT * RainMistHeight(worldPosition)
+				: 0.0;
+		#else
+			// b1064: with the ground-mist switch off the mist no longer exists,
+			// so the rain fog does not hand its density over to it.
+			float handover = 0.0;
+		#endif
 
 		// ⚠️ THE RAIN'S PART ASKS A STRICTER QUESTION THAN THE REST OF THE AIR DOES (batch 928).
 		//
@@ -1366,10 +1386,29 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 		// The arithmetic is unchanged where it was already right: fully open sky gives
 		// rainGate = caveFade = 1, so an outdoor scene matches the previous expression
 		// exactly, and a cave matches it at zero.
-		float rainTerm = RAIN_FOG_DENSITY * (1.0 - handover) * FOG_WEATHER;
+		#ifdef FOG_VOLUME_RAIN
+			float rainTerm = RAIN_FOG_DENSITY * (1.0 - handover) * FOG_WEATHER;
+		#else
+			float rainTerm = 0.0;
+		#endif
 
-		baseDensity = FogTimeDensity() * caveFade
-			+ rainTerm * rainGate;
+		// b1064: the time-of-day air, the rain source and the ground mist are
+		// independent switches. `timeAir` and `rainTerm` stay the same
+		// expressions as before; only which of them enters the near field, and
+		// which enters the tail, depends on the switch.
+		float timeAir = FogTimeDensity() * caveFade;
+
+		#ifdef VOLUMETRIC_FOG
+			baseDensity = timeAir + rainTerm * rainGate;
+		#else
+			baseDensity = 0.0;
+		#endif
+
+		#ifdef ATMOSPHERE_FOG
+			sourceTailAir = timeAir + rainTerm * rainGate;
+		#else
+			sourceTailAir = 0.0;
+		#endif
 
 		mistDensity = RainMistDensity(worldPosition, rainGate);
 	}
@@ -1413,9 +1452,12 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 	// and its own noise, so the fog's layer and patches would be a second, unrelated shaping
 	// on top of them. It is zero in every branch that is not the Overworld's, and it carries
 	// `caveFade` inside itself, which is what keeps a cave dry.
-	return baseDensity * layer
+	float airAndMist = baseDensity * layer
 		* mix(1.0, patches, VOLUMETRIC_FOG_NOISE)
 		+ mistDensity;
+	tailSourceAirDensity = sourceTailAir * layer
+		* mix(1.0, patches, VOLUMETRIC_FOG_NOISE);
+	return airAndMist;
 }
 
 #ifdef NETHER_PLUMES
@@ -1540,29 +1582,25 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, in float r
 		#endif
 	}
 
-	// The smoke that gathers under the ceiling.
-	//
-	// A flat layer rather than a column field, which is why it shares nothing with
-	// the function above but the clock: Bliss's has no noise in it at all, and
-	// what gives it its shape is the third power of the height above y=40.
+	// The ceiling smoke and the thin haze are no longer inside this #ifdef
+	// (b1064): FOG_NETHER_CEILING and FOG_NETHER_HAZE above own them, and this
+	// block now owns only the baked plume columns (NETHER_PLUMES).
+#endif // NETHER_PLUMES
+
+#ifdef FOG_NETHER_CEILING
+	// The smoke that gathers under the ceiling (b1064: its own switch, split out
+	// of NETHER_PLUMES). It is emitted by the raw march's Nether branch.
 	float NetherCeilingSmokeDensity(vec3 worldPosition) {
 		float layer = pow(
 			clamp((worldPosition.y - 40.0) / 50.0, 0.0, 1.0), 3.0);
 
 		return layer * NETHER_CEILING_SMOKE_DENSITY;
 	}
+#endif // FOG_NETHER_CEILING
 
-	// A very thin haze that fills the Nether's air rather than gathering into columns.
-	//
-	// Its colour is the game's own fog colour, which is a per-biome value, so the
-	// crimson forest, the warped forest, the soul sand valley and the basalt deltas each
-	// get their own tint without this pack declaring a single new uniform. That is the
-	// whole reason it is written this way rather than with a colour of our own.
-	//
-	// worldPosition is not read, and that is the rest of the same decision: the
-	// density is a constant, so there is nothing about the point to ask. It is a
-	// parameter so that this is called like the two functions above it.
+#ifdef FOG_NETHER_HAZE
+	// A very thin haze that fills the Nether's air (b1064: its own switch).
 	float NetherHazeDensity(vec3 worldPosition) {
 		return NETHER_HAZE_DENSITY;
 	}
-#endif // NETHER_PLUMES
+#endif // FOG_NETHER_HAZE

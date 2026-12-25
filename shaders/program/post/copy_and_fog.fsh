@@ -511,7 +511,7 @@ void main() {
 		// border-only hand-off; non-default water absorption, VOXY and every other
 		// pixel keep the full old Fog. Since b1063 N2 the DH pixels below take the
 		// same border-only hand-off with their own predicate and projection.
-		#if defined(VOLUMETRIC_FOG) && defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
+		#if defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
 		if (ApplyFogBorderOnly(depth)) {
 			scene = ApplyFogCore(
 				gbufferProjectionInverse,
@@ -575,7 +575,7 @@ void main() {
 				// follow the native hand-off in dry Overworld/End air; every other
 				// state (ATMOSPHERE_FOG/VOLUMETRIC_FOG off, other absorption, VOXY,
 				// wet eye, blindness, Nether, other dim) keeps the full old Fog.
-				#if defined(VOLUMETRIC_FOG) && defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
+				#if defined(ATMOSPHERE_FOG) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED && !defined(VOXY)
 				if (ApplyFogBorderOnlyDistant(depth)) {
 					scene = ApplyFogCore(
 						dhProjectionInverse,

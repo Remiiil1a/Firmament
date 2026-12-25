@@ -1027,7 +1027,11 @@ void main() {
 		// own translation. See where it is worked out.
 		vec3 samplePos = eyeOffset + rayDirection * ((start + end) * 0.5);
 
-		#ifdef NETHER_PLUMES
+		// b1064: the Nether's media are independent switches. The columns
+		// (NETHER_PLUMES), the ceiling smoke (FOG_NETHER_CEILING) and the thin
+		// haze (FOG_NETHER_HAZE) each write their own emission only; the air fog
+		// (FOG_NETHER_AIR) is the shared branch further down.
+		{
 			// The Nether's smoke, which is a different medium lit by a different
 			// thing, so it takes the whole step rather than sharing any of it.
 			//
@@ -1041,6 +1045,10 @@ void main() {
 			// density, the shadow projection, the distortion, the border fade - is
 			// skipped for the Nether as well, which is most of what a step costs.
 			if (inNether) {
+				vec3 worldPos = cameraPosition + samplePos;
+				vec3 emission = vec3(0.0);
+				float plume = 0.0;
+				#ifdef NETHER_PLUMES
 				// The bubble around the eye. samplePos is camera-relative, so its
 				// length is the distance along the ray - this needs the camera's
 				// own position for nothing.
@@ -1057,9 +1065,7 @@ void main() {
 				float clearArea = clamp(
 					length(samplePos) / NETHER_PLUME_CLEAR, 0.0, 1.0);
 
-				vec3 worldPos = cameraPosition + samplePos;
-
-				float plume = NetherPlumeDensity(worldPos, clearArea);
+				plume = NetherPlumeDensity(worldPos, clearArea);
 
 				// The glow is shaped by the density: the expression below is
 				// (1 - exp(-NETHER_PLUME_ABSORPTION * density)) * 0.25 * density,
@@ -1117,13 +1123,15 @@ void main() {
 				vec3 plumeColor = NetherPlumeColor(plume, height01);
 				float plumeWeight = NetherPlumeWeight(plume);
 
-				vec3 emission = plumeColor * plumeWeight
+				emission = plumeColor * plumeWeight
 					* ((1.0 - exp(-NETHER_PLUME_ABSORPTION * plume)) * 0.25 * plume
 						* NETHER_PLUME_OPTICAL * NETHER_PLUME_DENSITY)
 					* pow(absorbance, NETHER_PLUME_EXPONENT);
+				#endif // NETHER_PLUMES
 
 				// The ceiling smoke goes in plainly instead. It has no inside and
 				// outside to be brighter than - it is a flat layer under a roof.
+				#ifdef FOG_NETHER_CEILING
 				//
 				// And it fades at half weight, by what the plumes have taken
 				// rather than by a coefficient of its own: it is a sheet the ray
@@ -1133,6 +1141,7 @@ void main() {
 					* (NetherCeilingSmokeDensity(worldPos)
 						* NETHER_CEILING_SMOKE_OPTICAL)
 					* (absorbance * 0.5 + 0.5);
+				#endif // FOG_NETHER_CEILING
 
 				// And the third of the Nether's three: the thin haze that is
 				// simply in the air rather than gathered into anything.
@@ -1154,6 +1163,7 @@ void main() {
 				// a flat grey haze, which is not what this dimension looks like.
 				// So it is guarded, and below a small length the colour is
 				// replaced by a plain constant instead.
+				#ifdef FOG_NETHER_HAZE
 				vec3 hazeColor = gl_Fog.color.rgb;
 
 				if (length(hazeColor) < 1e-4) {
@@ -1164,6 +1174,7 @@ void main() {
 				// rather than a light of its own.
 				emission += normalize(hazeColor + 1e-6) * 0.25
 					* (NetherHazeDensity(worldPos) * NETHER_HAZE_OPTICAL);
+				#endif // FOG_NETHER_HAZE
 
 				// Where the order matters. What a step sends towards the eye
 				// is what reaches it through everything the ray has already
@@ -1234,13 +1245,20 @@ void main() {
 				// altogether - which is a bottom the slider still has, although the
 				// shipped 0.03 is now the second step on it rather than the step below
 				// the top.
+				#ifdef NETHER_PLUMES
 				absorbance *= exp(-plume * NETHER_PLUME_ABSORPTION
 					* NETHER_PLUME_DENSITY * stepLength * NETHER_PLUME_EXTINCTION);
+				#endif // NETHER_PLUMES
 
-
+				// b1064: the air fog is its own switch. On, a dry Nether ray
+				// falls through to the shared air branch below with netherAir
+				// true (fixed NETHER_FOG_LIGHT, no Overworld shadow). Off, the
+				// pixel stops here exactly as the plumeful branch did before.
+				#ifndef FOG_NETHER_AIR
 				continue;
+				#endif
 			}
-		#endif
+		}
 
 		// The density is asked for a world position, not a camera-relative one:
 		// the patches are fixed to the world, so that walking past them shows
@@ -1261,12 +1279,19 @@ void main() {
 		// that is a decision about how the fog looks rather than about how it costs.
 		// What is fixed is the claim, not the branch.
 		float mistDensity;
-		float density = VolumetricFogDensity(cameraPosition + samplePos, mistDensity, rainGate);
+		// b1064: the third out parameter is the tail's source air (analytic-tail
+		// density before the near-field switches). With default switches it equals
+		// density - mistDensity; with VOLUMETRIC_FOG off and ATMOSPHERE_FOG on it
+		// is still the air the analytic tail integrates after an empty near field.
+		float tailSourceAirDensity;
+		float density = VolumetricFogDensity(cameraPosition + samplePos, mistDensity, tailSourceAirDensity, rainGate);
 
-		if (density <= 0.0) {
+		if (density <= 0.0 && (!unifiedAir || tailSourceAirDensity <= 0.0)) {
 			// This executed step is empty, so it is the tail's frozen state: both densities
 			// zero, accumulated light drops out of the tail and the tail window is 1.
 			// Never keep an earlier step's sample.
+			// (b1064: a unified-air step with only the near field switched off still
+			//  needs the shadow/light sample below for the tail, so it is not skipped.)
 			tailAirDensity = 0.0;
 			tailMistDensity = 0.0;
 			tailLight = vec3(0.0);
@@ -1550,7 +1575,7 @@ void main() {
 		// reads these after the loop; every later valid step overwrites them. density > 0
 		// was already guaranteed here, and an empty step cleared them above.
 		if (unifiedAir) {
-			tailAirDensity = density - mistDensity;
+			tailAirDensity = tailSourceAirDensity;
 			tailMistDensity = mistDensity;
 			tailLight = stepLight;
 		}

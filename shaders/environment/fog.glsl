@@ -84,7 +84,7 @@ uniform int isEyeInWaterFog;
 	// - see BATCH_LOG.md 178.
 	uniform float rainFogAmount;
 #endif
-#if defined(ATMOSPHERE_FOG) && defined(VOLUMETRIC_FOG)
+#if defined(ATMOSPHERE_FOG)
 	#if defined(WATER_ABSORPTION_METHOD) && defined(REFRACTION_ASSISTED) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED
 		#if !defined(VOXY) && !defined(EXTERNALLY_DEFINED_UNIFORMS)
 #define FOG_NATIVE_TRANSLUCENT_TAKEOVER
@@ -251,7 +251,7 @@ vec4 FogCore(
 	// `includeAir` is true for the compatibility paths and false for the
 	// border-only hand-off. The old closed-form cubic and the old rain haze are the
 	// AIR; the independent border band stays for both.
-	#ifdef ATMOSPHERE_FOG
+	#ifdef FOG_LEGACY_ATMOSPHERE
 		if (includeAir) {
 			atmosphereFog = pow(reach, 3.0) * atmosphereFogCoefficient;
 		}
@@ -324,10 +324,12 @@ vec4 FogCore(
 		smoothstep(0.95, 1.00, eyeSkylight));
 	float rainInside = mix(0.30, 1.0, smoothstep(0.67, 0.93, eyeSkylight));
 
-	if (includeAir) {
-		atmosphereFog += (1.0 - exp(-reach / RAIN_FOG_DISTANCE))
-			* rainFogAmount * rainOpen * rainInside;
-	}
+	#ifdef FOG_LEGACY_RAIN
+		if (includeAir) {
+			atmosphereFog += (1.0 - exp(-reach / RAIN_FOG_DISTANCE))
+				* rainFogAmount * rainOpen * rainInside;
+		}
+	#endif
 
 	// The End is deliberately not given a fog colour of its own here.
 	//

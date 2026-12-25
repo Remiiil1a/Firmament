@@ -24,7 +24,11 @@
 // different annotations can be ignored as ambiguous by Iris's OptionSet) while
 // every program reads the same value. Do not redefine these in another file.
 
-// Whether the volumetric fog is drawn at all: the master switch for the medium.
+// Whether the volumetric air fog itself is drawn: the near-field air medium's
+// own switch. Since b1064 it is no longer a master switch for every fog: the
+// analytic tail and translucent takeover follow ATMOSPHERE_FOG, the rain/media
+// sources below have their own switches, and the pass keeps running while any
+// volumetric fog source is on (FOG_VOLUME_PASS at the bottom of this header).
 //
 // Off, the raw march (program.composite) and its temporal resolve
 // (program.composite1) are disabled in shaders.properties. This header is still
@@ -34,7 +38,10 @@
 // default.
 #define VOLUMETRIC_FOG
 
-// The ONE definition of ATMOSPHERE_FOG, the distance air haze switch.
+// The ONE definition of ATMOSPHERE_FOG, the unified Air fog switch (b1064: only
+// the unified Overworld/End air path - raw unifiedAir classification, analytic
+// tail and the native translucent / DH takeover). It no longer owns the legacy
+// cubic: FOG_LEGACY_ATMOSPHERE below is its own switch.
 //
 // It is included by environment/fog.glsl (the deferred compatible FogV2 and all
 // old Fog / FogV2 callers) and by environment/effects/volumetric_fog.glsl (the raw
@@ -58,6 +65,60 @@
 // its cubic under this macro with the noon share fixed at 0.5 (the retired
 // noon-strength option is gone).
 #define ATMOSPHERE_FOG
+
+// The legacy cubic distance haze: FogCore's atmosphereFog = pow(reach, 3.0) *
+// atmosphereFogCoefficient on compatibility/fallback paths. b1064 split this out
+// of ATMOSPHERE_FOG so the unified tail and the old cubic are two different
+// switches. On by default: compatibility paths keep their old look. It is a
+// plain default-ON boolean, like ATMOSPHERE_FOG, and is not a profile token.
+#define FOG_LEGACY_ATMOSPHERE
+
+// The volumetric rain fog (VolumetricFogDensity's rainTerm: RAIN_FOG_DENSITY *
+// (1 - handover) * weatherStrength, gated by rainGate). On by default, but
+// RAIN_FOG_DENSITY ships at 0.0 so the default picture has no rain fog. Off:
+// rainTerm is not compiled and the near field and analytic tail get no rain fog.
+#define FOG_VOLUME_RAIN
+
+// The volumetric ground rain mist (RainMistDensity: RAIN_MIST wisps on the
+// ground while it rains, with their own brightness and extinction). On by
+// default. Off: RainMistDensity returns 0 and the rain fog no longer hands its
+// density over to the mist, so the rain fog keeps its own rainTerm instead of
+// the handover zeroing it.
+#define FOG_VOLUME_MIST
+
+// The legacy closed-form rain haze in FogCore (atmosphereFog += (1 - exp(-reach
+// / 55)) * rainFogAmount * rainOpen * rainInside) on compatibility paths. Split
+// out of the old RAIN_FOG_DENSITY dual role (b1064). On by default; again
+// RAIN_FOG_DENSITY ships at 0.0 so the default picture has none.
+#define FOG_LEGACY_RAIN
+
+// The Nether's two non-column media (b1064 split out of NETHER_PLUMES, which
+// now owns only the baked plume columns). Both default on.
+#define FOG_NETHER_CEILING
+#define FOG_NETHER_HAZE
+
+// The Nether's thin air (FOG_DENSITY_NETHER through the shared raw air branch
+// with NETHER_FOG_LIGHT, no Overworld shadow). Default OFF: before b1064 the
+// Nether's plume branch owned every Nether pixel while NETHER_PLUMES was on, so
+// the default picture had no Nether air medium; turning the plumes off used to
+// expose it. It is now an explicit switch, default off.
+//#define FOG_NETHER_AIR
+
+// The underwater boundary fog applied on `shown` after the TAA resolve in
+// composite2.fsh (waterBoundaryFog around the post-resolve mix). Default on.
+// The water absorption (WaterAttenuation) follows the water colour settings and
+// is not under this switch.
+#define FOG_UNDERWATER_BOUNDARY
+
+// The internal volumetric-pass availability macro (b1064). It is DERIVED from
+// the enabled fog sources so any single one keeps the raw march and its resolve
+// compiled in. Test it with `#if defined(FOG_VOLUME_PASS)` / `#if !defined(...)`
+// only - never `#ifdef`: Iris's option scanner treats every #ifdef/#ifndef as a
+// user-facing boolean option, and this is not one. The properties' enabled
+// lines mirror this exact list (shaders.properties program.composite*.enabled).
+#if defined(VOLUMETRIC_FOG) || defined(ATMOSPHERE_FOG) || defined(FOG_VOLUME_RAIN) || defined(FOG_VOLUME_MIST) || defined(NETHER_PLUMES) || defined(FOG_NETHER_CEILING) || defined(FOG_NETHER_HAZE) || defined(FOG_NETHER_AIR)
+#define FOG_VOLUME_PASS
+#endif
 
 // Whether the fog is denoised over time.
 //

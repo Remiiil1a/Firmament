@@ -191,7 +191,7 @@ uniform sampler2D depthtex0;
 // this sampler (through UpsampleVolumetrics), so it exists only when the medium
 // is switched on: with VOLUMETRIC_FOG off there is no declaration here and no
 // fetch of colortex1 in this program.
-#ifdef VOLUMETRIC_FOG
+#if defined(FOG_VOLUME_PASS)
 uniform sampler2D colortex1;
 #endif
 
@@ -239,7 +239,7 @@ const float UNDERWATER_BOUNDARY_GAIN = 2.0;
 // is saturated there; nothing measures it against anything else.
 const float UNDERWATER_BOUNDARY_FULL = 128.0;
 
-#ifdef VOLUMETRIC_FOG
+#if defined(FOG_VOLUME_PASS)
 // VOLUMETRIC FOG BEGIN
 //
 // The fog's upscale, which this pass now owns. It used to live in the final pass,
@@ -755,7 +755,7 @@ void main() {
 	// it arrived and currentUsable below is its test, exactly as before b1055. The
 	// guarded End sky patch below is not compiled either, so the repaint then
 	// writes the plain SkyDither * max(0.0, 1.0 - 10.0 * blindness) sky.
-	#ifdef VOLUMETRIC_FOG
+	#if defined(FOG_VOLUME_PASS)
 		float fogOwnDepth = texelFetch(depthtex0, pixel, 0).r;
 		vec4 volumetrics = UpsampleVolumetrics(screenCoord, fogOwnDepth);
 		current = current * volumetrics.a + volumetrics.rgb;
@@ -1331,7 +1331,7 @@ void main() {
 			// note above the sums). The guard is the same one the centre's composite
 			// is under, so with VOLUMETRIC_FOG off `volumetrics` is not in scope and
 			// this line is not compiled either: `neighbor` is colortex0 as it was.
-			#ifdef VOLUMETRIC_FOG
+			#if defined(FOG_VOLUME_PASS)
 				neighbor = neighbor * volumetrics.a + volumetrics.rgb;
 			#endif
 
@@ -1818,7 +1818,7 @@ void main() {
 			resolved = SkyDither(gl_FragCoord.xy,
 				SkyColorWithEndAxis(worldDir, giantAxisExact))
 				* max(0.0, 1.0 - 10.0 * blindness);
-			#ifdef VOLUMETRIC_FOG
+			#if defined(FOG_VOLUME_PASS)
 				resolved = resolved * volumetrics.a + volumetrics.rgb;
 			#endif
 		}
@@ -1979,6 +1979,7 @@ void main() {
 	// haze, now reaching every pixel of the frame rather than only the ones the surface
 	// programs drew.
 	#if WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED
+		#ifdef FOG_UNDERWATER_BOUNDARY
 		if (isEyeInWaterFog == 1) {
 			float waterPixelDepth = texelFetch(depthtex0, pixel, 0).r;
 
@@ -2002,6 +2003,7 @@ void main() {
 
 			shown = mix(shown, underwaterFogIntensity * WaterFogHue(), waterBoundaryFog);
 		}
+		#endif // FOG_UNDERWATER_BOUNDARY
 	#endif
 
 	// VOLUMETRIC FOG: WHERE THE FOG IS APPLIED (b1055 P1, extended by b1056)

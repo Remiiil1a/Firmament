@@ -203,7 +203,7 @@ uniform sampler2D colortex1;
 // it there, and see the note below for why this pass no longer has a copy.
 // (It moved out of this pass in batch 581 and has followed the TAA resolve
 // through the composite1 -> composite2 rename of batch 1046.)
-#ifdef VOLUMETRIC_FOG
+#if defined(FOG_VOLUME_PASS)
 
 // The view size used to be declared here, only when the fog was on. It is now
 // declared once at the top of the file, unconditionally, because the bloom
@@ -807,7 +807,7 @@ void main() {
 			color = MotionBlur(screenCoord);
 		#endif
 
-		#ifdef VOLUMETRIC_FOG
+		#if defined(FOG_VOLUME_PASS)
 			// THE FOG IS NOT ADDED HERE ANY MORE (batch 581). It is composited in
 			// composite2.fsh now (composite1.fsh at b581), in the SAME pass that
 			// resolves TAA - but AFTER its TAA resolve, at shown = shown *
