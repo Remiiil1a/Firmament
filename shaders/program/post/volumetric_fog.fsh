@@ -382,6 +382,24 @@ const float FOG_PHASE_G_BACK = -0.2;
 // density; the 0-48 prefix, old-cubic retirement and the four density defaults stay.
 const float UNIFIED_TAIL_DENSITY_SCALE = 0.25;
 
+// b1065: the same scale now meets a much longer tail on Distant Horizons, whose
+// borderFogDistance is dhRenderDistance (up to 2048 blocks in the field). The
+// b1058 value was calibrated against the native 192-block border, so the far DH
+// tail could reach optical depth 2.6-3.0 while the sky kept its old raw-only
+// 48-block window. The terrain side could accumulate far more fog than the sky,
+// exposing the existing low-resolution edge.
+// Cap only how much tail length may enter the tail attenuation of a DH-projected
+// tail (unifiedAir && !nativeDepth), never the prefix, endpoint or native tail.
+// 128 is a rounded conservative choice based on the historical b1058 old_total
+// reference (which included the legacy cubic and is not the actual default sky).
+// Against the raw-only sky window the capped terrain is still thicker in the
+// model; the missing sky treatment is a separate structural issue. This cap
+// limits the tail's attenuation length only, and does not claim the terrain is
+// below the actual sky or that the sky is handled uniformly.
+#ifdef DISTANT_HORIZONS
+const float DISTANT_HORIZONS_TAIL_MAX_LENGTH = 128.0;
+#endif
+
 void main() {
 	// Where this fragment is on the screen. Asked of the target this pass is
 	// rendering into, and not worked out from viewWidth and the scale in
@@ -1732,9 +1750,15 @@ void main() {
 		float tailEnd = min(realSurfaceDistance, borderFogDistance);
 		float tailLength = max(0.0, tailEnd - tailStart);
 		if (tailLength > 0.0 && tailLength < 1.0e9) {
-			float tailAirT = exp(-tailAirDensity * UNIFIED_TAIL_DENSITY_SCALE * tailLength);
+			// b1065: only a DH-projected tail has its attenuation length capped; the
+			// native tail, the prefix, the endpoint and the frozen sample are untouched.
+			float tailExtinctionLength = tailLength;
+			#ifdef DISTANT_HORIZONS
+				if (!nativeDepth) { tailExtinctionLength = min(tailLength, DISTANT_HORIZONS_TAIL_MAX_LENGTH); }
+			#endif
+			float tailAirT = exp(-tailAirDensity * UNIFIED_TAIL_DENSITY_SCALE * tailExtinctionLength);
 			float tailMistT = tailMistDensity > 0.0
-				? exp(-tailMistDensity * UNIFIED_TAIL_DENSITY_SCALE * tailLength * RAIN_MIST_EXTINCTION)
+				? exp(-tailMistDensity * UNIFIED_TAIL_DENSITY_SCALE * tailExtinctionLength * RAIN_MIST_EXTINCTION)
 				: 1.0;
 			// Same order as one step: the air's scattered light first, then the rain
 			// mist's own brightness-weighted share, each weighted by what the prefix lets

@@ -616,6 +616,18 @@ const vec3 NETHER_FOG_LIGHT = vec3(0.30, 0.14, 0.10);
 // puts the thick air below the surface, where only caves see it.
 #define VOLUMETRIC_FOG_BASE 62.0 // [0.0 20.0 40.0 62.0 80.0 100.0 140.0]
 
+// b1065: the analytic tail's own height model. The near-field air keeps the two
+// old layers above; the tail air no longer reads either of them. Its e-folding
+// height is separate, so closing the near field or lifting the near layer does
+// not delete the far tail high in the sky. 128 reaches the upper hills (the old
+// 32 leaves y=318 at 0.0335% of its bottom density); these defaults are a
+// starting point for the author and are not a claim about the rendered picture.
+#define FOG_TAIL_HEIGHT 128.0 // [32.0 64.0 96.0 128.0 192.0 256.0 384.0 512.0]
+
+// The height the tail air is measured from, independent of VOLUMETRIC_FOG_BASE.
+// 62 is sea level, the same reference the old layer used at the start.
+#define FOG_TAIL_BASE 62.0 // [0.0 20.0 40.0 62.0 80.0 100.0 140.0]
+
 // How far the march reaches, in blocks.
 //
 // Past this the medium is not sampled at all, which matters for cost as much as
@@ -1415,6 +1427,11 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, out float 
 
 	float layer = exp(-max(worldPosition.y - VOLUMETRIC_FOG_BASE, 0.0)
 		/ max(VOLUMETRIC_FOG_HEIGHT, 1.0));
+	// b1065: the analytic tail has its own height layer. It is ALU only and
+	// reads neither near-field height option; sourceTailAir is already gated by
+	// ATMOSPHERE_FOG and the old layer still shapes the returned near field.
+	float tailLayer = exp(-max(worldPosition.y - FOG_TAIL_BASE, 0.0)
+		/ max(FOG_TAIL_HEIGHT, 1.0));
 
 	// The medium drifts on the pack's own wind. windTheta.w is that wind's
 	// clock - the same one the leaves and the clouds move on - so the fog and
@@ -1455,7 +1472,7 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, out float 
 	float airAndMist = baseDensity * layer
 		* mix(1.0, patches, VOLUMETRIC_FOG_NOISE)
 		+ mistDensity;
-	tailSourceAirDensity = sourceTailAir * layer
+	tailSourceAirDensity = sourceTailAir * tailLayer
 		* mix(1.0, patches, VOLUMETRIC_FOG_NOISE);
 	return airAndMist;
 }
