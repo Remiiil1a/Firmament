@@ -73,24 +73,20 @@
 // plain default-ON boolean, like ATMOSPHERE_FOG, and is not a profile token.
 #define FOG_LEGACY_ATMOSPHERE
 
-// The volumetric rain fog (VolumetricFogDensity's rainTerm: RAIN_FOG_DENSITY *
-// (1 - handover) * weatherStrength, gated by rainGate). On by default, but
-// RAIN_FOG_DENSITY ships at 0.0 so the default picture has no rain fog. Off:
-// rainTerm is not compiled and the near field and analytic tail get no rain fog.
+// The Overworld's rain air: the uniform rain atmosphere in VolumetricFogDensity
+// (RAIN_FOG_ATMOSPHERE_DENSITY * FOG_MIST_WEIGHT, gated by rainGate and the
+// existing near/tail air switches). On by default. Off compiles rainTerm to
+// zero, removing only this uniform rain air; the baked mist volume below is
+// independent.
 #define FOG_VOLUME_RAIN
 
-// The volumetric ground rain mist (RainMistDensity: RAIN_MIST wisps on the
-// ground while it rains, with their own brightness and extinction). On by
-// default. Off: RainMistDensity returns 0 and the rain fog no longer hands its
-// density over to the mist, so the rain fog keeps its own rainTerm instead of
-// the handover zeroing it.
+// The baked rain-mist volume (RainFogVolumeDensity: the pre-baked 64^3 RGBA8
+// four-phase field sampled once, between Y 62 and 94, with its own churn,
+// brightness and extinction). On by default. It is gated by rain-only rainGate
+// and FOG_MIST_WEIGHT squared, so snow's steady state is zero while the smooth
+// weather weights fade the transition. Off returns zero without a fetch; the
+// uniform rain air above stays independent.
 #define FOG_VOLUME_MIST
-
-// The legacy closed-form rain haze in FogCore (atmosphereFog += (1 - exp(-reach
-// / 55)) * rainFogAmount * rainOpen * rainInside) on compatibility paths. Split
-// out of the old RAIN_FOG_DENSITY dual role (b1064). On by default; again
-// RAIN_FOG_DENSITY ships at 0.0 so the default picture has none.
-#define FOG_LEGACY_RAIN
 
 // The Nether's two non-column media (b1064 split out of NETHER_PLUMES, which
 // now owns only the baked plume columns). Both default on.

@@ -1679,9 +1679,9 @@ void main() {
 		// `stepLight` is `fogAmbientColor * 0.5` plus what the sun gets through, which on an
 		// overcast day is a dark grey; a wisp that only brightened by that amount, and then had
 		// its own light attenuated by the extinction added in 901, read as dust rather than as
-		// mist. So the mist's scatter is scaled by RAIN_MIST_BRIGHTNESS - the stand-in for the
+		// mist. So the mist's scatter is scaled by RAIN_FOG_BRIGHTNESS - the stand-in for the
 		// multiple scattering this march does not integrate - and its absorption by
-		// RAIN_MIST_EXTINCTION, which ships at 0.35 rather than the physical 1.0 for the same
+		// RAIN_FOG_EXTINCTION, which ships at 0.35 rather than the physical 1.0 for the same
 		// reason. The air keeps both at exactly 1.0.
 		float airDensity = density - mistDensity;
 
@@ -1706,11 +1706,11 @@ void main() {
 		// light it is.
 		float airTransmittance = exp(-airDensity * stepLength);
 		float mistTransmittance = mistDensity > 0.0
-			? exp(-mistDensity * stepLength * RAIN_MIST_EXTINCTION)
+			? exp(-mistDensity * stepLength * RAIN_FOG_EXTINCTION)
 			: 1.0;
 
 		scatter += stepLight * (1.0 - airTransmittance) * mediumTransmittance * farTaper;
-		scatter += stepLight * RAIN_MIST_BRIGHTNESS * (1.0 - mistTransmittance)
+		scatter += stepLight * RAIN_FOG_BRIGHTNESS * (1.0 - mistTransmittance)
 			* mediumTransmittance * farTaper;
 
 		// And the occlusion half, which used to be the mist's alone: the scene behind this step is
@@ -1758,14 +1758,14 @@ void main() {
 			#endif
 			float tailAirT = exp(-tailAirDensity * UNIFIED_TAIL_DENSITY_SCALE * tailExtinctionLength);
 			float tailMistT = tailMistDensity > 0.0
-				? exp(-tailMistDensity * UNIFIED_TAIL_DENSITY_SCALE * tailExtinctionLength * RAIN_MIST_EXTINCTION)
+				? exp(-tailMistDensity * UNIFIED_TAIL_DENSITY_SCALE * tailExtinctionLength * RAIN_FOG_EXTINCTION)
 				: 1.0;
 			// Same order as one step: the air's scattered light first, then the rain
 			// mist's own brightness-weighted share, each weighted by what the prefix lets
 			// reach the eye; then the same window attenuates what is behind and the
 			// medium's own scattered light.
 			scatter += tailLight * (1.0 - tailAirT) * mediumTransmittance;
-			scatter += tailLight * RAIN_MIST_BRIGHTNESS * (1.0 - tailMistT)
+			scatter += tailLight * RAIN_FOG_BRIGHTNESS * (1.0 - tailMistT)
 				* mediumTransmittance;
 			float tailWindow = tailAirT * tailMistT;
 			absorbance *= tailWindow;

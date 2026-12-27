@@ -37,6 +37,16 @@ uniform int isEyeInWaterFog;
 // fog and the foliage move together. Uniforms: none
 uniform vec4 windTheta;
 
+// The game's real-time clock in seconds, shared by the baked Nether plume loop
+// and the baked rain-mist loop. Declared once at file scope so both users see
+// it whether NETHER_PLUMES is on or off; Voxy's external-uniform build receives
+// neither usage and never declares it here. This is frameTimeCounter, not the
+// integer frameCounter the raw march uses for its dither.
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(FRAME_TIME_COUNTER_DECLARED)
+	#define FRAME_TIME_COUNTER_DECLARED
+	uniform float frameTimeCounter;
+#endif
+
 // The light the medium is lit by where the SUN DOES NOT REACH IT, with the
 // time-of-day exposure already folded in like the sun half.
 //
@@ -109,61 +119,18 @@ const vec2 pcfDisk[16] = vec2[16](
 	vec2(-0.0880, -0.5470), vec2( 0.5880, 0.6960),
 	vec2(-0.4630, 0.0860), vec2( 0.2230, -0.8290));
 
-// The weather, 0 to 1, smoothed in shaders.properties: the medium's density in rain is a
-// FIXED value rather than a multiple of the time of day, and this is the weight that
-// crossfades to it. See RAIN_FOG_DENSITY below for why the multiplier had to go.
+// The rain-only weight both Overworld rain media read. Its properties derivation is
+// smooth(3, rainStrength * rainBiomeIsRain, 10.0, 20.0): rain alone, faster to clear
+// than the wet-surface weight, and zero in snow's steady state. The smooth weights
+// make a rain-to-snow or snow-to-rain transition a fade rather than an instant cut.
 //
-// NOTE: IT IS BUILT IN shaders.properties RATHER THAN READ AS `rainStrength` HERE, because
-// `rainStrength` cannot tell rain from snow and the property file is where the biome test
-// lives. Same reasoning as the uniform this replaced - and the same trap, `shadowDistance`
-// set in BATCH_LOG.md 171, for why a quantity the properties file can read is built there.
-//
-// NOTE: THE MARKER IS SHARED WITH environment/clouds/cloud_density.glsl, which declares the
-// same uniform for the cloud deck's thickening. Both files can reach one program, and two
-// unguarded declarations of one uniform is a compile error the duplicate gate counts.
-#if defined(EXTERNALLY_DEFINED_UNIFORMS)
-	#define FOG_WEATHER 0.0
-#else
-	#if !defined(WEATHER_STRENGTH_DECLARED)
-		#define WEATHER_STRENGTH_DECLARED
-		uniform float weatherStrength;
-	#endif
-	#define FOG_WEATHER weatherStrength
-#endif
-
-// The rain-only weight the ground mist reads, built beside the two weather uniforms in
-// shaders.properties: rain and nothing else, so a blizzard does not raise a mist (batch 892).
-//
-// NOTE: THE GUARD BELOW IS DEAD CODE TODAY, AND IT IS KEPT ON PURPOSE. The only compilers of
-// this file are the two post passes and composite1 - nothing a Voxy program pulls in reaches
-// it, since lighting/translucent.glsl and sky/end_palette.glsl only name it in prose - so the
-// `EXTERNALLY_DEFINED_UNIFORMS` half is never taken. It stays because the weather weight above
-// is written the same way, and because the failure it prevents is a silent one: a Voxy build is
-// handed its uniforms by name from voxy.json and reads an unlisted one as a constant zero for
-// the whole frame, which looks exactly like a mist that does not work (BATCH_LOG.md 124).
-#if defined(EXTERNALLY_DEFINED_UNIFORMS)
-	#define FOG_RAIN_ONLY 0.0
-#else
-	#if !defined(RAIN_ONLY_DECLARED)
-		#define RAIN_ONLY_DECLARED
-		uniform float rainOnlyStrength;
-	#endif
-	#define FOG_RAIN_ONLY rainOnlyStrength
-#endif
-
-// The mist's own weight, and the second weather weight this file reads (batch 896). It is
-// separate from the rain-only weight above because the two answer different questions: the rain
-// weight is "is water landing" and it lags, which is what a wet surface should do; this one is
-// "is the air misty" and it clears with the weather. See its note in shaders.properties.
-//
-// The guard is the same shape as the two above and for the same reason - under Voxy the name is
-// not handed over, so it is a constant rather than a uniform that reads zero for reasons nobody
-// can see.
+// Under EXTERNALLY_DEFINED_UNIFORMS the name is not handed over, so it is a constant
+// rather than a uniform that reads zero for reasons nobody can see.
 #if defined(EXTERNALLY_DEFINED_UNIFORMS)
 	#define FOG_MIST_WEIGHT 0.0
 #else
-	#if !defined(RAIN_MIST_STRENGTH_DECLARED)
-		#define RAIN_MIST_STRENGTH_DECLARED
+	#if !defined(RAIN_FOG_STRENGTH_DECLARED)
+		#define RAIN_FOG_STRENGTH_DECLARED
 		uniform float rainMistStrength;
 	#endif
 	#define FOG_MIST_WEIGHT rainMistStrength
@@ -291,6 +258,27 @@ vec3 VolumetricFogTint() {
 	}
 
 	return vec3(1.0);
+}
+
+// One cycle's blend between four baked phase densities. The inputs are the RGBA
+// channels p0..p3; cycle is a loop position in turns (fract(cycle) * 4 selects
+// the integer phase and its fractional part blends to the next), p3 closing back
+// to p0. Pure ALU: it reads no texture, uniform, clock or option, and no dynamic
+// indexing. Shared by the Nether plumes and the baked rain volume so their four
+// phase loops cannot drift apart.
+float FourPhaseDensity(vec4 phases, float cycle) {
+	float phase = fract(cycle) * 4.0;
+	int i0 = int(phase);
+	float blend = phase - float(i0);
+	if (i0 == 0) {
+		return mix(phases.r, phases.g, blend);
+	} else if (i0 == 1) {
+		return mix(phases.g, phases.b, blend);
+	} else if (i0 == 2) {
+		return mix(phases.b, phases.a, blend);
+	} else {
+		return mix(phases.a, phases.r, blend);
+	}
 }
 
 // Volumetric fog: the air itself, and what the sun does inside it.
@@ -425,143 +413,51 @@ vec3 VolumetricFogTint() {
 #define FOG_DENSITY_EVENING 0.003 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 #define FOG_DENSITY_NIGHT 0.004 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 
-// What the medium's density is IN RAIN, per block, replacing the day's value rather than
-// multiplying it (2026-11-28, the author's decision).
+// The baked rain weather. Six options live here, once: two density amplitudes
+// (the sparse mist inside the Y 62..94 band and the uniform rain atmosphere that
+// enters both the near field and the analytic tail), the volume's loop multiplier,
+// and the mist's own brightness and extinction. The old closed-form rain haze has
+// been retired, so none of these feed environment/fog.glsl. All five numeric
+// values are offline candidates; the three Medium profiles do not pin them.
 //
-// ⚠️ IT USED TO BE A MULTIPLIER ON WHICHEVER OF THE FOUR ABOVE WAS CURRENT, and that had a
-// hole nobody had looked through: `FOG_DENSITY_NOON` was 0.0, so at midday rain multiplied
-// zero and the medium did not exist - in the one hour a thunderstorm most wants to be seen,
-// and exactly when the author was looking at it. A fixed density is also the honest shape
-// for the question: the rain does not make the morning thicker, it makes the air its own
-// thickness, whatever time it is.
-//
-// NOTE: THE CROSSFADE IS `weatherStrength`, WHICH IS SMOOTHED IN shaders.properties (20 ticks
-// up, 60 down). That is what makes the change between clear and raining gradual: the medium
-// slides from the day's density to this one over a couple of seconds and back over three,
-// instead of snapping at the frame the weather flips.
-//
-// NOTE: THE DEFAULT 0.010 IS 1.7x THE MORNING DENSITY and well under the 0.04 maximum, so a
-// storm reads as thick air rather than as a wall at the default. The value list is the same
-// family as the four above on purpose - this is one of them now, not a multiplier on them.
-//
-// On the Overworld only. Neither the Nether nor the End has weather, and underwater has a
-// density of its own that deliberately follows neither.
-// ⚠️ SHIPS AT ZERO SINCE BATCH 931, BY THE AUTHORS DECISION.
-// The rain medium was the one place the three defects of b928-b930 all lived: it could not be
-// kept from whitening terrain, it drew over the player, and a lightning strike sent a
-// non-finite value through it. The medium below (time of day, cave-faded) is the volumetric fog
-// that stays. The plumbing is intact, so a non-zero slider brings the rain fog back.
-#define RAIN_FOG_DENSITY 0.0 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
+// How dense the baked mist is inside wisps, per block. This is the peak of
+// RAIN_FOG_MIST_DENSITY * field before the rain-only weight squared and the
+// cave/rain gate. It is not a byte-equivalent continuation of the old procedural
+// ground-mist option: the 0.04 default and tier list are kept as the candidate
+// amplitude for the new pre-baked 64^3 RGBA8 four-phase volume.
+#define RAIN_FOG_MIST_DENSITY 0.04 // [0.0 0.02 0.04 0.06 0.08 0.10 0.14 0.18 0.25]
 
-// The mist that lies on the ground while it rains: the second medium inside this one
-// (batch 892).
-//
-// ⚠️ IT IS NOT A THICKER FOG. The fog's layer starts at VOLUMETRIC_FOG_BASE and falls off
-// over VOLUMETRIC_FOG_HEIGHT, which makes it a broad haze a player walks through; mist is
-// some twenty blocks of air lying ON the ground, filling valleys and lapping at the foot of
-// a hill. Those want different heights, different feature sizes and different gates, and one
-// height curve cannot be both - so this is a density of its own, added at the END of
-// VolumetricFogDensity rather than scaled into the fog's.
-//
-// ⚠️ THE RAIN HANDS OVER TO IT RATHER THAN ADDING TO IT, and this is the one piece of
-// arithmetic here worth reading twice. `RAIN_FOG_DENSITY` and this answer to the same
-// weather, and stacked the near-ground layer would carry the fog's 0.010 AND up to 0.100
-// inside a wisp - an e-folding of nine blocks, which is a white-out rather than a mist. So the
-// fog's rain term carries `1 - rainOnlyStrength` over the mist's own height (see
-// VolumetricFogDensity) and the two trade places instead of stacking: the mist in rain, the
-// fog in snow and above the band, and the sum never exceeds the larger of the two.
-//
-// ⚠️ AND IT IS SPARSE RATHER THAN STRONG, which is the whole of what batch 893 changed and is
-// worth keeping in front of a reader. 892 shipped a smooth veil: 0.016 per block times a field
-// that never fell below a third of it, so the thinnest part of the screen was still 18% of the
-// thickest. The fog pass does not attenuate the scene in air - it ADDS `density * stepLength`
-// of light per step - and a view ray integrates 96 blocks of that, so the field's own structure
-// averaged itself out along the ray and what reached the screen was a flat lift. The author's
-// report was exactly right: "no rolling mist, only heavier rain fog".
-//
-// The answer is not more density but a field that is mostly EMPTY: a window that puts most of
-// the volume at zero and the density it does have into patches small enough to be resolved.
-// `Firmament-Programs/mist_preview.py` renders both fields from one camera and prints the
-// numbers. The veil: p10 0.18, contrast (std/mean of the integrated density) 0.49. The sparse
-// field: p10 0.002 - clear air - median 0.22, p90 1.36, contrast 1.17, and 7x the
-// frame-to-frame change when the wind moves it.
-//
-// 0.0 switches the mist off and leaves the fog exactly as b891 shipped it.
-// Also zero since b931, for the same reasons (see RAIN_FOG_DENSITY above). The mists own
-// height band, noise and brightness stand-ins are all still here.
-#define RAIN_MIST 0.04 // [0.0 0.02 0.04 0.06 0.08 0.10 0.14 0.18 0.25]
+// How dense the uniform rain atmosphere is, per block. In rain it is added to
+// (not substituted for) the time-of-day air in the Overworld, gated by rainGate
+// and by the existing near-field / tail air switches. It uses the rain-only
+// weight once; snow's steady state is zero, and wind direction is irrelevant.
+#define RAIN_FOG_ATMOSPHERE_DENSITY 0.010 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 
-// How much the mist churns rather than slides, 0 to 1 (batch 892).
-//
-// ⚠️ WHAT IT DOES IS WRITTEN OUT IN RainMistDensity AND IT IS NOT THE PLUMES' MECHANISM: a
-// static warp carried by the drift, not a per-column rotation. The note there is the honest
-// one; what is left for this note is why it exists at all. A half-speed octave produces no
-// motion - octaves read at fixed coordinates stay isotropic, so the field gets busier without
-// getting more turbulent - which this pack learned on its Nether plumes in batches 823-824.
-//
-// 0.0 locks the two reads together so that the comparison can be made in game instead of
-// argued about here.
-#define RAIN_MIST_CHURN 1.0 // [0.0 0.25 0.5 0.75 1.0]
+// Multiplier of the baked four-phase rain loop's iteration speed. One full
+// p0->p1->p2->p3->p0 cycle takes RAIN_FOG_LOOP_SECONDS / RAIN_FOG_CHURN seconds
+// (4 s at 1.0). 0.0 freezes the phases while the whole field still drifts with
+// the world wind on X/Z. This is a loop multiplier, not the old churn warp.
+#define RAIN_FOG_CHURN 1.0 // [0.0 0.25 0.5 0.75 1.0 1.5 2.0]
 
-// The debug view: ignore the noise and fill the layer solid (batch 893).
-//
-// ⚠️ IT EXISTS BECAUSE OF THE REPORT THAT PRODUCED IT. Nothing in the chain can see a missed
-// effect - the shader compiles, the density integrates, the table is right - so "the mist is
-// there but you cannot see it" and "the mist is not drawn at all" look identical from the
-// outside, and the previous batch was shipped on the wrong one of those two answers. With this
-// on, the layer is a solid RAIN_MIST band: if the picture does not change, the fault is in the
-// pass and not in the field, and no amount of retuning the noise would have found it.
-//
-// OFF by default. Turning it on is a comparison, not a setting.
-//#define RAIN_MIST_DEBUG
+// How brightly the baked rain mist scatters, as a multiple of stepLight. It
+// scales only the mist's scatter, both in the marched steps and in the frozen
+// tail; the air and every other weather are untouched. It stands in for the
+// multiple scattering the march does not integrate. 1.0 is the neutral value.
+#define RAIN_FOG_BRIGHTNESS 2.0 // [0.0 0.5 1.0 1.5 2.0 3.0 4.0]
 
-// The mist's own shape, and constants rather than options on purpose: these are what the
-// effect IS. The base is the fog's own 62 so the mist ends where the fog begins instead of
-// crossing it, and the TOP is that base plus the thirty-two blocks the author asked it to
-// spread over (batch 897); the EDGE is how far above the base the bottom feathers, so the
-// sea-level plane is not a razor. 12 wide against 5 tall is what makes a wisp wider than it is
-// high, which is what ground mist does and a cloud does not.
-//
-// ⚠️ THE TWO NUMBERS THAT MATTER MOST ARE THE WISP WINDOW, and they are the ones batch 893
-// moved: a window near the top of the field's range is what turns a veil into wisps. Value
-// noise sits around the middle almost everywhere, so 0.62 to 0.72 leaves about a fifth of the
-// volume carrying mist and puts the rest at EXACTLY zero - which is what makes the gaps in
-// `mist_preview.py` read as air rather than as thinner mist.
-const float RAIN_MIST_BASE = 62.0;
-const float RAIN_MIST_TOP = 94.0;
-const float RAIN_MIST_EDGE = 4.0;
-const float RAIN_MIST_WISP_IN = 0.62;
-const float RAIN_MIST_WISP_OUT = 0.72;
-const vec3 RAIN_MIST_SCALE = vec3(12.0, 5.0, 12.0);
+// How much of what is behind the baked rain mist it removes, per block of its
+// own density. It scales only the mist's extinction (marched steps and the
+// tail), not the air's. 0.0 removes the mist's occlusion together with its own
+// scattered contribution (mistTransmittance stays 1.0, so both its scatter and
+// mist absorption terms are zero); the air is unchanged. 1.0 is the physical
+// optical depth; 0.35 is the shipped candidate.
+#define RAIN_FOG_EXTINCTION 0.35 // [0.0 0.1 0.2 0.35 0.5 0.75 1.0 1.5 2.0]
 
-// How much of the light the mist takes out of what is behind it, per block of its own density
-// (batch 902).
-//
-// ⚠️ IT SHIPPED AT 1.0 AND THE REPORT WAS "IT LOOKS LIKE DUST, NOT MIST". 1.0 is the honest
-// number - the density is already an optical depth per block - but honesty is not the whole
-// story, because this medium's own scattering is dim: `stepLight` is `fogAmbientColor * 0.5`
-// plus whatever the sun gets through, and on an overcast day that is a dark grey. A wisp
-// therefore took 60-85% of a BRIGHTER background out and put back a darker grey, and the net
-// picture was dirty air rather than wet air. Two dials fix that, and this is the first: how much
-// it hides. 0.35 keeps a visible occlusion (a wisp at 0.1 per block takes about a third of what
-// is behind it over ten blocks) without turning the medium into a shadow.
-//
-// 0.0 restores b900 exactly, 1.0 is the physical value, and 2.0 is smoke.
-#define RAIN_MIST_EXTINCTION 0.35 // [0.0 0.1 0.2 0.35 0.5 0.75 1.0 1.5 2.0]
-
-// How brightly the mist SCATTERS, as a multiple of what the medium's `stepLight` would give it
-// (batch 902).
-//
-// ⚠️ THIS IS NOT A PHYSICAL QUANTITY AND IT SHOULD NOT PRETEND TO BE ONE. It stands in for the
-// multiple scattering this march does not integrate: light that has bounced inside a dense wisp
-// several times before leaving it, which is why real mist reads as glowing vapour even when the
-// sky behind it is darker than it. Without it the mist could only ever be as bright as one
-// scattering event from an overcast ambient, and the extinction above would darken it further.
-//
-// It is applied to the mist's own contribution and to nothing else, so the air, the snow and
-// every other weather are untouched. 1.0 is "no help"; 0.0 makes the mist invisible while it
-// still occludes, which is the comparison that shows what this dial does.
-#define RAIN_MIST_BRIGHTNESS 2.0 // [0.0 0.5 1.0 1.5 2.0 3.0 4.0]
+// The debug view: replace the fetched baked density's field by 1.0 inside the
+// already-passed range and rain gates, so the whole Y 62..94 band is solid. Off
+// by default. This is a comparison for whether the pass draws the mist at all,
+// not a slider.
+//#define RAIN_FOG_DEBUG
 
 // How thick the medium is under water, per block.
 //
@@ -1159,142 +1055,77 @@ float FogTimeDensity() {
 	return mix(FOG_DENSITY_NIGHT, FOG_DENSITY_MORNING, t);
 }
 
-// How much of the mist's layer there is at a height (batch 897).
+// The baked rain-mist volume and its fixed mapping. The one pre-baked texture is
+// a 64^3 RGBA8 volume whose four channels are the four phases p0..p3 of one
+// evolving, sparse field. Its texel centres are (i+0.5)/64; world X and Z wrap
+// every 128 blocks, and world Y maps to the normalized volume height over the
+// strict Y 62..94 band. The volume repeats on all three axes (clamp:false), so
+// the fixed range tests below are the only thing that keeps wrapped layers from
+// showing outside the band. The first and last height layers are zero, and the
+// texture's interpolated edges feather the top and bottom within the band.
 //
-// ⚠️ THE MIST LIVES ABOVE SEA LEVEL AND ONLY ABOVE IT. The instruction was "generate it at
-// y >= 62 only, spreading thirty-two blocks upward". Before this the layer was an e-folding
-// above 62 and FLAT BELOW it, so it ran to bedrock and a ravine opened in the ground was full
-// of rain mist; b896 put a floor under it at 40, which was a guess at where the ground stops
-// and wrong everywhere below sea level. 62 is not a guess - it is the pack's own
-// VOLUMETRIC_FOG_BASE and the level every density in this file is measured from.
-//
-// The two edges are shaped rather than stepped:
-//
-//   * the bottom rises from zero at 62 to full four blocks above it, so the sea-level plane is
-//     a feather rather than a razor: a hard step there would read as a horizontal sheet the
-//     moment a view ray crossed it;
-//   * the top falls from full to zero across the thirty-two blocks above the base, so the
-//     layer ends at y = 94 with no tail to it.
-//
-// ⚠️ IT IS STILL NOT A CAVE TEST, and the difference is worth stating: the pass cannot ask
-// whether the sky reaches a sample point - `caveFade` is built from the eye's sky light, so it
-// knows the player is underground and nothing more. A ravine whose floor is above sea level
-// still shows mist in it; below sea level it no longer can.
-//
-// Shared with VolumetricFogDensity rather than written twice, and that is not tidiness: it is
-// what makes the rain's hand-over follow the mist's own layer (see the branch there). Two
-// copies of a curve are two curves the moment one of them is edited.
-float RainMistHeight(vec3 worldPosition) {
-	float bottom = smoothstep(RAIN_MIST_BASE, RAIN_MIST_BASE + RAIN_MIST_EDGE, worldPosition.y);
-	float top = 1.0 - smoothstep(RAIN_MIST_BASE, RAIN_MIST_TOP, worldPosition.y);
-
-	return bottom * top;
-}
-
-// The mist that lies on the ground while it rains. See RAIN_MIST above for what it is for,
-// and for why the fog hands its rain density over to it instead of growing thicker.
-//
-// Kept out of VolumetricFogDensity rather than threaded through it: that function is one
-// medium with one height, one noise field and one gate, and a second of each inside it would
-// be a branch in every term. This is a separate medium, so it is written beside it and added
-// at the end.
-float RainMistDensity(vec3 worldPosition, in float rainGate) {
-	#ifndef FOG_VOLUME_MIST
-		return 0.0; // b1064: the ground-mist switch is off
+// The drift follows the pack's wind in world blocks: the same [1, 0, 0.6] * clock
+// * 0.05 * VOLUMETRIC_FOG_SCALE direction, X/Z only. It is added per axis to the
+// normalized X and Z coordinates; w takes only the position's Y and the fixed span,
+// never an already-normalized w divided again.
+#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && defined(FOG_VOLUME_MIST)
+	#if !defined(RAIN_FOG_SAMPLER_DECLARED)
+		#define RAIN_FOG_SAMPLER_DECLARED
+		uniform sampler3D rainFogVolume;
 	#endif
+#endif
 
-	// The option and the cave are both checked before anything is fetched, and both fold away
-	// when they are constants: with the mist switched off this function compiles to a return,
-	// so turning it off costs nothing at all AND (see the branch in VolumetricFogDensity) puts
-	// the rain fog back the way b891 had it.
-	if (RAIN_MIST <= 0.0 || caveFade <= 0.0) {
+// Iris discovers a boolean option only from an #ifdef/#ifndef reference to its
+// bare name. The baked mist's runtime tests use defined() inside the sampler
+// guard and RainFogVolumeDensity, so this empty block keeps FOG_VOLUME_MIST a
+// menu option and profile token without changing any compiled code.
+#ifdef FOG_VOLUME_MIST
+	// Recognition only (see the note above).
+#endif
+
+const float RAIN_FOG_TILE_XZ = 128.0;
+const float RAIN_FOG_BASE = 62.0;
+const float RAIN_FOG_TOP = 94.0;
+const float RAIN_FOG_LOOP_SECONDS = 4.0;
+const vec3 RAIN_FOG_DRIFT_DIRECTION = vec3(1.0, 0.0, 0.6);
+
+// How much baked rain mist there is at a world position. One fetch, explicit LOD 0
+// (the texture has no mip chain), one shared four-phase ALU blend, and the same
+// rain-only weight squared used before. The hard range, zero density, zero weight,
+// zero cave fade and zero min(caveFade, rainGate) all return before any fetch.
+// The pre-baked field supplies the wisps; this function adds no runtime noise,
+// no analytic height window, no density replacement and no column hint or stagger. Its only
+// clock is the global frameTimeCounter times RAIN_FOG_CHURN / RAIN_FOG_LOOP_SECONDS,
+// so the whole field shares one phase; its wind drift is in u and v only.
+float RainFogVolumeDensity(vec3 worldPosition, in float rainGate) {
+	#if defined(EXTERNALLY_DEFINED_UNIFORMS) || !defined(FOG_VOLUME_MIST)
+		// Voxy cannot bind a custom texture, and the mist switch compiles the
+		// whole medium out without a sampler or a fetch.
 		return 0.0;
-	}
+	#else
+		if (worldPosition.y <= RAIN_FOG_BASE || worldPosition.y >= RAIN_FOG_TOP) {
+			return 0.0;
+		}
+		if (RAIN_FOG_MIST_DENSITY <= 0.0 || FOG_MIST_WEIGHT <= 0.0
+			|| caveFade <= 0.0 || min(caveFade, rainGate) <= 0.0) {
+			return 0.0;
+		}
 
-	// Squared, where the fog's rain term is linear: a drizzle should not float a mist, and
-	// the square is what keeps the first half of the rain's ramp nearly free of one. It is the
-	// MIST's weight and not the rain's as of b896 - see FOG_MIST_WEIGHT above for why the two
-	// are separate.
-	float strength = FOG_MIST_WEIGHT * FOG_MIST_WEIGHT;
-
-	// Clear weather, and snow. `rainOnlyStrength` is rain alone, so a blizzard leaves this at
-	// exactly zero and the fog keeps the density b891 gave it - which is the whole reason the
-	// two weights exist rather than one.
-	if (strength <= 0.0) {
-		return 0.0;
-	}
-
-	// 1% of the shipped density is under a fifth of a percent of haze over a hundred blocks, so
-	// this is where the fetches get skipped. It is worth being exact about which steps that is:
-	// a ray that climbs leaves the thirty-two-block band and saves everything above it, and a
-	// horizontal one never leaves it and saves nothing. So this pays for the upper half of the
-	// view, not for "most steps".
-	float height = RainMistHeight(worldPosition);
-
-	if (height < 0.01) {
-		return 0.0;
-	}
-
-	// The fog's wind, in WORLD BLOCKS. The fog adds its own offset to a 90-block field, so the
-	// same number here would move a 24-block field at a quarter of the speed the fog moves at;
-	// adding it to the position before the division is what makes both media travel with the
-	// air rather than at two speeds.
-	vec3 drift = vec3(1.0, 0.0, 0.6) * windTheta.w * 0.05 * VOLUMETRIC_FOG_SCALE;
-
-	// Height is the y axis of the 2D field rather than its slice axis, which is the fog's own
-	// arrangement above. The slice trick decorrelates its two reads by 17 units, and 17 units of
-	// that axis (5 blocks to one) is 85 blocks of sky - fine at the fog's 90-block scale, but
-	// here it would put an unrelated pattern on every 12-block step along z.
-	vec3 at = (worldPosition + drift) / RAIN_MIST_SCALE;
-
-	float coarse = VolumetricFogNoise(at);
-
-	// ⚠️ THE CHURN, and all three parts of it are scaled by the option so that 0.0 really is the
-	// comparison it claims to be - the two fields locked together, drifting as one sheet:
-	//
-	// * a vertical warp whose height follows the coarse field, so a dense wisp samples its own
-	//   innards about a block and a half higher than a thin one does (0.5 x 1.2 units x 2.6
-	//   blocks);
-	// * a slow rise through the field, which is what turns that static warp into motion;
-	// * a 29% faster drift for the fine layer, which is the rate the two fields slip past each
-	//   other.
-	//
-	// ⚠️ WHAT THIS IS NOT: it is not "each lobe turns at a rate set by its own density", which is
-	// what the Nether's plumes do and what it is tempting to claim here. The plume's erosion is
-	// sampled at a height set by the column AND the whole erosion is scrolled up that column by
-	// a clock; here the warp is static and the scroll is shared, so the per-lobe difference is a
-	// fixed shear that the drift carries. It reads as lobes deforming as they pass, not as
-	// separate vortices - and that is the honest description, because the cheaper construction
-	// is the one this file can afford at 48 steps.
-	float travelled = length(drift.xz);
-	float scroll = travelled * 0.10 * RAIN_MIST_CHURN;
-
-	vec3 fineAt = at * 1.9
-		+ vec3(0.0, (coarse - 0.5) * 1.2 * RAIN_MIST_CHURN + scroll, 0.0)
-		+ drift / RAIN_MIST_SCALE * (0.55 * RAIN_MIST_CHURN)
-		+ vec3(41.0, 17.0, 23.0);
-
-	float field = coarse * 0.65 + VolumetricFogNoise(fineAt) * 0.35;
-
-	// ⚠️ A WINDOW, AND NOT A BAND WITH A FLOOR. 892 shipped `0.35 + 0.65 * smoothstep(...)`,
-	// which is a veil by construction: the thinnest part of the screen was still a third of the
-	// thickest, so there was no AIR between anything and the eye had nothing to read as a
-	// shape. This one is exactly zero over most of the volume and goes to the full value over a
-	// tenth of the field's range, which is what a wisp is - a separable lump with clear air
-	// around it. The measurement behind it is in the note on RAIN_MIST.
-	float wisp = smoothstep(RAIN_MIST_WISP_IN, RAIN_MIST_WISP_OUT, field);
-
-	#ifdef RAIN_MIST_DEBUG
-		// The whole layer with no noise in it: a solid band that cannot be missed if the pass
-		// is drawing this density at all. See the note on the option.
-		wisp = 1.0;
+		vec3 drift = RAIN_FOG_DRIFT_DIRECTION * windTheta.w * 0.05
+			* VOLUMETRIC_FOG_SCALE;
+		vec3 uvw = vec3(
+			worldPosition.x / RAIN_FOG_TILE_XZ + drift.x / RAIN_FOG_TILE_XZ,
+			worldPosition.z / RAIN_FOG_TILE_XZ + drift.z / RAIN_FOG_TILE_XZ,
+			(worldPosition.y - RAIN_FOG_BASE) / (RAIN_FOG_TOP - RAIN_FOG_BASE));
+		vec4 phases = textureLod(rainFogVolume, uvw, 0.0);
+		float field = FourPhaseDensity(phases,
+			frameTimeCounter * (RAIN_FOG_CHURN / RAIN_FOG_LOOP_SECONDS));
+		#ifdef RAIN_FOG_DEBUG
+			field = 1.0;
+		#endif
+		return RAIN_FOG_MIST_DENSITY * FOG_MIST_WEIGHT * FOG_MIST_WEIGHT
+			* field * min(caveFade, rainGate);
 	#endif
-
-	// ⚠️ AND THE RAIN MIST ASKS THE STRICTER QUESTION TOO (batches 928/929). It carried `caveFade`
-	// alone, so a house with a window had a full mist band inside it. `min` rather than a
-	// replacement keeps the cave behaviour exactly: wherever the sky cannot be seen, this is
-	// still zero for the old reason.
-	return RAIN_MIST * strength * height * wisp * min(caveFade, rainGate);
 }
 
 // How much medium there is at a world position.
@@ -1333,7 +1164,7 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, out float 
 
 	// The mist comes back through an out parameter because the march needs it on its own: the
 	// density above is what ADDS light, the mist density is what TAKES it away. See
-	// RAIN_MIST_EXTINCTION.
+	// RAIN_FOG_EXTINCTION.
 	mistDensity = 0.0;
 
 	// b1064: the analytic tail's source air, before the near-field switches are
@@ -1360,46 +1191,15 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, out float 
 		// both dimensions' fog. The Overworld is the one place the number means "the
 		// sky cannot see this spot".
 		//
-		// ⚠️ AND THE RAIN'S SHARE IS WHAT THE MIST BELOW TAKES, not what adds to it
-		// (batch 892). The hand-over follows `RainMistHeight`, so the fog is only displaced
-		// where the mist actually is: at and below 62 the fog's rain density is zero and the
-		// mist is the medium, above the band the fog is what b891 had. Written as a flat
-		// `1 - rainOnlyStrength` it deleted the medium at every height, which left a
-		// thunderstorm over a mountain with no volumetric fog at all - clearer than a clear
-		// sky, and the wrong way round.
-		//
-		// ⚠️ IT RUNS ON THE MIST'S WEIGHT (b896), so the fog takes its rain density back at the
-		// same speed the mist gives it up. On the rain weight the two would cross over a longer
-		// fade than either of them is on screen for.
-		//
-		// ⚠️ IT ALSO SWITCHES ITSELF OFF. `RAIN_MIST > 0.0` is a constant, so with the mist
-		// option at 0.0 this line is exactly b891 again rather than an emptied-out fog.
-		//
-		// Stacked rather than handed over, the two are 0.026 per block at ground level, an
-		// e-folding of 38 blocks: see RAIN_MIST for why that is a wall.
-		#ifdef FOG_VOLUME_MIST
-			float handover = RAIN_MIST > 0.0
-				? FOG_MIST_WEIGHT * RainMistHeight(worldPosition)
-				: 0.0;
-		#else
-			// b1064: with the ground-mist switch off the mist no longer exists,
-			// so the rain fog does not hand its density over to it.
-			float handover = 0.0;
-		#endif
-
-		// ⚠️ THE RAIN'S PART ASKS A STRICTER QUESTION THAN THE REST OF THE AIR DOES (batch 928).
-		//
-		// This used to be one expression multiplied by `caveFade`, which opens at a sky light of
-		// 4 - and a room with a window reaches 4 to 12 while not being outdoors at all, so the
-		// author watched the rain fog fill the house. The clear-weather medium keeps `caveFade`
-		// (a dim corridor has fog, and the old curve is right for that); the rain term now asks
-		// `rainGate`, which needs sky light 12 to 15 - somewhere the sky is overhead.
-		//
-		// The arithmetic is unchanged where it was already right: fully open sky gives
-		// rainGate = caveFade = 1, so an outdoor scene matches the previous expression
-		// exactly, and a cave matches it at zero.
+		// The rain air is uniform and independent of the baked mist below. It is
+		// added to the time-of-day air as a second medium and weighted
+		// once by the rain-only weight. Its rainGate keeps the existing stricter
+		// sky-overhead test. VOLUMETRIC_FOG owns whether it enters the near field,
+		// ATMOSPHERE_FOG whether it enters the tail's source air; FOG_VOLUME_RAIN
+		// compiles the whole term away when off. Snow's steady state has
+		// FOG_MIST_WEIGHT zero, while the smooth weight fades a transition.
 		#ifdef FOG_VOLUME_RAIN
-			float rainTerm = RAIN_FOG_DENSITY * (1.0 - handover) * FOG_WEATHER;
+			float rainTerm = RAIN_FOG_ATMOSPHERE_DENSITY * FOG_MIST_WEIGHT;
 		#else
 			float rainTerm = 0.0;
 		#endif
@@ -1422,7 +1222,7 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, out float 
 			sourceTailAir = 0.0;
 		#endif
 
-		mistDensity = RainMistDensity(worldPosition, rainGate);
+		mistDensity = RainFogVolumeDensity(worldPosition, rainGate);
 	}
 
 	float layer = exp(-max(worldPosition.y - VOLUMETRIC_FOG_BASE, 0.0)
@@ -1478,19 +1278,6 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, out float 
 }
 
 #ifdef NETHER_PLUMES
-	// The real-time clock for the baked loop. The raw pass and the final pass
-	// both include this file and neither of them declares this uniform anywhere
-	// else in its chain, so it is declared here with the pack's marker: the
-	// marker makes a second guarded declaration anywhere harmless, and Voxy's
-	// EXTERNALLY_DEFINED_UNIFORMS build never sees it. This is frameTimeCounter
-	// in seconds, not the integer frameCounter the raw pass uses for its dither.
-	// The final pass reads it through NetherPlumeDensity for the debug view
-	// that calls the function: DEBUG_PLUME_LUT.
-	#if !defined(EXTERNALLY_DEFINED_UNIFORMS) && !defined(FRAME_TIME_COUNTER_DECLARED)
-		#define FRAME_TIME_COUNTER_DECLARED
-		uniform float frameTimeCounter;
-	#endif
-
 	// The pre-baked B1 plume volume: 64 x 64 x 64 RGBA8, generated by
 	// Firmament-Programs/nether_plume. R,G,B,A are the four phases p0..p3 of one
 	// looping density field. The sampler is declared only for ordinary programs:
@@ -1574,26 +1361,11 @@ float VolumetricFogDensity(vec3 worldPosition, out float mistDensity, out float 
 		float stagger = fract(
 			offsetHint * NETHER_PLUME_CHURN_OFFSET * NETHER_PLUME_STAGGER_RATE);
 
-		// Fractional position around the loop in phase units [0,4): integer part
-		// picks the phase, fraction blends to the next one cyclically, with p3 back
-		// to p0 so the last edge closes the loop.
+		// The original per-column staggered loop position is passed unchanged to
+		// the shared four-phase ALU blend. FourPhaseDensity applies fract again,
+		// which is idempotent on this already-fractional value, and closes p3 to p0.
 		float cycle = fract(loopPosition + stagger);
-		float phase = cycle * 4.0;
-		int i0 = int(phase);
-		float blend = phase - float(i0);
-
-		// Explicit branch rather than dynamic indexing, so every profile's GLSL
-		// accepts the selection: p0->p1, p1->p2, p2->p3, p3->p0.
-		float density = 0.0;
-		if (i0 == 0) {
-			density = mix(phases.r, phases.g, blend);
-		} else if (i0 == 1) {
-			density = mix(phases.g, phases.b, blend);
-		} else if (i0 == 2) {
-			density = mix(phases.b, phases.a, blend);
-		} else {
-			density = mix(phases.a, phases.r, blend);
-		}
+		float density = FourPhaseDensity(phases, cycle);
 
 		return max(density * clearArea, 0.0);
 		#endif

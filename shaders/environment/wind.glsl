@@ -99,8 +99,9 @@ vec3 WindDisplacement(vec3 worldPos) {
 // The mist's drift direction, as a flat unit vector - and it is the NEGATED one, because what the
 // mist's drift moves is its sampling coordinate.
 //
-// `RainMistDensity` samples the mist's field at `(worldPosition + drift) / RAIN_MIST_SCALE`
-// (volumetric_fog.glsl:1670), and `windTheta.w` only ever grows (`shaders.properties`: `3.141 *
+// The baked rain mist (`b1066` N3 `RainFogVolumeDensity`) samples its volume with
+// `drift.x / RAIN_FOG_TILE_XZ` and `drift.z / RAIN_FOG_TILE_XZ` added to the normalised
+// X/Z coordinates, and `windTheta.w` only ever grows (`shaders.properties`: `3.141 *
 // frameTimeCounter * 0.7`). Pushing the sample along +drift therefore drags the *pattern* along
 // -drift: what a viewer sees the mist do is travel towards `-normalize(vec3(1.0, 0.0, 0.6))`, and
 // that is the direction a drop has to lean. Batch 904 wrote down the literal as it appears in the

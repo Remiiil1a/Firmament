@@ -74,15 +74,6 @@ uniform int isEyeInWaterFog;
 	uniform float blindness;
 	uniform float borderFogDistance;
 
-	// How much haze rain adds, from 0 up to the option's value at full rain -
-	// uniform.float.rainFogAmount in shaders.properties, which builds it from the
-	// mod's rainStrength and the pack's own rain option. It is computed there
-	// rather than here because of where it has to work as much as what it is; the
-	// reasoning is recorded in BATCH_LOG.md 171. It is listed in voxy.json as
-	// well, because the Voxy patch compiles this file with
-	// EXTERNALLY_DEFINED_UNIFORMS and declares the pack's custom uniforms itself
-	// - see BATCH_LOG.md 178.
-	uniform float rainFogAmount;
 #endif
 #if defined(ATMOSPHERE_FOG)
 	#if defined(WATER_ABSORPTION_METHOD) && defined(REFRACTION_ASSISTED) && WATER_ABSORPTION_METHOD == REFRACTION_ASSISTED
@@ -139,8 +130,9 @@ uniform int isEyeInWaterFog;
 //     border band (FogBorderOnly); the native translucent programs skip their old
 //     FogV2 (lit.fsh, guarded by FOG_NATIVE_TRANSLUCENT_TAKEOVER / _DRY_AIR defined
 //     below) and the terrain reflection uses FogBorderOnly instead of the old Fog
-//     (environment/lighting/translucent.glsl). The old closed-form cubic and rain
-//     haze are not added on top there. The End keeps its existing EndPaletteColor
+//     (environment/lighting/translucent.glsl). The old closed-form cubic is not
+//     added on top there; the closed-form rain haze has been retired everywhere.
+//     The End keeps its existing EndPaletteColor
 //     lighting; the sky is unmigrated.
 //   * Since b1063 N2 DH is inside the takeover as well: dh_water is a native
 //     AFTER_DEFERRED/DH_TERRAIN/TRANSLUCENT program, so in dry Overworld/End air
@@ -150,14 +142,14 @@ uniform int isEyeInWaterFog;
 //   * Every other path still calls the full old FogV2/Fog below: underwater / lava /
 //     blindness, Nether and other dimensions, Voxy, sky, the hand and held items,
 //     other water absorption modes, and every node when VOLUMETRIC_FOG or this switch is off. The cubic and
-//     the closed-form rain haze are inside FogCore, with the cubic gated by
+//     the closed-form rain haze are retired from FogCore; the cubic is gated by
 //     #ifdef ATMOSPHERE_FOG. With this switch on, both run there as before.
 //   * ATMOSPHERE_FOG off: the analytic tail is not compiled; the raw march runs its old
 //     farTaper closing window; the old cubic in FogCore compiles out; the takeover
 //     macro below is not defined, so native translucents are back on old FogV2. All
 //     pixels (back on FogV2, includeAir=true) keep the border band from BORDER_FOG, the
-//     old closed-form rain haze (weather-gated; RAIN_FOG_DENSITY defaults to 0.0) and
-//     the marched volume with its old farTaper window - not the old cubic. The border
+//     marched volume with its old farTaper window - not the old cubic or any
+//     closed-form rain haze, which has been retired. The border
 //     band follows BORDER_FOG alone.
 //   * VOLUMETRIC_FOG off: the raw pass and its resolve are disabled by the properties and
 //     the takeover macro is not defined; the old full FogV2 (cubic included when
@@ -165,13 +157,8 @@ uniform int isEyeInWaterFog;
 //     keeps its old look.
 //
 //
-// The old closed-form rain haze below is weather, not the air switch: it is gated by
-// `RAIN_FOG_DENSITY` (0.0 turns it off) and is weather-driven. It now runs only on the
-// compatibility paths (FogCore with includeAir true), never on the border-only hand-off.
-// The retired noon-strength option's share is the fixed constant 0.5 in FogCore.
-
 // The shared closed-form core. `includeAir` keeps the old atmosphere:
-// true is the original FogV2 (cubic distance haze + rain haze); false is the border-only
+// true is the original FogV2 (cubic distance haze); false is the border-only
 // hand-off used by deferred for Overworld/End native dry air and by the native translucent
 // reflection for the far band, where the march and its analytic tail own the air. Both
 // keep the BORDER_FOG band, the sky gradient wrapper, and the blindness / underwater /
@@ -214,7 +201,7 @@ vec4 FogCore(
 	// knowing Voxy's render distance, which is a per-player setting this pack cannot read.
 	//
 	// NOT under the switch: the blindness / underwater / lava branches, which are not
-	// distance fog at all. (Rain haze is under `includeAir` only, as above.)
+	// distance fog at all.
 	// ⚠️ THE BAND AND THE HAZE ARE TWO DIFFERENT THINGS (batches 900-902).
 	//
 	// b900 put BOTH terms under `BORDER_FOG`. That fixed the LOD saturation, but it made the
@@ -235,7 +222,7 @@ vec4 FogCore(
 	//     Compatibility paths with the switch on keep it.
 	//
 	// NOT under the switch, either: the blindness / underwater / lava branches (not
-	// distance fog at all). Rain haze is under `includeAir` only, as above.
+	// distance fog at all).
 	float borderFog;
 	float atmosphereFog = 0.0;
 
@@ -249,8 +236,8 @@ vec4 FogCore(
 	#endif
 
 	// `includeAir` is true for the compatibility paths and false for the
-	// border-only hand-off. The old closed-form cubic and the old rain haze are the
-	// AIR; the independent border band stays for both.
+	// border-only hand-off. The old closed-form cubic is the AIR; the independent
+	// border band stays for both. The closed-form rain haze has been retired.
 	#ifdef FOG_LEGACY_ATMOSPHERE
 		if (includeAir) {
 			atmosphereFog = pow(reach, 3.0) * atmosphereFogCoefficient;
@@ -265,72 +252,9 @@ vec4 FogCore(
 	skyFogStrength = caveFogTransition;
 	vec3 fogColor = (1.0 - caveFogTransition) * caveFogColor;
 
-	// Rain hazes the view out, and this is added here rather than multiplied into
-	// the term above it.
-	//
-	// Multiplying that term was the first attempt and it did nothing visible at
-	// any setting, not even at four times: the coefficient behind it is
-	// normalised to the render distance, so at fifty blocks the whole term is a
-	// small fraction of one. atmosphereFogCoefficient is
-	// renderDistanceFogTweak * pow(0.60 / borderFogDistance, 3.0) *
-	// 0.5 * fogInCaveAdjustment
-	// (shaders.properties; the noon-strength option is retired, so the old
-	// cubic's noon share is the fixed constant 0.5 that was its default), and the term is
-	// pow(fragDistance, 3.0) times that, so
-	// at fifty blocks it is 125000 * pow(0.60 / D, 3.0) * S with D the border fog
-	// distance in blocks and S the noon strength - about 0.0033 at D = 160 and
-	// S = 0.5, but 0.015 at D = 96. It is not one number, and the figure the
-	// argument was made with is the one at the render distance it was made at.
-	// The cull just below this block then throws away most of what is left: it
-	// zeroes the sum outright at or under 0.01 and only reaches full by 0.015. A
-	// far-distance term scaled up is still a far-distance term.
-	//
-	// What rain does to a view is bend the distance out of sight, and the shape
-	// of that is an optical depth growing with distance - exponential. Recorded:
-	// this is said to be what Sundial's rain fog is, and why it shows in the
-	// middle distance rather than only at the horizon; that is a comparison with
-	// another pack and nothing here stands behind it. RAIN_FOG_DISTANCE is the
-	// distance at which the haze is 1 - 1/e, about two thirds of the way to its
-	// full strength.
-	//
-	// ⚠️ 55 AND NOT 96 (batch 895). At 96 the haze only reached 63% by the end of the march,
-	// so rain left the middle distance clear and the boundary fog did the work at the horizon -
-	// the opposite of the paragraph above. At 55 the same weight gives 60% at fifty blocks, 84%
-	// at a hundred and 95% at a hundred and sixty: a view that closes in as the rain builds,
-	// rather than one with a clear middle and a grey edge. The number is an e-folding, not a
-	// cut-off - nothing about the term stops at 55 blocks.
-	//
-	// Gated by the cave transition, the smoothstepped skylight the pack's own
-	// atmosphere coefficient is gated by as well - fogInCaveAdjustment in
-	// shaders.properties, which is the smoothstep polynomial applied to a
-	// clamped eyeSkylight and multiplies that coefficient: rain does not thicken
-	// the air inside a cave, and someone under cover sees the sky darken without
-	// the fog following it in.
-	const float RAIN_FOG_DISTANCE = 55.0;
-
-	// The reach, not the raw distance: past the border it would ride to its ceiling and hide
-	// everything the LOD mods draw, which is the same saturation the clamp above removes from
-	// the other two terms.
-	// The gate described above, written out: what the pixel looks at decides whether there is any
-	// rain medium here at all, and where the viewer stands only ever attenuates it.
-	// ⚠️ THE SAME EYE VOTE AS RainSkyReach, AND THE TWO HAVE TO STAY IN STEP (batch 960).
-	// The two notes above describe one gate; this is the other copy of it, written from the same
-	// `surfaceSky` premise, so it deleted the rain haze over the level-of-detail water too -
-	// Voxy's LOD water writes sky light 0 (batch 960's DEBUG_WATERFLAG view). The eye under open
-	// sky counts by the same argument and with the same `max`: it can only open this gate, and
-	// indoors the eye reads 8 to 14, where the added term is under one per cent.
-	float rainOpen = max(
-		smoothstep(0.80, 1.00, skyLightStrength),
-		smoothstep(0.95, 1.00, eyeSkylight));
-	float rainInside = mix(0.30, 1.0, smoothstep(0.67, 0.93, eyeSkylight));
-
-	#ifdef FOG_LEGACY_RAIN
-		if (includeAir) {
-			atmosphereFog += (1.0 - exp(-reach / RAIN_FOG_DISTANCE))
-				* rainFogAmount * rainOpen * rainInside;
-		}
-	#endif
-
+	// The closed-form rain haze was retired in b1066. The Overworld's rain media
+	// (the uniform rain air and the baked mist) now live in the volumetric pass
+	// and its analytic tail; none are added here on any compatibility path.
 	// The End is deliberately not given a fog colour of its own here.
 	//
 	// It has no sky light, so the transition above already treats the whole
@@ -402,30 +326,26 @@ vec4 FogCore(
 	// It was written as an optimization for close terrain, and the guard was meant
 	// to disable it for the three cases that are close fog (blindness, underwater
 	// and lava all set skyFogStrength to 0.0 above). What it did not account for is
-	// the shape of the haze in *light* rain: rainFogAmount is VOLUMETRIC_FOG_RAIN
-	// STRENGTH times the square of rainStrength, so at a third of full rain the
-	// whole rain term is under 0.01 out to about fifteen blocks and over it by
-	// twenty - which is a ring of clear air around the player with the haze
-	// switching on at the edge of it. Reported as a boundary close to the player in
-	// rain, and removed in batch 462.
+	// the shape of the retired rain haze in *light* rain, which used to switch on
+	// at the edge of a ring of clear air around the player. Reported as a boundary
+	// close to the player in rain, and removed in batch 462.
 	//
 	// What is left is the number itself, which fades in from zero: at the distances
 	// where the cull used to bite, the fog factor is a hundredth or so, which is
 	// invisible in a mix. Removing it costs nothing that can be seen and is one
 	// smoothstep less per pixel.
 	//
-	// NOTE: THE SHAPE ARGUMENT ABOVE IS HISTORY NOW (2026-11-28). `rainFogAmount` used to be
-	// the rain option times the square of `rainStrength`, so light rain really was a
-	// hundredth out to fifteen blocks; it is now `min(1, RAIN_FOG_DENSITY * 100) *
-	// weatherStrength`, which is 1.0 at full weather and still fades in from zero. The cull
-	// stays removed: it was removed for the ring it drew, not for the shape of the number.
+	// NOTE: THE SHAPE ARGUMENT ABOVE IS HISTORY NOW. The closed-form rain haze and
+	// its former amount have been retired in b1066. The cull stays removed: it was
+	// removed for the ring it drew, not for the shape of the number.
 
 	return vec4(fogColor, fogFactor);
 }
 
 // The original public FogV2 signature and behaviour. All old callers go
-// through here with includeAir true, so the cubic atmosphere, the rain haze and every
-// non-distance branch are unchanged on the compatibility paths.
+// through here with includeAir true, so the cubic atmosphere and every
+// non-distance branch are unchanged on the compatibility paths; the closed-form
+// rain haze has been retired.
 vec4 FogV2(
 	out float skyFogStrength,
 	float fragDistance,
@@ -442,7 +362,7 @@ vec4 FogV2(
 
 // The border-only hand-off. Same signature, same independent BORDER_FOG
 // band, sky gradient wrapper, blindness / underwater / lava branches; it skips the
-// old cubic atmosphere and the old rain haze because the unified volumetric medium
+// old cubic atmosphere (the closed-form rain haze has been retired) because the unified volumetric medium
 // and its analytic tail now own the Overworld dry air. Called by program/post/copy_and_fog.fsh
 // for that guarded native opaque pixel set and for the deferred DH hand-off
 // (ApplyFogBorderOnlyDistant / ApplyFogCore borderOnly=true), and by
