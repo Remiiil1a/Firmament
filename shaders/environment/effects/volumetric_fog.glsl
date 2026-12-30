@@ -414,18 +414,19 @@ float FourPhaseDensity(vec4 phases, float cycle) {
 #define FOG_DENSITY_NIGHT 0.004 // [0.0 0.001 0.002 0.003 0.004 0.006 0.008 0.010 0.015 0.025 0.04]
 
 // The baked rain weather. Six options live here, once: two density amplitudes
-// (the whole-field base density plus layered rain walls inside the Y 62..94 band,
-// and the uniform rain atmosphere that enters both the near field and the analytic
-// tail), the volume's loop multiplier, and the mist's own brightness and extinction.
+// (the layered rain walls inside the Y 62..94 band, and the uniform rain
+// atmosphere that enters both the near field and the analytic tail), the
+// volume's loop multiplier, and the mist's own brightness and extinction.
 // The old closed-form rain haze has been retired, so none of these feed
 // environment/fog.glsl. All five numeric values are offline candidates; the three
 // Medium profiles do not pin them.
 //
-// How dense the baked rain field (whole-field base plus layered walls) is, per
-// block. This is the peak of RAIN_FOG_MIST_DENSITY * field before the rain-only
-// weight squared and the cave/rain gate. It is not a byte-equivalent continuation
-// of the old procedural ground-mist option: the 0.04 default and tier list are kept
-// as the candidate amplitude for the new pre-baked 64^3 RGBA8 four-phase volume.
+// How dense the baked rain field (layered rain walls only; no whole-field base
+// density) is, per block. This is the peak of RAIN_FOG_MIST_DENSITY * field before
+// the rain-only weight squared and the cave/rain gate. It is not a byte-equivalent
+// continuation of the old procedural ground-mist option: the 0.04 default and
+// tier list are kept as the candidate amplitude for the new pre-baked 64^3 RGBA8
+// four-phase volume.
 #define RAIN_FOG_MIST_DENSITY 0.04 // [0.0 0.02 0.04 0.06 0.08 0.10 0.14 0.18 0.25]
 
 // How dense the uniform rain atmosphere is, per block. In rain it is added to
@@ -1058,8 +1059,8 @@ float FogTimeDensity() {
 
 // The baked rain-wall volume and its fixed mapping. The one pre-baked texture is
 // a 64^3 RGBA8 volume whose four channels are the four phases p0..p3 of one
-// evolving field: a whole-field base density plus layered rain walls. Its texel
-// centres are (i+0.5)/64; world X and Z wrap
+// evolving field: layered rain walls only, with no whole-field base density. Its
+// texel centres are (i+0.5)/64; world X and Z wrap
 // every 128 blocks, and world Y maps to the normalized volume height over the
 // strict Y 62..94 band. The volume repeats on all three axes (clamp:false), so
 // the fixed range tests below are the only thing that keeps wrapped layers from
@@ -1095,7 +1096,7 @@ const vec3 RAIN_FOG_DRIFT_DIRECTION = vec3(1.0, 0.0, 0.6);
 // (the texture has no mip chain), one shared four-phase ALU blend, and the same
 // rain-only weight squared used before. The hard range, zero density, zero weight,
 // zero cave fade and zero min(caveFade, rainGate) all return before any fetch.
-// The pre-baked field supplies the whole-field base density and layered rain walls;
+// The pre-baked field supplies layered rain walls only (no whole-field base density);
 // this function adds no runtime noise, no analytic height window, no density
 // replacement and no column hint or stagger. Its only
 // clock is the global frameTimeCounter times RAIN_FOG_CHURN / RAIN_FOG_LOOP_SECONDS,
